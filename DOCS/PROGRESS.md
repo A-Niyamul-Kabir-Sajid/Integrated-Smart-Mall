@@ -321,6 +321,49 @@ Limitations:
 - No shop signs or advertisements in AR yet (D-024).
 - Route steps are English only.
 
+## 2026-11-26: node names, node details and fixes in the map editor (ISM-114)
+
+Branch `feature/ISM-114-ISM-191-map-editor`, from `main`, in its own worktree (another session was working in the main folder). Decision D-025 (extends D-022).
+
+- The user reported that nodes showed no name, that clicking a node should open its details, and that a node could not be renamed. They asked for every function of the Maps page to be checked.
+- Every function was then driven in headless Chrome on a copy of the demo map database, first unchanged and again after the fixes. That run found the bugs below; the server-side forms all worked.
+- **Node names (D-025).** Table `map_node_names` (`MapNodeName`, factory). `NodeCatalog` says for every node:
+  - its name and label;
+  - what it is ("Shop entrance of unit G-101 (main door)", "Stop of the lift “Central Lift” on floor G", "Corner of path …");
+  - the places apps route to it with.
+  - `POST /admin/maps/{map}/node-names` names a node, or clears its name. A point's own node renames the point.
+  - Names are copied into a new map version (`PackageImporter`). They stay after `map:rebuild-graph`.
+  - The graph JSON gives each node `name`, `label`, `what`, `places` and `point_key`.
+- **3D editor (`public/viewer/viewer.js`, new `graph-tools.js`):**
+  - nodes are labelled with their names; labels keep their size on screen and hide where they would cover a more important one;
+  - **Node labels**: names, names and codes, or none; a **Points** layer;
+  - a click on any node, walkway or point opens its details, no tool needed: name to change, what it is, position, walkways (each opens the node at its other end), copyable places, and Move, Connect and Remove;
+  - hovering shows the node in the status bar;
+  - the counts box shows the map as it is now.
+- **Bugs fixed:**
+  - nodes and walkways over a hole in the scan could not be clicked ("That click missed the scanned floor"); they are now picked where they are drawn;
+  - with one floor shown, points, paths and moves can be placed beside the scan, on that floor's level;
+  - a sign or advertisement placed by a click did not open its Selected panel or appear in the list until clicked again;
+  - path snapping showed the package's original nodes instead of the moved and added ones;
+  - **Navigation graph** did not hide the added walkways, and **QR checkpoints** did not hide added QR codes;
+  - **✎ Graph** did not stop "Pick";
+  - the counts box showed the package's numbers (17 nodes, 2 QR codes) instead of the map's (29 nodes, 4 QR codes).
+- **Maps page:**
+  - counts nodes, walkways (as the editor draws them, not 72 directed edges) and QR codes as they are now (it showed the package's 2);
+  - shows points, paths, graph changes, named nodes and each map's mall;
+  - suggests known mall slugs (the demo had `niagara-ity-mall`, a typo);
+  - asks before a publish that replaces another map, and says which map went back to draft;
+  - names an import after its folder.
+  - Confirmations no longer put map names into inline JavaScript.
+- **Points and paths page:** a **Node names** card (name, rename, clear; names of nodes that left the graph are marked and can be cleared). The node lists on this page and on Closures show each node's name and what it is.
+
+Evidence:
+- **Tests:** map-service `php artisan test` 159 passed (`NodeNameTest` 7 new, the Maps page test new, the graph JSON test updated). `node --test tests/js/graph-tools.test.mjs` 7 passed, the viewer tests 8, AR 13.
+- **Headless Chrome, 18 checks passed:** counts, labels, hover, the node panel, renaming and clearing a junction, the walkway link, the walkway over the hole in the scan opened and made one way, a point's panel and Edit point, the layer toggles and label modes, a path corner beside the scan, and the sign panel. The walkthrough of every 3D tool and of every page form passed with no page errors.
+- Manual check: guide 45 (new section 6, steps 5.12 and 7.3, four refusals).
+
+Limitations: names are for administrators; the public API and route steps do not show them yet. Labels are hidden, not moved, where they would overlap.
+
 ## 2026-12-01: Smart Mall UI refresh
 
 Branch `feature/ui-reference-implementation`.
@@ -335,6 +378,7 @@ Evidence: `npm run build` passed with Vite 8.3.7. Laravel view compilation and P
 
 Limitations: the screenshots' 3D map visualization remains owned by the separate map-service iframe; this change styles the host shell and responsive frame rather than duplicating that map implementation. Other non-overview staff/customer pages still use the existing customer shell and can be migrated in follow-up slices.
 
+## Next implementation handoff
 
 Select a requested vertical slice using [build order](10_BUILD_ORDER.md), resolve its relevant [open questions](CONFLICTS.md), and complete [the checklist](IMPLEMENTATION_CHECKLIST.md). No feature is automatically authorized by its presence in the catalogue.
 

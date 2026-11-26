@@ -45,6 +45,7 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::post('/maps/{mallMap}/graph', [GraphController::class, 'store'])->name('maps.graph.store');
     Route::patch('/maps/{mallMap}/graph/{graphEdit}', [GraphController::class, 'update'])->name('maps.graph.update');
     Route::delete('/maps/{mallMap}/graph/{graphEdit}', [GraphController::class, 'destroy'])->name('maps.graph.destroy');
+    Route::post('/maps/{mallMap}/node-names', [GraphController::class, 'name'])->name('maps.node-names');
 
     Route::get('/checkpoints', [CheckpointController::class, 'index'])->name('checkpoints.index');
     Route::post('/checkpoints/{checkpoint}/retire', [CheckpointController::class, 'retire'])->name('checkpoints.retire');

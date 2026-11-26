@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\MallMap;
 use App\Services\EdgeStatusService;
+use App\Services\NodeCatalog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -16,14 +17,14 @@ use InvalidArgumentException;
  */
 class ClosureController extends Controller
 {
-    public function __construct(private EdgeStatusService $edges) {}
+    public function __construct(private EdgeStatusService $edges, private NodeCatalog $catalog) {}
 
     public function index(MallMap $mallMap): View
     {
         return view('admin.maps.closures', [
             'map' => $mallMap,
             'closed' => $this->edges->closed($mallMap),
-            'nodeCodes' => $mallMap->nodes()->orderBy('node_code')->pluck('node_code'),
+            'nodes' => $this->catalog->describe($mallMap),
         ]);
     }
 

@@ -38,6 +38,7 @@
         .flash { background:#173a2a; border:1px solid #24563d; color:#c8f2da; padding:10px 14px; border-radius:8px; margin-bottom:16px; }
         .errors { background:#3a1719; border:1px solid #5a2a2d; color:#ffd0d1; padding:10px 14px; border-radius:8px; margin-bottom:16px; }
         .muted { color:var(--muted); }
+        .warn { color:var(--warn); }
         code, .key { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:13px; background:var(--bg); padding:2px 6px; border-radius:4px; word-break:break-all; }
         .key { display:block; padding:12px; font-size:15px; border:1px dashed var(--accent); margin:10px 0; user-select:all; }
         form.inline { display:inline; }

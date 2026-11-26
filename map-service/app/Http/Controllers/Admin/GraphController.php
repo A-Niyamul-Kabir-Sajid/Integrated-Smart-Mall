@@ -7,6 +7,7 @@ use App\Models\MallMap;
 use App\Models\MapEndPoint;
 use App\Models\MapGraphEdit;
 use App\Services\MapEditService;
+use App\Services\NodeCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,21 +19,22 @@ use InvalidArgumentException;
 /**
  * Editing the navigation graph itself (ISM-114): the current graph for the 3D
  * editor, changes to it (move or remove a node, connect two nodes, change or
- * remove a walkway), editing a change and undoing it.
+ * remove a walkway), editing a change and undoing it, and naming nodes.
  */
 class GraphController extends Controller
 {
-    public function __construct(private MapEditService $edits) {}
+    public function __construct(private MapEditService $edits, private NodeCatalog $catalog) {}
 
     /**
-     * The graph as it is now: every node, every walkway once (with its
-     * direction), and the changes made so far.
+     * The graph as it is now: every node (with its name and what it is), every
+     * walkway once (with its direction), and the changes made so far.
      */
     public function index(MallMap $mallMap): JsonResponse
     {
         $nodes = DB::table('map_nodes')->where('mall_map_id', $mallMap->id)->orderBy('node_code')->get();
         $codes = $nodes->pluck('node_code', 'id');
         $holds = $this->holds($mallMap);
+        $catalog = $this->catalog->describe($mallMap);
 
         $pairs = [];
         foreach (DB::table('map_edges')->where('mall_map_id', $mallMap->id)->whereNull('parent_edge_id')->orderBy('id')->get() as $edge) {
@@ -55,6 +57,11 @@ class GraphController extends Controller
                 'z' => (float) $node->z_m,
                 'added' => $node->map_end_point_id !== null || $node->map_path_id !== null,
                 'holds' => $holds[$node->id] ?? ($node->map_end_point_id !== null ? 'belongs to a point' : null),
+                'name' => $catalog[$node->node_code]['name'] ?? null,
+                'label' => $catalog[$node->node_code]['label'] ?? null,
+                'what' => $catalog[$node->node_code]['what'] ?? 'Junction',
+                'places' => $catalog[$node->node_code]['places'] ?? ["node:{$node->node_code}"],
+                'point_key' => $catalog[$node->node_code]['point_key'] ?? null,
             ])->values(),
             'edges' => collect($pairs)->map(fn (array $pair): array => [
                 'from' => $pair['from'],
@@ -146,6 +153,32 @@ class GraphController extends Controller
         return $request->wantsJson()
             ? response()->json(null, 204)
             : back()->with('status', 'Undone: '.$graphEdit->describe().'.');
+    }
+
+    /**
+     * Name a node, or take its name away with an empty name. A point's own
+     * node renames the point.
+     */
+    public function name(Request $request, MallMap $mallMap): RedirectResponse|JsonResponse
+    {
+        $data = $request->validate([
+            'node_code' => ['required', 'string', 'max:80'],
+            'name' => ['nullable', 'string', 'max:'.NodeCatalog::NAME_MAX],
+        ]);
+
+        try {
+            $node = $this->catalog->rename($mallMap, $data['node_code'], $data['name'] ?? null);
+        } catch (InvalidArgumentException $error) {
+            throw ValidationException::withMessages(['name' => $error->getMessage()]);
+        }
+
+        if ($request->wantsJson()) {
+            return response()->json(['data' => $node]);
+        }
+
+        return back()->with('status', $node['label'] === null
+            ? "Node {$node['code']} has no name now."
+            : "Node {$node['code']} is now called “{$node['label']}”.");
     }
 
     /**
