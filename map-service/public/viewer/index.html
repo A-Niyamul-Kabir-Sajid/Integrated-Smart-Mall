@@ -85,6 +85,8 @@
             aside { order: 2; border-right: 0; border-top: 1px solid var(--line); }
         }
     </style>
+    <meta name="color-scheme" content="dark">
+    <link rel="stylesheet" href="../theme/cyberpunk.css?v=3">
     <script>
         if (location.protocol === 'file:') {
             document.addEventListener('DOMContentLoaded', () => {
@@ -102,7 +104,7 @@
         }
     </script>
 </head>
-<body>
+<body class="cyber">
 <div id="app">
     <aside>
         <div>
@@ -226,6 +228,7 @@
 
     <main>
         <div id="canvas-host"></div>
+        <div id="crt" aria-hidden="true"></div>
         <div id="views">
             <button id="view-3d">3D</button>
             <button id="view-top">Top</button>
@@ -241,6 +244,6 @@
         </div>
     </main>
 </div>
-<script type="module" src="./viewer.js?v=3"></script>
+<script type="module" src="./viewer.js?v=4"></script>
 </body>
 </html>

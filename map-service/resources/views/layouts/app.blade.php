@@ -44,8 +44,13 @@
         form.inline { display:inline; }
         @media (max-width:640px) { td.actions { justify-content:flex-start; } th:nth-child(3), td:nth-child(3) { display:none; } }
     </style>
+    {{-- Administrator screens use the cyberpunk theme (ISM-191); a page passes 'theme' => 'plain' to keep the plain look. --}}
+    @if (($theme ?? 'cyber') === 'cyber')
+        <meta name="color-scheme" content="dark">
+        <link rel="stylesheet" href="{{ asset('theme/cyberpunk.css') }}?v=3">
+    @endif
 </head>
-<body>
+<body class="{{ trim((($theme ?? 'cyber') === 'cyber' ? 'cyber ' : '').($bodyClass ?? '')) }}">
 @auth
 <header>
     <strong>ISM Map Service</strong>

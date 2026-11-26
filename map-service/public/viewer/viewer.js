@@ -6,10 +6,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import * as A from './annotations.js';
 import * as G from './graph-tools.js';
 
-const NODE_COLOURS = { junction: 0xd7263d, checkpoint: 0x1c63d9, entrance: 0x16954a, connector: 0x7e3bc4, facility: 0xe67e19 };
+/** The neon palette of the editor's drawing (ISM-191). */
+const NEON = { void: 0x05040b, cyan: 0x00f0ff, magenta: 0xff2bd6, yellow: 0xf9f002, green: 0x39ff88, orange: 0xff9f1c, red: 0xff3860, violet: 0xa45bff, blue: 0x3d9bff, amber: 0xffb020, grey: 0x6a7090, grid: 0x2a1f4f };
+const NODE_COLOURS = { junction: NEON.cyan, checkpoint: NEON.blue, entrance: NEON.green, connector: NEON.violet, facility: NEON.orange };
 const NODE_TYPE_NAMES = { junction: 'junction', entrance: 'shop entrance', facility: 'facility', checkpoint: 'QR code spot', connector: 'lift, escalator or stairs stop', endpoint: 'point' };
 const $ = (id) => document.getElementById(id);
 
@@ -60,7 +65,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 host.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0f141c);
+scene.background = new THREE.Color(NEON.void);
+scene.fog = new THREE.FogExp2(NEON.void, 0.006);
 const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 2000);
 camera.position.set(10, 12, 14);
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -73,8 +79,86 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.4);
 sun.position.set(20, 40, 10);
 scene.add(sun);
 
-const grid = new THREE.GridHelper(40, 40, 0x2f3b4d, 0x1d2532);
+const grid = new THREE.GridHelper(40, 40, NEON.magenta, NEON.grid);
+grid.material.transparent = true;
+grid.material.opacity = 0.55;
 scene.add(grid);
+
+// ---------------------------------------------------------------------------
+// Neon drawing (ISM-191): walkways as glowing lines, nodes as glowing dots.
+// ---------------------------------------------------------------------------
+
+const lineMaterials = new Set();
+
+// The scene is drawn only when something changed (the camera moved, or the
+// map, a layer or a selection changed): an idle editor costs nothing.
+let renderQueued = true;
+
+function requestRender() {
+    renderQueued = true;
+}
+
+/**
+ * Glowing line segments: a wide, faint halo under a thin bright core, drawn
+ * over the scan so the graph is never hidden behind a wall.
+ *
+ * @param {THREE.Vector3[]} points  two per segment
+ */
+function neonLines(points, colour, { width = 2.4, glow = 9, dashed = false, opacity = 1 } = {}) {
+    const group = new THREE.Group();
+    if (!points.length) {
+        return group;
+    }
+    const positions = points.flatMap((p) => [p.x, p.y, p.z]);
+    const layer = (linewidth, options) => {
+        const material = new LineMaterial({ color: colour, linewidth, worldUnits: false, dashed, dashSize: 0.28, gapSize: 0.18, depthTest: false, fog: false, ...options });
+        material.resolution.set(host.clientWidth || 1, host.clientHeight || 1);
+        lineMaterials.add(material);
+        const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(positions), material);
+        if (dashed) {
+            lines.computeLineDistances();
+        }
+        lines.renderOrder = options.transparent && options.blending ? 1 : 2;
+        return lines;
+    };
+    if (glow > 0) {
+        group.add(layer(glow, { transparent: true, opacity: 0.2 * opacity, depthWrite: false, blending: THREE.AdditiveBlending }));
+    }
+    group.add(layer(width, { transparent: opacity < 1, opacity }));
+    return group;
+}
+
+let glowTexture = null;
+
+/** A soft round glow, shared by every dot. */
+function glowMap() {
+    if (!glowTexture) {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        gradient.addColorStop(0, 'rgba(255,255,255,1)');
+        gradient.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+        gradient.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, 64, 64);
+        glowTexture = new THREE.CanvasTexture(canvas);
+    }
+    return glowTexture;
+}
+
+/** A bright dot with a glow around it, drawn over the scan. */
+function glowDot(position, colour, radius = 0.09, halo = 6) {
+    const group = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 10), new THREE.MeshBasicMaterial({ color: colour, depthTest: false, fog: false }));
+    core.renderOrder = 3;
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap(), color: colour, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false }));
+    glow.scale.setScalar(radius * halo);
+    glow.renderOrder = 2;
+    group.add(glow, core);
+    group.position.copy(position);
+    return group;
+}
 
 const annotationRoot = new THREE.Group();
 scene.add(annotationRoot);
@@ -84,6 +168,10 @@ function resize() {
     renderer.setSize(clientWidth, clientHeight, false);
     camera.aspect = clientWidth / Math.max(1, clientHeight);
     camera.updateProjectionMatrix();
+    for (const material of lineMaterials) {
+        material.resolution.set(clientWidth || 1, clientHeight || 1);
+    }
+    requestRender();
 }
 new ResizeObserver(() => {
     resize();
@@ -92,8 +180,11 @@ new ResizeObserver(() => {
 resize();
 
 renderer.setAnimationLoop(() => {
-    controls.update();
-    renderer.render(scene, camera);
+    const moved = controls.update();
+    if (moved || renderQueued) {
+        renderQueued = false;
+        renderer.render(scene, camera);
+    }
 });
 
 const v3 = (mallPoint) => new THREE.Vector3(...A.mallToThree(mallPoint));
@@ -214,14 +305,10 @@ function clearPackage() {
 }
 
 function buildGraph(pkg, nodesByCode) {
-    const sphere = new THREE.SphereGeometry(0.09, 12, 8);
-    const materials = Object.fromEntries(Object.entries(NODE_COLOURS).map(([type, colour]) => [type, new THREE.MeshBasicMaterial({ color: colour })]));
     for (const node of pkg.nodes) {
         const entry = state.floors.get(node.floor_code);
-        const mesh = new THREE.Mesh(sphere, materials[node.node_type] ?? materials.junction);
-        mesh.position.copy(v3({ x: node.x_m, y: node.y_m, z: node.z_m + 0.05 }));
-        mesh.scale.setScalar(node.node_type === 'junction' ? 1 : 1.8);
-        entry.graph.add(mesh);
+        const colour = NODE_COLOURS[node.node_type] ?? NODE_COLOURS.junction;
+        entry.graph.add(glowDot(v3({ x: node.x_m, y: node.y_m, z: node.z_m + 0.05 }), colour, node.node_type === 'junction' ? 0.08 : 0.13));
     }
 
     const perFloor = new Map();
@@ -246,16 +333,11 @@ function buildGraph(pkg, nodesByCode) {
         }
     }
     for (const [code, points] of perFloor) {
-        const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: 0xff3b55 }));
-        lines.renderOrder = 2;
-        lines.material.depthTest = false;
-        state.floors.get(code).graph.add(lines);
+        state.floors.get(code).graph.add(neonLines(points, NEON.cyan));
     }
     state.connectorGroup = new THREE.Group();
     if (vertical.length) {
-        const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(vertical), new THREE.LineDashedMaterial({ color: 0xb48cff, dashSize: 0.3, gapSize: 0.2 }));
-        lines.computeLineDistances();
-        state.connectorGroup.add(lines);
+        state.connectorGroup.add(neonLines(vertical, NEON.violet, { dashed: true, width: 2 }));
     }
     scene.add(state.connectorGroup);
 }
@@ -265,9 +347,7 @@ function buildCheckpoints(pkg) {
         const entry = state.floors.get(checkpoint.floor_code);
         const size = checkpoint.qr.physical_width_m;
         const group = new THREE.Group();
-        const face = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ color: 0x1c63d9, side: THREE.DoubleSide }));
-        const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0.01), 0.6, 0x4f8cff, 0.15, 0.08);
-        group.add(face, arrow);
+        group.add(...qrMarker(size, NEON.blue));
         group.position.copy(v3({ x: checkpoint.qr.x_m, y: checkpoint.qr.y_m, z: checkpoint.qr.z_m }));
         group.rotation.y = A.yawToRotationY(checkpoint.qr.yaw_deg);
         const tag = makeTag(checkpoint.checkpoint_code, checkpoint.label ?? null, NODE_COLOURS.checkpoint, 0.03, 35);
@@ -277,14 +357,23 @@ function buildCheckpoints(pkg) {
     }
 }
 
+/** A QR code on a wall: a glowing square facing the room and an arrow showing where it faces. */
+function qrMarker(size, colour) {
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide, fog: false }));
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap(), color: colour, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    glow.scale.setScalar(size * 4);
+    const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0.01), 0.6, NEON.cyan, 0.15, 0.08);
+    return [glow, face, arrow];
+}
+
 /**
  * A label that keeps the same size on the screen at every zoom: a title and
- * an optional second line on a dark plate with a coloured edge. It stands on
- * the point it is placed at.
+ * an optional second line on a dark plate with cut corners and a glowing edge
+ * in the colour of what it names. It stands on the point it is placed at.
  */
 function makeTag(title, subtitle, colour, height = 0.03, priority = 20) {
-    const titleFont = '600 30px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-    const subtitleFont = '500 21px ui-monospace, SFMono-Regular, Consolas, monospace';
+    const titleFont = '700 29px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    const subtitleFont = '500 20px "Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace';
     const clip = (text) => (text.length > 42 ? `${text.slice(0, 41)}…` : text);
     title = clip(String(title));
     subtitle = subtitle ? clip(String(subtitle)) : null;
@@ -295,31 +384,48 @@ function makeTag(title, subtitle, colour, height = 0.03, priority = 20) {
         measure.font = subtitleFont;
         width = Math.max(width, measure.measureText(subtitle).width);
     }
+    const glow = 8;
+    const plateHeight = subtitle ? 78 : 50;
     const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(width + 36);
-    canvas.height = subtitle ? 78 : 50;
+    canvas.width = Math.ceil(width + 40 + glow * 2);
+    canvas.height = plateHeight + glow * 2;
     const ctx = canvas.getContext('2d');
     const hex = `#${colour.toString(16).padStart(6, '0')}`;
-    ctx.fillStyle = 'rgba(9, 12, 20, 0.88)';
-    ctx.strokeStyle = hex;
-    ctx.lineWidth = 3;
+    const [x0, y0, x1, y1, cut] = [glow, glow, canvas.width - glow, canvas.height - glow, 11];
     ctx.beginPath();
-    ctx.roundRect(2, 2, canvas.width - 4, canvas.height - 4, 10);
+    ctx.moveTo(x0 + cut, y0);
+    ctx.lineTo(x1, y0);
+    ctx.lineTo(x1, y1 - cut);
+    ctx.lineTo(x1 - cut, y1);
+    ctx.lineTo(x0, y1);
+    ctx.lineTo(x0, y0 + cut);
+    ctx.closePath();
+    ctx.shadowColor = hex;
+    ctx.shadowBlur = glow;
+    ctx.fillStyle = 'rgba(6, 5, 16, 0.9)';
     ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = hex;
     ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = hex;
+    ctx.fillRect(x0 + 4, y0 + cut + 3, 3, y1 - y0 - cut * 2 - 6);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.shadowColor = hex;
+    ctx.shadowBlur = 6;
     ctx.fillStyle = '#ffffff';
     ctx.font = titleFont;
-    ctx.fillText(title, canvas.width / 2, subtitle ? 26 : canvas.height / 2 + 1);
+    ctx.fillText(title, canvas.width / 2 + 3, y0 + (subtitle ? 25 : plateHeight / 2 + 1));
     if (subtitle) {
-        ctx.fillStyle = hex === '#000000' ? '#9aa7bb' : '#b9c4d6';
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#b8fbff';
         ctx.font = subtitleFont;
-        ctx.fillText(subtitle, canvas.width / 2, 57);
+        ctx.fillText(subtitle, canvas.width / 2 + 3, y0 + 56);
     }
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, sizeAttenuation: false, transparent: true }));
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, sizeAttenuation: false, transparent: true, fog: false }));
     const scale = height * (canvas.height / 50);
     sprite.scale.set(scale * (canvas.width / canvas.height), scale, 1);
     sprite.center.set(0.5, 0);
@@ -339,6 +445,7 @@ let declutterQueued = false;
 
 /** Hide labels that would cover more important ones, after the view or the layers change. */
 function scheduleDeclutter() {
+    requestRender();
     if (declutterQueued) {
         return;
     }
@@ -388,6 +495,7 @@ function declutterLabels() {
     for (const sprite of tags) {
         sprite.visible = shown.has(sprite);
     }
+    requestRender();
 }
 
 function applyUnlit(unlit) {
@@ -408,6 +516,7 @@ function applyUnlit(unlit) {
             mesh.material = mesh.userData.unlitMaterial;
         }
     }
+    requestRender();
 }
 
 function fillFloorSelect() {
@@ -432,7 +541,7 @@ function showStats() {
     let items = [['floors', s.floors], ['nodes', s.nodes], ['edges', s.edges], ['QR codes', s.checkpoints], ['entrances', s.shop_entrances], ['connectors', s.connectors]];
     if (state.graph) {
         const c = G.graphCounts(state.graph, state.pkg.floors.length, state.points, state.paths);
-        items = [['floors', c.floors], ['nodes', c.nodes], ['walkways', c.walkways], ['QR codes', c.qr], ['entrances', c.entrances], ['lifts and stairs', c.connectors], ['points', c.points], ['paths', c.paths]];
+        items = [['floors', c.floors], ['nodes', c.nodes], ['walkways', c.walkways], ['QR codes', c.qr], ['entrances', c.entrances], ['connectors', c.connectors], ['points', c.points], ['paths', c.paths]];
     }
     $('stats-title').textContent = state.graph ? 'Map now' : 'Map package';
     $('stats').replaceChildren(...items.map(([name, value]) => {
@@ -672,7 +781,7 @@ function buildObject(annotation) {
     group.rotation.y = A.yawToRotationY(annotation.yaw_deg);
 
     if (annotation.id === state.selectedId) {
-        const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(width + 0.06, height + 0.06)), new THREE.LineBasicMaterial({ color: 0xffd60a, depthTest: false }));
+        const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(width + 0.06, height + 0.06)), new THREE.LineBasicMaterial({ color: NEON.yellow, depthTest: false }));
         outline.position.z = 0.005;
         outline.renderOrder = 4;
         panel.add(outline);
@@ -696,8 +805,11 @@ function disposeObject(object) {
     object.traverse((child) => {
         child.geometry?.dispose();
         if (child.material) {
-            child.material.map?.dispose();
+            if (child.material.map && child.material.map !== glowTexture) {
+                child.material.map.dispose();
+            }
             child.material.dispose();
+            lineMaterials.delete(child.material);
         }
     });
 }
@@ -1210,6 +1322,7 @@ function deleteSelected() {
     renderList();
     renderEditor();
     changed();
+    requestRender();
 }
 
 async function shrinkImage(file, maxSide) {
@@ -1443,7 +1556,7 @@ window.addEventListener('keydown', (event) => {
 // gives each a unique key.
 // ---------------------------------------------------------------------------
 
-const KIND_COLOURS = { node: 0xd946ef, shop_entrance: 0x16954a, facility: 0xe67e19, checkpoint: 0x1c63d9 };
+const KIND_COLOURS = { node: NEON.magenta, shop_entrance: NEON.green, facility: NEON.orange, checkpoint: NEON.blue };
 const FACILITY_TYPES = { toilet: 'Toilet', prayer_room: 'Prayer room', information: 'Information desk', exit: 'Exit', atm: 'ATM', lift: 'Lift', baby_care: 'Baby care', first_aid: 'First aid', other: 'Other' };
 const DEFAULT_HEIGHT = 1.5;
 const DEFAULT_QR_HEIGHT = 1.4;
@@ -1685,10 +1798,10 @@ function moveEdited(surface) {
 function showPendingPin() {
     const pending = state.pending;
     clearPreview();
-    const pin = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), new THREE.MeshBasicMaterial({ color: KIND_COLOURS[pending.kind] ?? KIND_COLOURS.node, transparent: true, opacity: 0.75 }));
-    pin.position.copy(v3({ x: pending.x, y: pending.y, z: floorLevel(pending.floorCode) + 0.2 }));
+    const pin = glowDot(v3({ x: pending.x, y: pending.y, z: floorLevel(pending.floorCode) + 0.2 }), KIND_COLOURS[pending.kind] ?? KIND_COLOURS.node, 0.2, 5);
     scene.add(pin);
     state.previewObjects.push(pin);
+    requestRender();
 }
 
 // --- Paths: draw, redraw, edit and merge ----------------------------------
@@ -1781,20 +1894,22 @@ function drawPathPreview() {
     clearPreview();
     const corners = state.pending?.corners ?? [];
     let length = 0;
+    const segments = [];
     corners.forEach((corner, index) => {
-        const dot = new THREE.Mesh(new THREE.SphereGeometry(corner.snapped ? 0.18 : 0.12, 12, 8), new THREE.MeshBasicMaterial({ color: corner.snapped ? 0xfacc15 : 0x22d3ee }));
-        dot.position.copy(v3({ ...corner, z: corner.z + 0.05 }));
+        const dot = glowDot(v3({ ...corner, z: corner.z + 0.05 }), corner.snapped ? NEON.yellow : NEON.cyan, corner.snapped ? 0.16 : 0.11, 5);
         scene.add(dot);
         state.previewObjects.push(dot);
         if (index > 0) {
             length += Math.hypot(corner.x - corners[index - 1].x, corner.y - corners[index - 1].y);
+            segments.push(v3({ ...corners[index - 1], z: corners[index - 1].z + 0.05 }), v3({ ...corner, z: corner.z + 0.05 }));
         }
     });
-    if (corners.length > 1) {
-        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(corners.map((c) => v3({ ...c, z: c.z + 0.05 }))), new THREE.LineBasicMaterial({ color: 0x22d3ee }));
+    if (segments.length) {
+        const line = neonLines(segments, NEON.cyan, { width: 3, glow: 11 });
         scene.add(line);
         state.previewObjects.push(line);
     }
+    requestRender();
     const counter = $('path-counter');
     if (counter) {
         const last = corners[corners.length - 1];
@@ -1860,8 +1975,10 @@ function openPathForm(path) {
 function clearPreview() {
     for (const object of state.previewObjects) {
         scene.remove(object);
+        disposeObject(object);
     }
     state.previewObjects = [];
+    requestRender();
 }
 
 async function afterSave(saved, edited) {
@@ -1902,24 +2019,26 @@ function buildEditObjects() {
     state.markers = [];
     const layer = (floorCode, name) => state.floors.get(floorCode)?.[name] ?? null;
 
+    // Walkways that points and paths added: paths solid, a point's link dashed, closed ones red.
+    const overlay = new Map();
     for (const edge of state.overlay?.edges ?? []) {
-        const colour = edge.closed ? 0xe5484d : edge.kind === 'path' ? 0x22d3ee : 0xd946ef;
-        const material = edge.kind === 'path'
-            ? new THREE.LineBasicMaterial({ color: colour })
-            : new THREE.LineDashedMaterial({ color: colour, dashSize: 0.15, gapSize: 0.1 });
-        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([v3({ ...edge.from, z: edge.from.z + 0.06 }), v3({ ...edge.to, z: edge.to.z + 0.06 })]), material);
-        line.computeLineDistances();
-        layer(edge.floor_code, 'overlay')?.add(line);
+        const colour = edge.closed ? NEON.red : edge.kind === 'path' ? NEON.cyan : NEON.magenta;
+        const dashed = edge.kind !== 'path';
+        const key = `${edge.floor_code}|${colour}|${dashed}`;
+        if (!overlay.has(key)) {
+            overlay.set(key, { floor: edge.floor_code, colour, dashed, points: [] });
+        }
+        overlay.get(key).points.push(v3({ ...edge.from, z: edge.from.z + 0.06 }), v3({ ...edge.to, z: edge.to.z + 0.06 }));
+    }
+    for (const batch of overlay.values()) {
+        layer(batch.floor, 'overlay')?.add(neonLines(batch.points, batch.colour, { dashed: batch.dashed, width: 2, glow: 7 }));
     }
 
     for (const point of state.points) {
-        const colour = point.problem ? 0x9ca3af : KIND_COLOURS[point.kind] ?? KIND_COLOURS.node;
+        const colour = point.problem ? NEON.grey : KIND_COLOURS[point.kind] ?? KIND_COLOURS.node;
         if (point.kind === 'checkpoint' && point.qr) {
             const qr = new THREE.Group();
-            qr.add(
-                new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide })),
-                new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0.01), 0.6, 0x4f8cff, 0.15, 0.08),
-            );
+            qr.add(...qrMarker(0.18, colour));
             const tag = makeTag(point.checkpoint_code, `${point.name} · ${point.key}`, colour, 0.03, 35);
             tag.position.set(0, 0.2, 0);
             qr.add(tag);
@@ -1931,13 +2050,16 @@ function buildEditObjects() {
         }
         const height = Math.max(0.05, point.height_m ?? DEFAULT_HEIGHT);
         const group = new THREE.Group();
-        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, height, 12), new THREE.MeshBasicMaterial({ color: colour }));
+        // A thin light beam from the floor to a glowing head.
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.05, height, 12), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.75, fog: false }));
         pin.position.y = height / 2;
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), new THREE.MeshBasicMaterial({ color: colour }));
-        head.position.y = height;
+        const head = glowDot(new THREE.Vector3(0, height, 0), colour, 0.16, 5);
+        const base = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.24, 24), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+        base.rotation.x = -Math.PI / 2;
+        base.position.y = 0.03;
         const tag = makeTag(point.name, `${point.kind_label} · ${point.key}`, colour, 0.03, 40);
         tag.position.set(0, height + 0.25, 0);
-        group.add(pin, head, tag);
+        group.add(base, pin, head, tag);
         group.position.copy(v3(point.position));
         layer(point.floor_code, 'pointMarks')?.add(group);
         state.markers.push({ point, qr: false, floor: point.floor_code, x: point.position.x, y: point.position.y, z: point.position.z + height });
@@ -2032,8 +2154,8 @@ function renderEdits() {
 // connects, removes or changes it. Every change can be undone.
 // ---------------------------------------------------------------------------
 
-const GRAPH_COLOURS = { walk: 0xe5484d, stairs: 0xf59e0b, closed: 0x6b7280, connector: 0x7e3bc4, selected: 0xfacc15 };
-const GRAPH_NODE_COLOURS = { junction: 0xe5484d, checkpoint: 0x1c63d9, entrance: 0x16954a, connector: 0x7e3bc4, facility: 0xe67e19, endpoint: 0xd946ef };
+const GRAPH_COLOURS = { walk: NEON.cyan, stairs: NEON.amber, closed: NEON.grey, connector: NEON.violet, selected: NEON.yellow };
+const GRAPH_NODE_COLOURS = { junction: NEON.cyan, checkpoint: NEON.blue, entrance: NEON.green, connector: NEON.violet, facility: NEON.orange, endpoint: NEON.magenta };
 
 async function loadGraph() {
     try {
@@ -2047,11 +2169,17 @@ async function loadGraph() {
     renderGraphEdits();
 }
 
+/**
+ * The graph as the map service sends it, in neon: walkways cyan, not
+ * step-free amber, closed grey, lifts and stairs violet; one-way and closed
+ * walkways dashed, one-way ones with an arrow; nodes as glowing dots.
+ */
 function renderGraph() {
     for (const entry of state.floors.values()) {
-        entry.graph.clear();
+        disposeChildren(entry.graph);
     }
     const point = (node, lift = 0.04) => v3({ x: node.x, y: node.y, z: node.z + lift });
+    const batches = new Map();
     for (const edge of state.graph.edges) {
         const a = state.graphNodes.get(edge.from);
         const b = state.graphNodes.get(edge.to);
@@ -2060,27 +2188,34 @@ function renderGraph() {
             continue;
         }
         const colour = edge.closed ? GRAPH_COLOURS.closed : edge.connector ? GRAPH_COLOURS.connector : edge.step_free ? GRAPH_COLOURS.walk : GRAPH_COLOURS.stairs;
-        const material = edge.direction === 'both' && !edge.closed
-            ? new THREE.LineBasicMaterial({ color: colour })
-            : new THREE.LineDashedMaterial({ color: colour, dashSize: 0.25, gapSize: 0.15 });
-        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([point(a), point(b)]), material);
-        line.computeLineDistances();
-        entry.graph.add(line);
+        const dashed = edge.direction !== 'both' || edge.closed || edge.connector;
+        const key = `${a.floor}|${colour}|${dashed}`;
+        if (!batches.has(key)) {
+            batches.set(key, { entry, colour, dashed, points: [] });
+        }
+        batches.get(key).points.push(point(a), point(b));
         if (edge.direction !== 'both' && !edge.connector) {
             const [from, to] = edge.direction === 'forward' ? [a, b] : [b, a];
             const middle = v3({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, z: from.z + 0.06 });
             const arrow = new THREE.ArrowHelper(v3({ x: to.x - from.x, y: to.y - from.y, z: 0 }).normalize(), middle, 0.5, colour, 0.3, 0.18);
+            arrow.traverse((part) => {
+                if (part.material) {
+                    Object.assign(part.material, { depthTest: false, fog: false });
+                }
+            });
+            arrow.renderOrder = 3;
             entry.graph.add(arrow);
         }
+    }
+    for (const batch of batches.values()) {
+        batch.entry.graph.add(neonLines(batch.points, batch.colour, { dashed: batch.dashed, opacity: batch.colour === GRAPH_COLOURS.closed ? 0.7 : 1 }));
     }
     for (const node of state.graph.nodes) {
         const entry = state.floors.get(node.floor);
         if (!entry || node.type === 'endpoint') {
             continue;
         }
-        const dot = new THREE.Mesh(new THREE.SphereGeometry(node.type === 'junction' ? 0.09 : 0.13, 10, 8), new THREE.MeshBasicMaterial({ color: GRAPH_NODE_COLOURS[node.type] ?? GRAPH_NODE_COLOURS.junction }));
-        dot.position.copy(point(node, 0.05));
-        entry.graph.add(dot);
+        entry.graph.add(glowDot(point(node, 0.05), GRAPH_NODE_COLOURS[node.type] ?? GRAPH_NODE_COLOURS.junction, node.type === 'junction' ? 0.08 : 0.12));
     }
     buildNodeLabels();
     showStats();
@@ -2154,17 +2289,15 @@ function highlight(objects) {
         scene.add(object);
         state.previewObjects.push(object);
     }
+    requestRender();
 }
 
 function highlightNode(node) {
-    const ring = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), new THREE.MeshBasicMaterial({ color: GRAPH_COLOURS.selected, transparent: true, opacity: 0.8 }));
-    ring.position.copy(v3({ x: node.x, y: node.y, z: node.z + 0.08 }));
-    return ring;
+    return glowDot(v3({ x: node.x, y: node.y, z: node.z + 0.08 }), GRAPH_COLOURS.selected, 0.19, 5);
 }
 
 function highlightEdge(a, b) {
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([v3({ x: a.x, y: a.y, z: a.z + 0.1 }), v3({ x: b.x, y: b.y, z: b.z + 0.1 })]), new THREE.LineBasicMaterial({ color: GRAPH_COLOURS.selected }));
-    return line;
+    return neonLines([v3({ x: a.x, y: a.y, z: a.z + 0.1 }), v3({ x: b.x, y: b.y, z: b.z + 0.1 })], GRAPH_COLOURS.selected, { width: 4, glow: 14 });
 }
 
 async function sendGraphChange(body, done) {
@@ -2540,6 +2673,7 @@ function showOverlay(text) {
 
 function hideOverlay() {
     $('overlay').style.display = 'none';
+    requestRender();
 }
 
 function fail(error) {
