@@ -37,7 +37,7 @@ class PlaceResolver
         [$label, $nodeIds] = match ($kind) {
             'checkpoint' => $this->checkpoint($map, $value),
             'node' => $this->node($graph, $value),
-            'unit' => ["Shop {$value}", $this->ids(DB::table('map_shop_entrances')->where('mall_map_id', $map->id)->where('unit_code', $value)->orderByDesc('is_primary')->pluck('map_node_id'))],
+            'unit' => [$this->unitName($map, $value), $this->ids(DB::table('map_shop_entrances')->where('mall_map_id', $map->id)->where('unit_code', $value)->orderByDesc('is_primary')->pluck('map_node_id'))],
             'facility' => [$value, $this->ids(DB::table('map_facility_anchors')->where('mall_map_id', $map->id)->where('facility_name', $value)->pluck('map_node_id'))],
             'facility-type' => ['the nearest '.str_replace('_', ' ', $value), $this->ids(DB::table('map_facility_anchors')->where('mall_map_id', $map->id)->where('facility_type', $value)->pluck('map_node_id'))],
             'point' => $this->endPoint($map, $value),
@@ -63,6 +63,17 @@ class PlaceResolver
         $nodeId = DB::table('map_checkpoint_anchors')->where('mall_map_id', $map->id)->where('checkpoint_code', $checkpoint->checkpoint_code)->value('map_node_id');
 
         return [$checkpoint->label ?? "QR code {$checkpoint->checkpoint_code}", $nodeId === null ? [] : [(int) $nodeId]];
+    }
+
+    /**
+     * A shop is called by the text of its shop sign on the map when it has one
+     * (as the embedded map's lists do), otherwise "Shop <unit>".
+     */
+    private function unitName(MallMap $map, string $unit): string
+    {
+        $sign = $map->annotations()->where('kind', 'shop_sign')->where('unit_code', $unit)->orderBy('id')->value('text');
+
+        return is_string($sign) && trim($sign) !== '' ? trim($sign) : "Shop {$unit}";
     }
 
     /**

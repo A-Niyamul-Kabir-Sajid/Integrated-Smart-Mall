@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Checkpoint;
 use App\Models\MallMap;
 use App\Models\User;
+use App\Services\AnnotationStore;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -45,6 +46,16 @@ class RouteApiTest extends TestCase
             ->assertJsonPath('data.step_free', true)
             ->assertJsonPath('data.cost', 'distance')
             ->assertJsonPath('data.total.length_m', 37);
+    }
+
+    public function test_a_shop_is_named_by_its_sign_on_the_map(): void
+    {
+        $route = fn (): array => $this->withToken($this->key)->getJson('/api/v1/malls/demo-mall/routes?'.http_build_query(['from' => 'node:G-C01', 'to' => 'unit:1-205']))->assertOk()->json('data');
+
+        $this->assertSame(['Shop 1-205', 'Arrive at Shop 1-205.'], [$route()['to'][0]['label'], last($route()['steps'])['instruction']]);
+
+        app(AnnotationStore::class)->create($this->map, $this->annotationPayload(['id' => null, 'floor_code' => '1', 'unit_code' => '1-205', 'text' => 'Aarong']));
+        $this->assertSame(['Aarong', 'Arrive at Aarong.'], [$route()['to'][0]['label'], last($route()['steps'])['instruction']]);
     }
 
     public function test_bad_route_questions_get_422_with_a_reason(): void

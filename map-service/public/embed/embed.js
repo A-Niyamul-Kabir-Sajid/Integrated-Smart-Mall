@@ -294,6 +294,7 @@
     function fit() {
         state.view = floorBounds(state.floor);
         applyView();
+        render();
     }
 
     function centreOn(x, y) {
@@ -366,17 +367,20 @@
             flush();
         }
 
+        // Labels are collected here and placed at the end, so they never pile up (labels.js).
+        const labels = [];
+        const ends = route ? [route.path[0].node_code, route.path[route.path.length - 1].node_code] : [];
         state.data.nodes.filter((node) => node.floor === code && node.type !== 'junction').forEach((node) => {
             element('circle', { cx: node.x, cy: -node.y, r: node.type === 'checkpoint' ? 0.45 : 0.35, class: 'place ' + node.type }, layer);
             const label = node.type === 'checkpoint' ? 'QR' : (state.data.labels[node.code] ?? null);
-            if (label) element('text', { x: node.x + 0.6, y: -node.y + 0.3, class: 'label' }, layer).textContent = label;
+            if (label) labels.push({ x: node.x, y: -node.y, text: label, cls: 'label', priority: ends.includes(node.code) ? 0 : node.type === 'entrance' ? 3 : 2 });
         });
 
         if (!route) {
             const start = startNode();
             if (start && start.floor === code) {
                 element('circle', { cx: start.x, cy: -start.y, r: 0.8, class: 'marker-start' }, layer);
-                element('text', { x: start.x + 1, y: -start.y - 0.8, class: 'label' }, layer).textContent = t('youAreHere');
+                labels.push({ x: start.x, y: -start.y, text: t('youAreHere'), cls: 'label', priority: 0, gap: 12, lift: 12 });
             }
         }
 
@@ -385,7 +389,7 @@
             const last = route.path[route.path.length - 1];
             if (first.floor_code === code) {
                 element('circle', { cx: first.position.x, cy: -first.position.y, r: 0.8, class: 'marker-start' }, layer);
-                element('text', { x: first.position.x + 1, y: -first.position.y - 0.8, class: 'label' }, layer).textContent = t('youAreHere');
+                labels.push({ x: first.position.x, y: -first.position.y, text: t('youAreHere'), cls: 'label', priority: 0, gap: 12, lift: 12 });
             }
             if (last.floor_code === code) element('circle', { cx: last.position.x, cy: -last.position.y, r: 0.8, class: 'marker-end' }, layer);
             route.steps.filter((step) => step.type === 'connector' && step.floor_code === code).forEach((step) => {
@@ -393,14 +397,31 @@
                 if (!node) return;
                 const arrow = route.path.findIndex((point) => point.node_code === step.node_code);
                 const up = arrow >= 0 && route.path[arrow + 1] && route.path[arrow + 1].position.z > route.path[arrow].position.z;
-                const hop = element('text', { x: node.x + 0.8, y: -node.y - 0.6, class: 'hop', role: 'button', tabindex: 0 }, layer);
-                hop.textContent = `${up ? '↑' : '↓'} ${floorName(step.to_floor_code)}`;
                 const go = () => setFloor(step.to_floor_code);
-                hop.addEventListener('click', go);
-                hop.addEventListener('keydown', (event) => { if (event.key === 'Enter') go(); });
+                labels.push({
+                    x: node.x, y: -node.y, text: `${up ? '↑' : '↓'} ${floorName(step.to_floor_code)}`, cls: 'hop', priority: 1, fixed: true, gap: 12, lift: 12,
+                    setup: (hop) => {
+                        hop.setAttribute('role', 'button');
+                        hop.setAttribute('tabindex', '0');
+                        hop.addEventListener('click', go);
+                        hop.addEventListener('keydown', (event) => { if (event.key === 'Enter') go(); });
+                    },
+                });
             });
         }
+        drawLabels(layer, labels);
         renderFloorTabs();
+    }
+
+    // The labels at the same size on screen at every zoom, without overlaps.
+    function drawLabels(layer, labels) {
+        const box = $('map').getBoundingClientRect();
+        const unit = Math.max(state.view.w / Math.max(1, box.width || 400), state.view.h / Math.max(1, box.height || 300));
+        for (const label of window.IsmMapLabels.placeLabels(labels, unit)) {
+            const text = element('text', { x: label.x, y: label.y, class: label.cls, style: `font-size:${label.size}px;stroke-width:${label.size * 0.28}px` }, layer);
+            text.textContent = label.text;
+            if (label.setup) label.setup(text);
+        }
     }
 
     // ---- pan and zoom -----------------------------------------------------
@@ -415,6 +436,7 @@
         const h = state.view.h * (w / state.view.w);
         state.view = { x: c.x - (c.x - state.view.x) * (w / state.view.w), y: c.y - (c.y - state.view.y) * (h / state.view.h), w, h };
         applyView();
+        render();
     }
 
     function bindPanZoom() {
