@@ -3,6 +3,8 @@
 namespace App\Modules\MallShopDirectory\Providers;
 
 use App\Core\Modules\ModuleServiceProvider;
+use App\Modules\MallShopDirectory\Console\FetchOsmMall;
+use App\Modules\MallShopDirectory\Console\ImportDemoMall;
 use App\Modules\MallShopDirectory\Contracts\DirectoryLookup;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Models\Shop;
@@ -23,6 +25,8 @@ class MallShopDirectoryServiceProvider extends ModuleServiceProvider
     public function boot(): void
     {
         parent::boot();
+
+        $this->commands([FetchOsmMall::class, ImportDemoMall::class]);
 
         // Public pages address malls by slug and only ever resolve active malls.
         Route::bind('publicMall', fn (string $slug): Mall => Mall::query()->active()->where('slug', $slug)->firstOrFail());
