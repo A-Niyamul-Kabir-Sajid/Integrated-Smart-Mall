@@ -9,7 +9,7 @@ Malls, floors, shop categories, shops, shop units, opening hours and facilities;
 
 ## Status
 
-Implemented: data layer (3.2 to 3.5), customer directory, search and shop pages (3.6 to 3.8), contracts (3.9). Progress is recorded in [DOCS/PROGRESS.md](../../../DOCS/PROGRESS.md).
+Implemented: data layer (3.2 to 3.5), customer directory, search and shop pages (3.6 to 3.8), contracts (3.9). Demo data from OpenStreetMap (ISM-190, decision D-025): `php artisan mall:osm-fetch` takes a mall's shops once into `database/demo/osm/<mall>.json`, and `php artisan mall:demo-import <file> [--into=<mall>] [--fresh] [--remove]` imports them through this module's services (manual check: guide 47). Progress is recorded in [DOCS/PROGRESS.md](../../../DOCS/PROGRESS.md).
 
 ## Domain
 

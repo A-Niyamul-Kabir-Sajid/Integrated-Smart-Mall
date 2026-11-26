@@ -321,6 +321,35 @@ Limitations:
 - No shop signs or advertisements in AR yet (D-024).
 - Route steps are English only.
 
+## 2026-11-26: real shops from OpenStreetMap and the Niagara City Mall map from a two-floor scan (ISM-190)
+
+Branch `feature/ISM-190-osm-demo-mall` from `main`; new Jira EPIC-16 (ISM-189) with story ISM-190. Decision D-025.
+
+- **Fetch and import:**
+  - `mall:osm-fetch` (MallShopDirectory) takes a mall from OpenStreetMap once into `database/demo/osm/<mall>.json`. Busy servers are retried with pauses, then mirrors; a timed-out answer is never taken for "no mall".
+  - `mall:demo-import` imports the file through the directory's services, as a new mall or `--into` an existing one on its own floors.
+  - Imports are marked in the audit log; `--fresh` and `--remove` touch only marked records; production is refused.
+- **Bashundhara City, Dhaka:** fetched as `way/24448713` (the name search was too heavy for the busy server). Its 28 shops were added to the Niagara City Mall, whose name, address and 14 own shops stay; the mall now has 40 active shops on G and F1.
+- **The two-floor map:** `2 floor with stairs demo.glb` was split at 2.9 m and prepared as G and F1 (3.36 m, same rotation 6.95 degrees and shift). `niagara_two_floor_markers.py` gave it 4 QR codes, the Main Stairs, 42 doors and 7 facilities: a valid package, 94 nodes, no warnings.
+- **In the user's own map service database:** one pending migration (graph changes) was run. The map was imported and published as "Niagara City Mall" for `niagara-city-mall`, and 42 shop signs were added. The earlier one-floor map went back to draft.
+- **Map service code:** routes name a shop by its sign. The embedded map's labels keep one size on screen and never overlap (`public/embed/labels.js`).
+- **Cleanup:** a separate "Bashundhara City" mall imported first was deleted again, with its automatically written assistant knowledge, at the user's request to keep the Niagara City Mall name everywhere; its audit entries stay.
+
+Evidence:
+- **Tests:** Smart Mall app `OsmDemoMallTest` 9 passed (opening hours, fetching with a busy server and a timeout, import, existing mall, removal, refusals). MallShopDirectory and architecture tests 129 passed. Map service 152 passed (a shop named by its sign) plus the JS tests: viewer 8, AR 13, labels 3.
+- **Live:**
+  - The import printed "Added 28 shops to Niagara City Mall (1 with opening hours)".
+  - A route from QR code G-C01 to Shoilo crosses both floors by the Main Stairs and ends "Arrive at Shoilo.".
+  - The mall page, a shop page, the Map page, the QR pages and the embedded map show "Niagara City Mall", with no "(demo)", no other mall's name and no broken characters.
+  - In headless Edge the Ground Floor labels no longer overlap and more appear when zooming in.
+- **Manual check:** guide 47.
+
+Limitations:
+- The scan is a stand-in: doors and facilities are spread evenly, not where real shops are; the mall's own two-floor scan replaces it later.
+- The scan has stairs only, so step-free routes cannot reach the First Floor.
+- OpenStreetMap gave floors for only 8 of the 28 shops.
+- The map package and scans stay out of git (`tools/blender/work/`), so a teammate needs the package folder or the scan to see the map.
+
 ## Next implementation handoff
 
 Select a requested vertical slice using [build order](10_BUILD_ORDER.md), resolve its relevant [open questions](CONFLICTS.md), and complete [the checklist](IMPLEMENTATION_CHECKLIST.md). No feature is automatically authorized by its presence in the catalogue.

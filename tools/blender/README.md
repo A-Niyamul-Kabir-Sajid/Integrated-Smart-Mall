@@ -173,6 +173,10 @@ $work = "tools/blender/work/real-ground"
 
 Result: valid, no warnings; 17 nodes, 32 edges, QR codes `G-C01` (south end, east wall) and `G-C02` (north room, north wall), doors of `G-01` to `G-04`, facilities "Washroom G (demo)" (toilet), "Information desk (demo)" (information) and "South entrance (demo)" (exit). The QR codes sit on walls found by casting rays from the corridor centre in the scan (the east wall at x 3.2 to 3.5 m, the north wall at y 16.3 m); the export warns when a QR code has no wall behind it or the scan blocks a door's link to the graph. The script removes earlier markers, so it can be run again after changing a place. Import it into the map service with `php artisan map:import ../tools/blender/work/real-ground/package --name="Real scan, ground floor (demo markers)" --mall=niagara-city-mall --publish`. Manual check: [guide/TestByYourself/44_real_scan_pilot_map.md](../../guide/TestByYourself/44_real_scan_pilot_map.md).
 
+## A two-floor scan in one file: the Niagara City Mall stand-in
+
+`prepare` takes one scan per floor. A scan that holds two floors is cut at a height between them with `samples/split_scan_floors.py`, then both halves are prepared with the same rotation and shift so the floors stay on top of each other. `samples/niagara_two_floor_markers.py` places the demo mall's QR codes (on walls found by ray casts), the Main Stairs, a door for each shop unit and its facilities. The full command list and what to expect are in [guide 47](../../guide/TestByYourself/47_osm_shops_and_niagara_scan_map.md), part B (decision D-025). The doors and facilities are spread evenly, not measured: replace the stand-in with the mall's own scan when it exists.
+
 ## View it in 3D and add signs and advertisements
 
 Import the package into the separate map service ([map-service/README.md](../../map-service/README.md)) and open its 3D editor. You can also look at a package without the service: start the service, open `http://127.0.0.1:8100/viewer/index.html` and choose "Open package folder…".

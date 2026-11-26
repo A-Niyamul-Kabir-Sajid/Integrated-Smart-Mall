@@ -97,9 +97,10 @@ The main app's client is `App\Modules\MapsNavigation\Contracts\MapServiceGateway
 ## Tests
 
 ```powershell
-php artisan test --compact          # 151 PHP tests: keys, API, files, import, admin, graph, QR codes, routes, closures, map editor, embed, AR page, docs
+php artisan test --compact          # 152 PHP tests: keys, API, files, import, admin, graph, QR codes, routes, closures, map editor, embed, AR page, docs
 node --test tests/js/annotations.test.mjs   # 8 tests of the viewer's annotation logic (Node 20+, no packages)
 node --test tests/js/ar.test.mjs            # 13 tests of the AR maths: lining up at a QR code, the pose of a code in a picture, following the route
+node --test tests/js/embed-labels.test.mjs  # 3 tests of the embedded map's labels: one size on screen, no overlaps
 ```
 
 Manual checks: [guide 41](../guide/TestByYourself/41_map_service_and_api_keys.md) (import, 3D signs, keys), [guide 42](../guide/TestByYourself/42_map_graph_checkpoints_and_routes.md) (graph, QR codes, routes, closures), [guide 43](../guide/TestByYourself/43_mall_map_embed_and_docs.md) (the embedded map in the Smart Mall app, `/docs`), [guide 45](../guide/TestByYourself/45_map_editor.md) (the map editor: points, QR codes, paths, graph changes) and [guide 46](../guide/TestByYourself/46_ar_directions.md) (AR directions on an Android phone, and the preview on a computer).
