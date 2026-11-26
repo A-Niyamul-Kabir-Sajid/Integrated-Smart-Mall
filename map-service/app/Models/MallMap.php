@@ -133,6 +133,14 @@ class MallMap extends Model
     }
 
     /**
+     * @return HasMany<MapNodeName, $this>
+     */
+    public function nodeNames(): HasMany
+    {
+        return $this->hasMany(MapNodeName::class)->orderBy('node_code');
+    }
+
+    /**
      * The published map of a Smart Mall app mall, if any.
      */
     public static function publishedFor(string $mallRef): ?self

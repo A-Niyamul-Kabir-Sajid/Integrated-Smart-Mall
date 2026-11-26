@@ -84,8 +84,8 @@
         <div><button class="primary" type="submit">Apply change</button></div>
     </form>
     <datalist id="node-codes">
-        @foreach ($nodeCodes as $code)
-            <option value="{{ $code }}"></option>
+        @foreach ($nodes as $code => $node)
+            <option value="{{ $code }}" label="{{ $node['label'] ? $node['label'].' · ' : '' }}{{ $node['what'] }}"></option>
         @endforeach
     </datalist>
     @if ($graphEdits->isEmpty())
@@ -143,6 +143,57 @@
                         <form method="post" action="{{ route('admin.maps.graph.destroy', [$map, $edit]) }}" class="inline">
                             @csrf @method('delete')
                             <button type="submit">Undo</button>
+                        </form>
+                    </td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table>
+    @endif
+</div>
+
+<div class="card" id="node-names">
+    <h2>Node names</h2>
+    <p class="muted">Give any node of the graph a name, such as <i>Atrium centre</i> for a junction. The 3D editor shows it over the node; click a node there to see what it is and rename it. Doors, facilities, QR codes and lifts show their own name until you give another. A name changes no route, and stays when the graph is rebuilt or a new version of this mall's map is imported. Naming a point's node renames the point.</p>
+    <form method="post" action="{{ route('admin.maps.node-names', $map) }}" class="grid">
+        @csrf
+        <label>Node <input type="text" name="node_code" list="node-codes" maxlength="80" required value="{{ old('node_code') }}"></label>
+        <label>Name (empty takes the name away) <input type="text" name="name" maxlength="{{ \App\Services\NodeCatalog::NAME_MAX }}" value="{{ old('name') }}" placeholder="e.g. Atrium centre"></label>
+        <div><button class="primary" type="submit">Save name</button></div>
+    </form>
+    @if ($nodeNames->isEmpty())
+        <p class="muted" style="margin-bottom:0">No node has a name of its own yet.</p>
+    @else
+        <table style="margin-top:12px">
+            <thead><tr><th>Node</th><th>Name</th><th></th></tr></thead>
+            <tbody>
+            @foreach ($nodeNames as $named)
+                @php($node = $nodes[$named->node_code] ?? null)
+                <tr>
+                    <td>
+                        <code>{{ $named->node_code }}</code>
+                        <div class="muted" style="font-size:12px;margin-top:4px">
+                            @if ($node)
+                                {{ $node['what'] }}
+                            @else
+                                <span class="badge bad">not on the map now</span> the node is gone (moved by a new graph or removed); the name comes back if it returns.
+                            @endif
+                        </div>
+                    </td>
+                    <td>
+                        <form method="post" action="{{ route('admin.maps.node-names', $map) }}" class="inline-name" style="display:flex;gap:6px">
+                            @csrf
+                            <input type="hidden" name="node_code" value="{{ $named->node_code }}">
+                            <input type="text" name="name" value="{{ $named->name }}" maxlength="{{ \App\Services\NodeCatalog::NAME_MAX }}" aria-label="Name of {{ $named->node_code }}">
+                            <button type="submit">Rename</button>
+                        </form>
+                    </td>
+                    <td class="actions">
+                        <form method="post" action="{{ route('admin.maps.node-names', $map) }}" class="inline">
+                            @csrf
+                            <input type="hidden" name="node_code" value="{{ $named->node_code }}">
+                            <input type="hidden" name="name" value="">
+                            <button class="danger" type="submit">Clear</button>
                         </form>
                     </td>
                 </tr>

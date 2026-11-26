@@ -6,6 +6,7 @@ use App\Models\Annotation;
 use App\Models\ApiKey;
 use App\Models\MallMap;
 use App\Models\User;
+use App\Services\MapEditService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
@@ -111,6 +112,30 @@ class AdminTest extends TestCase
         $this->actingAs($this->admin)->delete("/admin/maps/{$map->id}")->assertRedirect('/admin/maps');
         $this->assertDatabaseCount('mall_maps', 0);
         Storage::disk('local')->assertMissing($map->storage_dir.'/map_package.json');
+    }
+
+    public function test_the_maps_page_counts_what_each_map_has_now_and_warns_which_map_a_publish_replaces(): void
+    {
+        $live = $this->pilotMap('demo-mall');
+        app(MapEditService::class)->createPoint($live, ['kind' => 'checkpoint', 'name' => 'Kiosk pillar', 'floor_code' => 'G', 'x' => 12.0, 'y' => 1.0, 'checkpoint_code' => 'G-C77', 'qr_yaw' => 90]);
+        $draft = $this->pilotMap('demo-mall', publish: false);
+        $draft->update(['name' => 'Pilot mall v2']);
+        $loose = MallMap::factory()->draft()->create(['name' => 'Loose map', 'mall_ref' => null]);
+        $walkways = count($this->actingAs($this->admin)->getJson(route('admin.maps.graph', $live))->json('edges'));
+
+        $page = $this->actingAs($this->admin)->get('/admin/maps')->assertOk();
+        // QR codes are counted as they are now (2 from the package and 1 added), not as the package said.
+        $page->assertSee('<b>3</b> QR codes', false)->assertSee("<b>{$walkways}</b> walkways", false)->assertSee('<b>1</b> points', false)
+            ->assertSee('data-confirm="Publish Pilot mall v2 for mall demo-mall? Pilot mall goes back to draft."', false)
+            ->assertSee('<option value="demo-mall">', false)->assertSee('no mall');
+
+        $this->actingAs($this->admin)->patch("/admin/maps/{$draft->id}/status", ['status' => 'published'])
+            ->assertSessionHas('status', '“Pilot mall v2” is now the published map of mall demo-mall. “Pilot mall” went back to draft.');
+        $this->assertFalse($live->fresh()->isPublished());
+        $this->actingAs($this->admin)->patch("/admin/maps/{$loose->id}/status", ['status' => 'published'])
+            ->assertSessionHas('status', '“Loose map” is now visible through the API. It belongs to no mall, so the Smart Mall app cannot find it: use Set mall.');
+        $this->actingAs($this->admin)->patch("/admin/maps/{$loose->id}/status", ['status' => 'draft'])
+            ->assertSessionHas('status', '“Loose map” is hidden from the API.');
     }
 
     public function test_an_admin_creates_a_key_sees_it_once_and_revokes_it(): void

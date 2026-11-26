@@ -43,7 +43,14 @@
         button.danger:hover { border-color: var(--danger); }
         button:disabled { opacity: .45; cursor: default; }
         .muted { color: var(--muted); font-size: 12px; }
-        .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+        .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+        .node-name { font-size: 17px; font-weight: 700; color: var(--text); }
+        ul.walkways { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
+        ul.walkways li { display: flex; flex-direction: column; gap: 1px; padding: 4px 6px; border-radius: 6px; background: var(--bg); }
+        button.link { background: none; border: 0; padding: 0; color: var(--accent); text-align: left; font-weight: 600; }
+        button.link:hover { text-decoration: underline; }
+        .places { display: flex; flex-wrap: wrap; gap: 4px; }
+        button.chip { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 3px 7px; border-radius: 999px; }
         .stat { background: var(--bg); border-radius: 6px; padding: 6px; text-align: center; }
         .stat b { display: block; font-size: 16px; }
         .stat span { color: var(--muted); font-size: 11px; }
@@ -104,7 +111,7 @@
         </div>
 
         <section>
-            <h2>Map package</h2>
+            <h2 id="stats-title">Map package</h2>
             <div class="row">
                 <button id="open-folder" class="primary">Open package folder…</button>
                 <input id="folder-input" type="file" webkitdirectory multiple hidden>
@@ -119,10 +126,18 @@
             </label>
             <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px">
                 <label class="check"><input type="checkbox" id="show-graph" checked> Navigation graph</label>
+                <label class="check"><input type="checkbox" id="show-points" checked> Points</label>
                 <label class="check"><input type="checkbox" id="show-checkpoints" checked> QR checkpoints</label>
                 <label class="check"><input type="checkbox" id="show-annotations" checked> Signs and advertisements</label>
                 <label class="check"><input type="checkbox" id="unlit" checked> True scan colours (no lighting)</label>
             </div>
+            <label style="margin-top:8px">Node labels
+                <select id="label-mode">
+                    <option value="names">Names</option>
+                    <option value="codes">Names and codes</option>
+                    <option value="none">None</option>
+                </select>
+            </label>
         </section>
 
         <section>
@@ -137,7 +152,7 @@
                 <button id="add-path" hidden>＋ Path</button>
                 <button id="edit-graph" hidden>✎ Graph</button>
             </div>
-            <p class="muted" style="margin:8px 0 0">Signs and advertisements: click a wall (flat on it) or the floor (on a stand). Point: click the floor, then say what it is. QR code: click the wall it hangs on. Path: click each corner on the floor, then Finish path. Graph: click a node or a walkway of the navigation graph to move, connect, change or remove it; every change is listed under Graph changes with Edit and Undo.</p>
+            <p class="muted" style="margin:8px 0 0">Click any node, walkway or point to see what it is, its walkways and its name; rename it there. Signs and advertisements: click a wall (flat on it) or the floor (on a stand). Point: click the floor, then say what it is. QR code: click the wall it hangs on. Path: click each corner on the floor, then Finish path. Graph: click a node or a walkway of the navigation graph to move, connect, change or remove it; every change is listed under Graph changes with Edit and Undo. With one floor shown, clicks beside the scan land on that floor's level.</p>
         </section>
 
         <section id="edits-section" hidden>
@@ -226,6 +241,6 @@
         </div>
     </main>
 </div>
-<script type="module" src="./viewer.js?v=2"></script>
+<script type="module" src="./viewer.js?v=3"></script>
 </body>
 </html>

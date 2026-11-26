@@ -308,7 +308,10 @@ class GraphEditTest extends TestCase
 
         $graph = $this->getJson(route('admin.maps.graph', $this->map))->assertOk();
         $this->assertCount(19, $graph->json('nodes'));
-        $this->assertContains(['code' => 'E-G-101', 'floor' => 'G', 'type' => 'entrance', 'x' => 20, 'y' => 3, 'z' => 0, 'added' => false, 'holds' => 'is a shop entrance'], $graph->json('nodes'));
+        $this->assertContains([
+            'code' => 'E-G-101', 'floor' => 'G', 'type' => 'entrance', 'x' => 20, 'y' => 3, 'z' => 0, 'added' => false, 'holds' => 'is a shop entrance',
+            'name' => null, 'label' => 'Unit G-101 main door', 'what' => 'Shop entrance of unit G-101 (main door)', 'places' => ['node:E-G-101', 'unit:G-101'], 'point_key' => null,
+        ], $graph->json('nodes'));
         $escalator = collect($graph->json('edges'))->firstWhere('to', 'G-X-East-Escalator');
         $this->assertNotNull($escalator);
         $lift = collect($graph->json('edges'))->first(fn (array $edge): bool => $edge['connector'] && str_contains($edge['from'].$edge['to'], 'Central-Lift'));
