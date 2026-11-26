@@ -17,8 +17,9 @@ class ImportDemoMall extends Command
 {
     protected $signature = 'mall:demo-import
         {file : A file written by mall:osm-fetch, for example database/demo/osm/<mall>.json}
-        {--fresh : Take the demo mall off the site first if it is already imported, then import it again}
-        {--remove : Take the demo mall of this file off the site (archived) instead of importing it}
+        {--into= : Add the shops to this existing mall (its slug) on its own floors, instead of creating the mall}
+        {--fresh : Take the earlier import off the site first, then import again}
+        {--remove : Take this import off the site (archived) instead of importing it}
         {--timezone=Asia/Dhaka : The mall\'s time zone}
         {--city= : The city, when OpenStreetMap does not give it}';
 
@@ -45,7 +46,23 @@ class ImportDemoMall extends Command
             return self::FAILURE;
         }
 
+        $into = null;
+        if (filled($this->option('into'))) {
+            $into = Mall::query()->where('slug', (string) $this->option('into'))->first();
+            if ($into === null) {
+                $this->error("There is no mall {$this->option('into')}.");
+
+                return self::FAILURE;
+            }
+        }
+
         try {
+            if ($into !== null && $this->option('remove')) {
+                $count = $importer->removeShops($into);
+                $this->info($count === 0 ? "{$into->name} has no imported shops; nothing to remove." : "Took {$count} imported shops of {$into->name} off the site (archived).");
+
+                return self::SUCCESS;
+            }
             if ($this->option('remove')) {
                 $mall = Mall::query()->where('slug', DemoMallImporter::slugFor((string) $snapshot['mall']['name']))->first();
                 if ($mall === null) {
@@ -64,6 +81,7 @@ class ImportDemoMall extends Command
                 'timezone' => (string) $this->option('timezone'),
                 'city' => $this->option('city'),
                 'fresh' => (bool) $this->option('fresh'),
+                'into' => $into,
             ]);
         } catch (InvalidArgumentException $error) {
             $this->error($error->getMessage());
@@ -72,7 +90,9 @@ class ImportDemoMall extends Command
         }
 
         $mall = $result['mall'];
-        $this->info("Imported “{$mall->name}” as {$mall->slug}: {$result['floors']} floors, {$result['shops']} shops ({$result['hours']} with opening hours).");
+        $this->info($into !== null
+            ? "Added {$result['shops']} shops to {$mall->name} ({$result['hours']} with opening hours), on its own floors."
+            : "Imported {$mall->name} as {$mall->slug}: {$result['floors']} floors, {$result['shops']} shops ({$result['hours']} with opening hours).");
         foreach ($result['skipped'] as $skipped) {
             $this->warn("Skipped {$skipped}");
         }

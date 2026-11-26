@@ -1,0 +1,175 @@
+{
+    "format": "ism-osm-mall",
+    "format_version": 1,
+    "source": "OpenStreetMap, through the Overpass API",
+    "licence": "Open Database License 1.0 (ODbL)",
+    "attribution": "© OpenStreetMap contributors",
+    "fetched_at": "2026-11-26T12:15:41+00:00",
+    "mall": {
+        "osm": "way/24448713",
+        "name": "Bashundhara City",
+        "address": "Prantapath, Dhaka",
+        "city": "Dhaka",
+        "website": null
+    },
+    "places": [
+        {
+            "osm": "node/4267753293",
+            "amenity": "cinema",
+            "level": "8",
+            "name": "STAR Cineplex"
+        },
+        {
+            "osm": "node/4943355165",
+            "level": "4",
+            "name": "Shoilo",
+            "opening_hours": "We-Mo 10:00-20:00",
+            "phone": "+8801868980900",
+            "shop": "clothes",
+            "website": "http://shoilo.com"
+        },
+        {
+            "osm": "node/5670136376",
+            "level": "6",
+            "name": "Digital Shop",
+            "phone": "+880 1715-054169",
+            "shop": "camera"
+        },
+        {
+            "osm": "node/6644335944",
+            "name": "Busy Kids",
+            "shop": "toys"
+        },
+        {
+            "osm": "node/7102281466",
+            "amenity": "food_court",
+            "level": "8",
+            "name": "The Food Hall"
+        },
+        {
+            "osm": "node/9812028305",
+            "name": "Infinity",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812077051",
+            "name": "Time Zone",
+            "shop": "watches"
+        },
+        {
+            "osm": "node/9812077052",
+            "name": "Sumash Tech",
+            "shop": "electronics"
+        },
+        {
+            "osm": "node/9812077916",
+            "name": "Dimond World",
+            "shop": "jewelry"
+        },
+        {
+            "osm": "node/9812105276",
+            "name": "Sara Lifestyle",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812120770",
+            "name": "Amin Jewellers",
+            "shop": "jewelry"
+        },
+        {
+            "osm": "node/9812121092",
+            "name": "Cats Eye",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812122564",
+            "brand": "Aarong",
+            "level": "0-3",
+            "name": "Aarong",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812127437",
+            "brand": "Le Reve",
+            "level": "2;5",
+            "name": "Le Reve",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812129973",
+            "name": "Yellow",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812129974",
+            "name": "Illiyeen",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812133425",
+            "name": "Rio International",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812135761",
+            "name": "Apex",
+            "shop": "shoes"
+        },
+        {
+            "osm": "node/9812137093",
+            "name": "Jotey Sharee",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812146907",
+            "name": "Anjans",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812146908",
+            "name": "Venus Jewellery",
+            "shop": "jewelry"
+        },
+        {
+            "osm": "node/9812149282",
+            "name": "Style Ecko",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812150491",
+            "name": "Islamic Apparel BD",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812152555",
+            "name": "Nibir Fastion",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812152717",
+            "name": "Trends",
+            "shop": "clothes"
+        },
+        {
+            "osm": "node/9812152817",
+            "name": "Bata",
+            "shop": "shoes"
+        },
+        {
+            "osm": "node/12520226121",
+            "brand": "Apple Gadgets",
+            "level": "-2;5",
+            "name": "Apple Gadgets",
+            "opening_hours": "Wed-Mo 10:30-20:30",
+            "phone": "+8809678148148",
+            "shop": "electronics",
+            "website": "https://www.applegadgetsbd.com/"
+        },
+        {
+            "osm": "node/14062089321",
+            "level": "3",
+            "name": "The Raymond Shop",
+            "shop": "tailor"
+        }
+    ]
+}

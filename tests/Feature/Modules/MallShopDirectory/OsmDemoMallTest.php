@@ -3,8 +3,10 @@
 namespace Tests\Feature\Modules\MallShopDirectory;
 
 use App\Modules\MallShopDirectory\Enums\MallStatus;
+use App\Modules\MallShopDirectory\Models\Floor;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Models\Shop;
+use App\Modules\MallShopDirectory\Models\ShopUnit;
 use App\Modules\MallShopDirectory\Services\DemoMallImporter;
 use App\Modules\MallShopDirectory\Services\OsmMallFetcher;
 use App\Modules\MallShopDirectory\Services\OsmOpeningHours;
@@ -125,12 +127,23 @@ class OsmDemoMallTest extends TestCase
         $this->artisan('mall:osm-fetch', ['--osm' => 'node/5'])->expectsOutputToContain('way/<id> or relation/<id>')->assertFailed();
     }
 
+    public function test_a_server_that_timed_out_is_not_taken_for_no_mall(): void
+    {
+        Sleep::fake();
+        Http::fake(['*' => Http::response(['elements' => [], 'remark' => 'runtime error: Query timed out in "query" at line 1 after 61 seconds.'])]);
+
+        $this->artisan('mall:osm-fetch', ['name' => 'Bashundhara City'])
+            ->expectsOutputToContain('The Overpass servers did not answer')
+            ->doesntExpectOutputToContain('OpenStreetMap has no mall')
+            ->assertFailed();
+    }
+
     public function test_the_file_is_imported_so_it_reads_like_the_real_directory(): void
     {
         $file = $this->snapshotFile();
 
         $this->artisan('mall:demo-import', ['file' => $file])
-            ->expectsOutputToContain('Imported “Future Park” as future-park: 3 floors, 5 shops (1 with opening hours).')
+            ->expectsOutputToContain('Imported Future Park as future-park: 3 floors, 5 shops (1 with opening hours).')
             ->assertSuccessful();
 
         $mall = Mall::query()->where('slug', 'future-park')->sole();
@@ -199,6 +212,38 @@ class OsmDemoMallTest extends TestCase
         $this->artisan('mall:demo-import', ['file' => $file])->expectsOutputToContain('Add it, for example --city=Dhaka.')->assertFailed();
         $this->artisan('mall:demo-import', ['file' => $file, '--city' => 'Khulna'])->assertSuccessful();
         $this->assertSame(['Future Park, Khulna', 'Khulna'], [Mall::query()->sole()->address, Mall::query()->sole()->city]);
+    }
+
+    public function test_shops_can_be_added_to_an_existing_mall_on_its_own_floors(): void
+    {
+        $mall = Mall::factory()->create(['slug' => 'niagara-city-mall', 'name' => 'Niagara City Mall', 'status' => MallStatus::Active]);
+        $basement = Floor::factory()->for($mall)->create(['code' => 'B1', 'name' => 'Basement Parking', 'sort_order' => -1, 'elevation_m' => -4]);
+        $ground = Floor::factory()->for($mall)->create(['code' => 'G', 'name' => 'Ground Floor', 'sort_order' => 0, 'elevation_m' => 0]);
+        $first = Floor::factory()->for($mall)->create(['code' => 'F1', 'name' => 'First Floor', 'sort_order' => 1, 'elevation_m' => 4.5]);
+        $own = Shop::factory()->for($mall)->create(['slug' => 'aarong', 'name' => 'Aarong Old']);
+        ShopUnit::factory()->for($own)->for($ground)->create(['unit_code' => 'G-01']);
+        $file = $this->snapshotFile();
+
+        $this->artisan('mall:demo-import', ['file' => $file, '--into' => 'niagara-city-mall'])
+            ->expectsOutputToContain('Added 5 shops to Niagara City Mall (1 with opening hours), on its own floors.')
+            ->assertSuccessful();
+
+        $this->assertSame(['Niagara City Mall', 1, 3], [$mall->refresh()->name, Mall::query()->count(), $mall->floors()->count()], 'the mall, its name and its floors stay');
+        $where = fn (string $slug): array => [Shop::query()->where('slug', $slug)->sole()->units()->sole()->floor->code, Shop::query()->where('slug', $slug)->sole()->units()->sole()->unit_code];
+        $this->assertSame(['F1', '1-23'], $where('aarong-2'), 'its own shop keeps the slug aarong');
+        $this->assertSame(['G', 'G-02'], $where('cafe-mango'), 'G-01 is taken by the mall\'s own shop');
+        $this->assertSame(['G', 'G-03'], $where('toy-corner'), 'a basement shop goes on the ground floor, not the parking');
+        $this->assertSame(['F1', 'F1-01'], $where('aarong-3'));
+        $this->assertSame('Toy Corner is a toy shop on the Ground Floor. Source: © OpenStreetMap contributors.', Shop::query()->where('slug', 'toy-corner')->sole()->description);
+        $this->assertNotSame($basement->getKey(), Shop::query()->where('slug', 'toy-corner')->sole()->units()->sole()->floor_id);
+
+        $this->artisan('mall:demo-import', ['file' => $file, '--into' => 'niagara-city-mall'])->expectsOutputToContain('already has shops from this import. Add --fresh')->assertFailed();
+        $this->artisan('mall:demo-import', ['file' => $file, '--into' => 'niagara-city-mall', '--fresh' => true])->assertSuccessful();
+        $this->assertSame(5, app(DemoMallImporter::class)->importedShops($mall)->count());
+        $this->artisan('mall:demo-import', ['file' => $file, '--into' => 'niagara-city-mall', '--remove' => true])->expectsOutputToContain('Took 5 imported shops of Niagara City Mall off the site')->assertSuccessful();
+        $this->assertSame(0, app(DemoMallImporter::class)->importedShops($mall)->count());
+        $this->assertSame('Aarong Old', $own->refresh()->name, 'the mall\'s own shops are never touched');
+        $this->artisan('mall:demo-import', ['file' => $file, '--into' => 'no-such-mall'])->expectsOutputToContain('There is no mall no-such-mall')->assertFailed();
     }
 
     public function test_bad_files_and_production_are_refused(): void

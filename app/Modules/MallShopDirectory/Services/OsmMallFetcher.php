@@ -115,10 +115,12 @@ class OsmMallFetcher
                 try {
                     $response = Http::withUserAgent('IntegratedSmartMall-demo-import/1.0 (Laravel)')
                         ->asForm()->timeout(120)->post($endpoint, ['data' => $query]);
-                    if ($response->successful() && is_array($response->json('elements'))) {
+                    // A busy server can answer 200 with no elements and a "runtime error" remark: that is no answer.
+                    $remark = (string) $response->json('remark', '');
+                    if ($response->successful() && is_array($response->json('elements')) && ! str_contains(strtolower($remark), 'error')) {
                         return ['elements' => $response->json('elements')];
                     }
-                    $problems[] = "{$endpoint}: HTTP {$response->status()}";
+                    $problems[] = "{$endpoint}: ".($remark !== '' ? $remark : "HTTP {$response->status()}");
                 } catch (ConnectionException $error) {
                     $problems[] = "{$endpoint}: {$error->getMessage()}";
                 }

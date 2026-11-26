@@ -66,7 +66,7 @@ class FetchOsmMall extends Command
             $places->filter(fn (array $place): bool => isset($place['opening_hours']))->count(),
             $places->filter(fn (array $place): bool => isset($place['phone']) || isset($place['contact:phone']))->count(),
         ));
-        $this->line('Import it with: php artisan mall:demo-import '.str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+        $this->line('Import it with: php artisan mall:demo-import '.str_replace('\\', '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file)));
 
         return self::SUCCESS;
     }
