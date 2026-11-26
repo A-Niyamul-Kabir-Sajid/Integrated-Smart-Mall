@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => 'Sign in'])
+@extends('layouts.app', ['title' => 'Sign in', 'bodyClass' => 'signin'])
 
 @section('content')
 <div class="card" style="max-width:420px; margin:40px auto">

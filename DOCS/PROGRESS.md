@@ -364,6 +364,44 @@ Evidence:
 
 Limitations: names are for administrators; the public API and route steps do not show them yet. Labels are hidden, not moved, where they would overlap.
 
+## 2026-11-26: cyberpunk look for the map service's administrator screens (ISM-191)
+
+Same branch `feature/ISM-114-ISM-191-map-editor`. Jira story ISM-191 was created for it under EPIC-15 (ISM-184). Decision D-026.
+
+- The user asked for "a cyberpunk vibe (the ui) and the representation" and chose the scope: the administrator screens and the 3D editor. Shopper-facing pages are not changed.
+- **One stylesheet, `map-service/public/theme/cyberpunk.css`, scoped to `body.cyber`:**
+  - a near-black page with a purple grid, faint scanlines and neon cyan and magenta;
+  - yellow for what is selected or focused;
+  - cut corners on buttons, corner brackets on cards, monospace capitals for headings, menus, buttons and badges;
+  - glowing focus rings on fields, and green and red boxes for messages and errors.
+- **Where it applies:** `layouts/app.blade.php` loads it unless a page passes `'theme' => 'plain'`, which the public API docs do. The sign-in page centres its card. The 3D editor (`viewer/index.html`) loads it with a scanline layer over the view.
+- **The editor's drawing (`viewer.js`):**
+  - walkways as glowing two-layer lines (three.js `LineSegments2` from the same pinned 0.170.0 CDN, so no new package): cyan, not step-free amber, closed grey, lifts violet, one-way and closed dashed;
+  - nodes, pins and QR codes glow;
+  - labels sit on dark plates with cut corners and a neon edge in the colour of what they name;
+  - a neon grid and depth fog;
+  - what is selected glows yellow.
+- **Drawing on demand:** the editor draws only when something changes (camera, map, layers, selection) instead of every frame. In headless Chrome's software drawing (6.5 frames a second) reloads had become slow; an idle editor now costs nothing.
+- **Fixes made along the way:**
+  - action cells of tables stay table cells, so a row's lines meet (the old flex cell broke them);
+  - printing (QR signs at real size) stays black on white;
+  - keyboard focus shows inside the cut corners.
+
+Evidence:
+- **Tests:** map-service `php artisan test` 162 passed (`AdminThemeTest` 3 new). JS tests: graph tools 7, viewer 8, AR 13.
+- **Headless Chrome:**
+  - the 18 editor checks passed twice in a row on the neon drawing;
+  - every page form passed again with no page errors, including the publish and delete confirmations;
+  - screenshots checked for the sign-in, Maps, Points and paths, Closures, QR codes, API keys, the docs (unchanged) and the editor;
+  - at 390 px wide there is no sideways scroll;
+  - the print preview of the signs is white with no glow.
+- **Guide 48's data** was replayed on a fresh scratch database.
+- Manual check: guide 48 (new).
+
+Limitations:
+- The look relies on system fonts (no web fonts), so headings use Cascadia Code or Consolas where installed.
+- The glowing lines need WebGL; very old graphics drivers may draw them thin.
+
 ## 2026-12-01: Smart Mall UI refresh
 
 Branch `feature/ui-reference-implementation`.

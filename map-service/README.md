@@ -24,6 +24,8 @@ php artisan serve --host=127.0.0.1 --port=8100
 
 Open <http://127.0.0.1:8100> and sign in as `admin@map.test` with password `password`. To add another administrator, run `php artisan map:admin you@example.com`.
 
+The administrator screens and the 3D editor use the cyberpunk theme in `public/theme/cyberpunk.css` (decision D-026; switched on by `body.cyber`). A page passes `'theme' => 'plain'` to keep the plain look, as the public `/docs` page does.
+
 ## Use it
 
 1. **Import a map.** Export a package with the Blender pipeline into `tools/blender/work/<name>/package`. On **Maps** it appears in the import list; pick it, give it a name, the **mall** (the Smart Mall app's mall slug, for example `niagara-city-mall`) and tick "Publish" if apps may read it now. From the command line: `php artisan map:import ../tools/blender/work/sample/package --name="Sample floor" --mall=niagara-city-mall --publish`. The navigation graph is checked and stored; a broken graph is refused with the reasons. An `annotations.json` saved by the viewer next to `map_package.json` is imported too. Maps imported before the graph tables existed: `php artisan map:rebuild-graph`.
@@ -103,4 +105,4 @@ node --test tests/js/annotations.test.mjs   # 8 tests of the viewer's annotation
 node --test tests/js/ar.test.mjs            # 13 tests of the AR maths: lining up at a QR code, the pose of a code in a picture, following the route
 ```
 
-Manual checks: [guide 41](../guide/TestByYourself/41_map_service_and_api_keys.md) (import, 3D signs, keys), [guide 42](../guide/TestByYourself/42_map_graph_checkpoints_and_routes.md) (graph, QR codes, routes, closures), [guide 43](../guide/TestByYourself/43_mall_map_embed_and_docs.md) (the embedded map in the Smart Mall app, `/docs`), [guide 45](../guide/TestByYourself/45_map_editor.md) (the map editor: points, QR codes, paths, graph changes, node names and details) and [guide 46](../guide/TestByYourself/46_ar_directions.md) (AR directions on an Android phone, and the preview on a computer).
+Manual checks: [guide 41](../guide/TestByYourself/41_map_service_and_api_keys.md) (import, 3D signs, keys), [guide 42](../guide/TestByYourself/42_map_graph_checkpoints_and_routes.md) (graph, QR codes, routes, closures), [guide 43](../guide/TestByYourself/43_mall_map_embed_and_docs.md) (the embedded map in the Smart Mall app, `/docs`), [guide 45](../guide/TestByYourself/45_map_editor.md) (the map editor: points, QR codes, paths, graph changes, node names and details) and [guide 46](../guide/TestByYourself/46_ar_directions.md) (AR directions on an Android phone, and the preview on a computer) and [guide 48](../guide/TestByYourself/48_map_service_look.md) (the cyberpunk look of the administrator screens).
