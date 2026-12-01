@@ -94,7 +94,8 @@ class MallAdminScreensTest extends TestCase
             ->assertOk()
             ->assertSee('Shop applications')
             ->assertSee('Reported reviews')
-            ->assertSee('Active shops');
+            ->assertSee('Tenants &amp; floors', false)
+            ->assertSee('Active');
     }
 
     public function test_the_account_page_links_a_mall_administrator_to_the_dashboard(): void
