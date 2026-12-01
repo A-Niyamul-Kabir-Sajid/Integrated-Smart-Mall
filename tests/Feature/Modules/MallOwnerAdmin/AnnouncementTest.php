@@ -155,7 +155,7 @@ class AnnouncementTest extends TestCase
         app(AnnouncementService::class)->create($this->adminOf($other), $other, $this->notice(['title' => 'Other mall news']), true);
 
         $this->get(route('announcements.index', $this->mall->slug))->assertOk()->assertSee('Lot B closed')->assertSee('Eid fair')->assertSee('Atrium')->assertDontSee('Secret draft')->assertDontSee('Other mall news');
-        $this->get(route('malls.show', $this->mall->slug))->assertOk()->assertSee('News and events')->assertSee('Lot B closed')->assertDontSee('Secret draft');
+        $this->get(route('malls.show', $this->mall->slug))->assertOk()->assertSee('News &amp; events', false)->assertSee('Lot B closed')->assertDontSee('Secret draft');
     }
 
     public function test_the_screens_create_edit_publish_and_archive(): void

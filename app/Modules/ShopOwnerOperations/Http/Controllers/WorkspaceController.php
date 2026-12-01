@@ -3,6 +3,8 @@
 namespace App\Modules\ShopOwnerOperations\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\AnalyticsReports\Services\Reporting\ShopDashboardService;
+use App\Modules\AnalyticsReports\Services\ReportPeriod;
 use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\MallShopDirectory\Services\ShopService;
 use App\Modules\ShopOwnerOperations\Enums\ShopArea;
@@ -20,16 +22,21 @@ use Illuminate\View\View;
  */
 class WorkspaceController extends Controller
 {
-    public function dashboard(Request $request, Shop $shop, ShopAccessService $access, StockService $stock): View
+    public function dashboard(Request $request, Shop $shop, ShopAccessService $access, StockService $stock, ShopDashboardService $dashboard): View
     {
         $areas = $access->areasFor($request->user(), $shop);
+        $shop = $shop->load('mall', 'category', 'units.floor');
+        $analytics = $request->user()->can('manage-shop', $shop)
+            ? $dashboard->dashboard($request->user(), $shop, ReportPeriod::fromInput($shop->mall, null, null))
+            : null;
 
         return view('shop-owner.dashboard', [
-            'shop' => $shop->load('mall', 'category'),
+            'shop' => $shop,
             'areas' => $areas,
             'lowStock' => in_array(ShopArea::Stock, $areas, true) ? $stock->lowStockCount($shop) : 0,
             'function' => $access->functionOf($request->user(), $shop),
             'application' => ShopApplication::query()->where('shop_id', $shop->getKey())->first(),
+            'analytics' => $analytics,
         ]);
     }
 
