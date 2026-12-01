@@ -50,6 +50,12 @@ class MallDashboardController extends Controller
             ->map(fn (array $tool): array => [...$tool, 'url' => route($tool['route'], $mall)])
             ->values();
 
-        return view('mall-admin.dashboard', [...$summary, 'mall' => $mall, 'queues' => $queues, 'tools' => $tools]);
+        $floors = $mall->floors()
+            ->active()
+            ->withCount(['shopUnits as shops_count' => fn ($query) => $query->where('status', '!=', 'archived')])
+            ->orderBy('sort_order')
+            ->get();
+
+        return view('mall-admin.dashboard', [...$summary, 'mall' => $mall, 'floorsWithShopCounts' => $floors, 'queues' => $queues, 'tools' => $tools]);
     }
 }

@@ -50,7 +50,9 @@ class CustomerDirectoryTest extends TestCase
             ->assertOk()
             ->assertSee('Food &amp; Drinks', false)
             ->assertViewHas('categories', fn ($categories) => $categories->sole()->shops_count === 2)
-            ->assertSee('Ground Floor');
+            ->assertSee('Ground Floor')
+            ->assertSee('Browse by category')
+            ->assertSee('Open now');
     }
 
     public function test_directory_lists_shop_cards_with_location_and_paginates(): void
