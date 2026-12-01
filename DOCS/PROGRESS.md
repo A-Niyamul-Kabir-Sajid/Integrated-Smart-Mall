@@ -321,7 +321,20 @@ Limitations:
 - No shop signs or advertisements in AR yet (D-024).
 - Route steps are English only.
 
-## Next implementation handoff
+## 2026-12-01: Smart Mall UI refresh
+
+Branch `feature/ui-reference-implementation`.
+
+- Added the shared Smart Mall visual tokens, stacked-floors mark, reusable badges/page headers and expanded icon set in `resources/views/components` and `resources/css/app.css`.
+- Refreshed the customer shell with the public navigation, News & events link, responsive phone tab bar, account actions and footer.
+- Refreshed the public mall home and map wrapper to match the supplied desktop and phone references, while keeping existing routes, map-service messaging and live directory data.
+- Added a reusable staff shell with separate visual treatment for Shop workspace and Mall admin, then refreshed both overview pages with live queues, tenant/floor counts, stock information and existing authorization-protected links.
+- Added manual guide 47 and extended the directory, workspace and mall-admin feature assertions for the refreshed screens.
+
+Evidence: `npm run build` passed with Vite 8.3.7. Laravel view compilation and PHPUnit were blocked in this environment because the available `C:\xampp\php\php.exe` is PHP 8.2.12 while the locked dependencies require PHP >= 8.4.1. The manual browser check is `guide/TestByYourself/47_ui_refresh.md`.
+
+Limitations: the screenshots' 3D map visualization remains owned by the separate map-service iframe; this change styles the host shell and responsive frame rather than duplicating that map implementation. Other non-overview staff/customer pages still use the existing customer shell and can be migrated in follow-up slices.
+
 
 Select a requested vertical slice using [build order](10_BUILD_ORDER.md), resolve its relevant [open questions](CONFLICTS.md), and complete [the checklist](IMPLEMENTATION_CHECKLIST.md). No feature is automatically authorized by its presence in the catalogue.
 
