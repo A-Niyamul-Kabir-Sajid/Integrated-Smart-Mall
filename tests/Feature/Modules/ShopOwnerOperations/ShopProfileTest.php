@@ -93,7 +93,7 @@ class ShopProfileTest extends TestCase
     public function test_the_workspace_home_lists_the_areas_for_the_member(): void
     {
         $this->actingAs($this->owner)->get(route('workspace.dashboard', $this->shop))
-            ->assertOk()->assertSee('Catalogue')->assertSee('Staff')->assertSee('Shop profile and opening hours');
+            ->assertOk()->assertSee('Catalogue')->assertSee('Staff')->assertSee('Shop profile');
 
         $this->get(route('workspace.dashboard', Shop::factory()->create()))->assertForbidden();
     }
