@@ -59,43 +59,43 @@ class GeneratedAnswerValidator
             return self::WRONG_LANGUAGE;
         }
 
-        return $this->hasUnsupportedFigure($request, $answer->text) ? self::UNSUPPORTED_FIGURE : null;
+        return $this->hasUnsupportedFigure($request, $answer) ? self::UNSUPPORTED_FIGURE : null;
     }
 
     /**
-     * True when the answer states a number of two or more digits that is in neither the sources,
-     * the lead sentence nor the question. Single digits are allowed: they count things ("3 shops").
+     * Every numeric figure must appear in the text of a source the answer actually cites.
      */
-    private function hasUnsupportedFigure(GenerationRequestData $request, string $text): bool
+    private function hasUnsupportedFigure(GenerationRequestData $request, GeneratedAnswerData $answer): bool
     {
-        $given = $request->question.' '.($request->lead ?? '');
+        $evidence = [];
 
         foreach ($request->sources as $source) {
-            $given .= ' '.$source->title.' '.$source->text;
-        }
-
-        $allowed = array_fill_keys($this->figures($given), true);
-
-        foreach ($this->figures((string) preg_replace('/\[\d+\]/', ' ', $text)) as $figure) {
-            if (! isset($allowed[$figure]) && strlen(ltrim($figure, '0')) >= 2) {
-                return true;
+            if (in_array($source->number, $answer->cited, true)) {
+                $evidence[] = $source->text;
             }
         }
 
-        return false;
+        return array_diff($this->figures($answer->text), $this->figures(implode(' ', $evidence))) !== [];
     }
 
     /**
      * Every number in the text in one spelling: ASCII digits, no thousands separators, no trailing
-     * zeros after the decimal point ("1,450.00" and "১৪৫০" are both "1450").
+     * zeros after the decimal point ("1,450.00" and "১৪৫০" are both "1450"). Compare each clock
+     * time as one figure, with or without a leading zero on the hour.
      *
      * @return list<string>
      */
     private function figures(string $text): array
     {
-        preg_match_all('/\d+(?:,\d{3})*(?:\.\d+)?/', strtr($text, self::BANGLA_DIGITS), $matches);
+        preg_match_all('/\d+:\d{2}(?!\d)|\d+(?:,\d{3})*(?:\.\d+)?/', strtr($text, self::BANGLA_DIGITS), $matches);
 
         return array_map(function (string $figure): string {
+            if (str_contains($figure, ':')) {
+                [$hour, $minute] = explode(':', $figure, 2);
+
+                return (int) $hour.':'.$minute;
+            }
+
             $figure = str_replace(',', '', $figure);
 
             return str_contains($figure, '.') ? rtrim(rtrim($figure, '0'), '.') : $figure;

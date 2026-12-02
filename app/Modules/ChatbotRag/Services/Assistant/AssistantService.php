@@ -103,7 +103,7 @@ class AssistantService
         $result = $this->run($tool, $mall, $scope, $user, $asked, $language);
 
         if ($result->outcome === AnswerOutcome::NoAnswer) {
-            foreach ($this->alternativesTo($tool) as $alternative) {
+            foreach ($this->alternativesTo($tool, $asked) as $alternative) {
                 $other = $this->run($alternative, $mall, $scope, $user, $asked, $language);
 
                 if ($other->outcome !== AnswerOutcome::NoAnswer) {
@@ -138,10 +138,11 @@ class AssistantService
      *
      * @return list<AssistantTool>
      */
-    private function alternativesTo(AssistantTool $tool): array
+    private function alternativesTo(AssistantTool $tool, string $question): array
     {
         return match ($tool) {
-            AssistantTool::ProductSearch, AssistantTool::FacilityLookup => [AssistantTool::KnowledgeSearch],
+            AssistantTool::ProductSearch => $this->router->asksWhereToBuy($question) ? [] : [AssistantTool::KnowledgeSearch],
+            AssistantTool::FacilityLookup => [AssistantTool::KnowledgeSearch],
             AssistantTool::KnowledgeSearch => [AssistantTool::ProductSearch],
             default => [],
         };
@@ -156,7 +157,7 @@ class AssistantService
         if ($result->fixedText !== null) {
             $text = $result->fixedText;
         } elseif ($outcome === AnswerOutcome::NoAnswer) {
-            $result = $this->nothingFound($mall, $scope, $language);
+            $result = $this->nothingFound($mall, $scope, $language, $tool === AssistantTool::ProductSearch && $this->router->asksWhereToBuy($question));
             $text = (string) $result->fixedText;
         } else {
             $sources = $this->readableBy($scope, $result->sources);
@@ -285,38 +286,40 @@ class AssistantService
     {
         return $scope === AccessScope::MallAdmin
             ? __('I am the assistant of :mall for its administrators. Ask me for a figure of the metric catalogue for a period (sales, orders, complaints, ratings, searches), for a draft of a monthly report, or about the mall\'s documents. I answer only from recorded figures and documents, and I cannot change anything from this chat.', ['mall' => $mall->name], $language)
-            : __('I am the assistant of :mall. Ask me where a shop or facility is, which shops sell a product and what it costs, which shops are open now, or about parking, opening hours and other mall information. I answer only from the mall\'s own information and tell you when I do not know.', ['mall' => $mall->name], $language);
+            : __('Hi! Welcome to :mall. I can help you find a shop, look up a product or check things like parking and opening hours. What are you looking for today?', ['mall' => $mall->name], $language);
     }
 
     /**
      * The reply when nothing relevant was found: a visitor is sent to the information desk, an
      * administrator is told what the assistant can report.
      */
-    private function nothingFound(Mall $mall, AccessScope $scope, string $language): ToolResultData
+    private function nothingFound(Mall $mall, AccessScope $scope, string $language, bool $buying = false): ToolResultData
     {
         return $scope === AccessScope::MallAdmin
             ? new ToolResultData(AnswerOutcome::NoAnswer, fixedText: __('I could not find that in the mall\'s documents, and it is not a figure of the metric catalogue, so I will not guess. I can report sales, orders, returns, reviews and ratings, promotions, complaints, searches and rankings of shops for a period, for example "complaints last month".', [], $language))
-            : $this->informationDesk($mall, $language, AnswerOutcome::NoAnswer);
+            : $this->informationDesk($mall, $language, AnswerOutcome::NoAnswer, $buying);
     }
 
     /**
      * The reply that sends the visitor to a person: the information desk, with directions when the
      * mall has one. Used when a person is asked for and when the assistant has no answer.
      */
-    private function informationDesk(Mall $mall, string $language, AnswerOutcome $outcome): ToolResultData
+    private function informationDesk(Mall $mall, string $language, AnswerOutcome $outcome, bool $buying = false): ToolResultData
     {
         $desk = $this->facilityDirectory->find($mall, ['type' => FacilityType::Information->value, 'open_only' => true])->first();
-        $opening = $outcome === AnswerOutcome::NoAnswer
-            ? __('I could not find that in the mall\'s information, so I will not guess.', [], $language)
-            : __('I am an automated assistant and cannot connect you to a person from here.', [], $language);
+        $opening = match (true) {
+            $buying => __('I couldn’t find a match in the mall’s current listings.', [], $language),
+            $outcome === AnswerOutcome::NoAnswer => __('I couldn’t find that in the mall information I have.', [], $language),
+            default => __('If you’d rather speak to someone, the mall team can help.', [], $language),
+        };
 
         if (! $desk instanceof Facility) {
-            return new ToolResultData($outcome, fixedText: $opening.' '.__('Please ask the mall staff.', [], $language));
+            return new ToolResultData($outcome, fixedText: $opening.' '.__('Feel free to ask a member of staff while you’re here.', [], $language));
         }
 
         return new ToolResultData(
             outcome: $outcome,
-            fixedText: $opening.' '.__('The staff at :desk (:where) can help you.', ['desk' => $desk->name, 'where' => $desk->floor->name.(filled($desk->location_note) ? ', '.$desk->location_note : '')], $language),
+            fixedText: $opening.' '.__('You can stop by :desk (:where) to ask the team.', ['desk' => $desk->name, 'where' => $desk->floor->name.(filled($desk->location_note) ? ', '.$desk->location_note : '')], $language),
             handoffs: [$this->handoff->forFacility($desk)],
         );
     }

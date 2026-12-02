@@ -65,7 +65,7 @@ class ConversationPresenter
         return [
             'id' => (string) $message->getKey(),
             'isAssistant' => $message->role === MessageRole::Assistant,
-            'text' => $message->content,
+            'text' => $meta['offer_summary'] ?? $message->content,
             'time' => $message->created_at->timezone($mall->timezone),
             'outcome' => $meta['outcome'] ?? null,
             'driver' => $meta['driver'] ?? null,
@@ -77,7 +77,7 @@ class ConversationPresenter
                 'label' => $handoff['label'],
                 'detail' => $handoff['detail'] ?? null,
                 'url' => route('assistant.go', ['publicMall' => $mall->slug, 'type' => $handoff['type'], 'id' => $handoff['id']]),
-            ], $meta['handoffs'] ?? []),
+            ], isset($meta['offer_summary']) ? [] : ($meta['handoffs'] ?? [])),
             'notes' => $meta['notes'] ?? [],
             'links' => $meta['links'] ?? [],
             'definitions' => $meta['definitions'] ?? [],

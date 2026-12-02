@@ -58,4 +58,11 @@ final readonly class ProductQueryData
     {
         return new self($keywords, $categorySlug, $categoryName, $this->shopSlug, $this->shopName, $this->minPrice, $this->maxPrice, $this->availableOnly, $this->sort, $this->minRating);
     }
+
+    public function aboveBudget(float $budget): self
+    {
+        return new self($this->keywords, $this->categorySlug, $this->categoryName, $this->shopSlug, $this->shopName,
+            minPrice: round($budget + 0.005, 2), availableOnly: true, sort: 'price_asc', minRating: $this->minRating,
+        );
+    }
 }

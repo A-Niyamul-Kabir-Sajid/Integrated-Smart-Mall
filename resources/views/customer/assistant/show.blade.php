@@ -3,7 +3,7 @@
         <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
                 <h1 class="text-2xl font-semibold">{{ __('Ask the assistant') }}</h1>
-                <p class="mt-1 text-slate-600">{{ __('Shops, products and prices, facilities, opening hours and mall information, in English or Bangla.') }}</p>
+                <p class="mt-1 text-slate-600">{{ __('Hi! What can I help you find today? Ask in English or Bangla.') }}</p>
             </div>
             @if ($hasConversation)
                 <form method="POST" action="{{ route('assistant.destroy', ['publicMall' => $mall->slug]) }}">

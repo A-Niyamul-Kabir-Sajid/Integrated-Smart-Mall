@@ -54,7 +54,7 @@ class AssistantServiceTest extends TestCase
         $reply = $this->ask('Can I land a helicopter on the roof?');
 
         $this->assertSame(AnswerOutcome::NoAnswer, $reply->outcome);
-        $this->assertSame('I could not find that in the mall\'s information, so I will not guess. The staff at Information Desk (Ground Floor, Main entrance) can help you.', $reply->text);
+        $this->assertSame('I couldn’t find that in the mall information I have. You can stop by Information Desk (Ground Floor, Main entrance) to ask the team.', $reply->text);
         $this->assertSame([], $reply->citations);
         $this->assertSame([], $reply->recommendations);
         $this->assertSame([['type' => 'facility', 'id' => $this->desk->getKey(), 'label' => 'Information Desk', 'detail' => 'Ground Floor, Main entrance']], $reply->meta['handoffs']);
@@ -64,7 +64,7 @@ class AssistantServiceTest extends TestCase
     {
         $this->desk->update(['status' => 'archived']);
 
-        $this->assertSame('I could not find that in the mall\'s information, so I will not guess. Please ask the mall staff.', $this->ask('helicopter landing')->text);
+        $this->assertSame('I couldn’t find that in the mall information I have. Feel free to ask a member of staff while you’re here.', $this->ask('helicopter landing')->text);
     }
 
     public function test_a_bangla_question_is_answered_in_bangla_phrases_from_the_same_sources(): void
@@ -78,7 +78,7 @@ class AssistantServiceTest extends TestCase
         $this->assertSame('হারানো জিনিস তথ্য কেন্দ্রে ৩০ দিন রাখা হয়। [1]', $answered->text);
         $this->assertSame('bn', $unknown->language);
         $this->assertSame(AnswerOutcome::NoAnswer, $unknown->outcome);
-        $this->assertStringStartsWith('মলের তথ্যে এটি খুঁজে পাইনি, তাই অনুমান করে বলব না।', $unknown->text);
+        $this->assertStringStartsWith('আমার কাছে থাকা মলের তথ্যে এটি খুঁজে পেলাম না।', $unknown->text);
     }
 
     public function test_a_greeting_gets_the_fixed_introduction_and_no_search(): void
@@ -87,7 +87,7 @@ class AssistantServiceTest extends TestCase
 
         $this->assertSame(AssistantTool::SmallTalk, $reply->tool);
         $this->assertSame(AnswerOutcome::Answered, $reply->outcome);
-        $this->assertStringStartsWith('I am the assistant of Harbour Mall.', $reply->text);
+        $this->assertStringStartsWith('Hi! Welcome to Harbour Mall.', $reply->text);
         $this->assertSame([], $reply->citations);
     }
 
@@ -96,7 +96,7 @@ class AssistantServiceTest extends TestCase
         $reply = $this->ask('Can I talk to a human please?');
 
         $this->assertSame(AssistantTool::HumanHelp, $reply->tool);
-        $this->assertSame('I am an automated assistant and cannot connect you to a person from here. The staff at Information Desk (Ground Floor, Main entrance) can help you.', $reply->text);
+        $this->assertSame('If you’d rather speak to someone, the mall team can help. You can stop by Information Desk (Ground Floor, Main entrance) to ask the team.', $reply->text);
         $this->assertSame('facility', $reply->meta['handoffs'][0]['type']);
     }
 

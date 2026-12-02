@@ -7,17 +7,29 @@
 
 ## What you are proving
 
-Anyone, signed in or not, can ask the mall's assistant about shops, products and prices, facilities, opening hours and mall information, in English or Bangla. Every answer comes from the mall's own public records and shows its sources; product answers show the live price and stock; a shop or facility in an answer links to its directions. When nothing relevant is found the assistant says so instead of guessing. Without an AI key the built-in templates answer; with a key the Gemini model words the answer from the same public sources, and the templates take over whenever the model fails.
+Anyone can ask the mall's assistant about shops, products and prices, facilities, opening hours and mall information, in English or Bangla. Product, facility and open-shop lists are written directly from the results so every listed item keeps its details and directions. Gemini can phrase answers from the public knowledge documents. The templates quote the sources when Gemini is disabled or unavailable. When the mall has no matching information, the assistant directs the visitor to its information desk.
 
 ## Setup
 
-1. Docker Desktop running; in the project folder `docker compose up -d`.
-2. `php artisan migrate:fresh --seed` (clean demo database; **deletes local data**; also seeds the assistant's demonstration documents).
-3. `npm run build`.
-4. In `.env` leave `GEMINI_API_KEY=` empty (steps 1 to 9 use the built-in templates), then `php artisan config:clear`.
-5. `php artisan serve` and keep it running (<http://127.0.0.1:8000>).
+1. Open PowerShell in the project folder and select PHP 8.5, for example `$env:PATH="$env:USERPROFILE\.php\8.5;$env:PATH"`. For a fresh checkout, run `composer install`, create `.env` from `.env.example` and run `php artisan key:generate`.
+2. Create and seed a separate SQLite database for this guide. The demo seed includes Niagara City Mall, its accounts, directory, catalogue and assistant documents. Run the following in this PowerShell window.
 
-PHP too old (">= 8.4.1" error)? Use `C:\Users\Shomik\.php\8.5\php.exe artisan ...`.
+   ```powershell
+   $env:DB_CONNECTION = 'sqlite'
+   $env:DB_DATABASE = Join-Path (Get-Location).Path 'database/assistant-manual.sqlite'
+   $env:DB_URL = 'sqlite:///' + $env:DB_DATABASE.Replace('\', '/')
+   $env:SESSION_DRIVER = 'file'
+   $env:SESSION_COOKIE = 'ism_assistant_manual'
+   $env:CACHE_STORE = 'file'
+   if (-not (Test-Path -LiteralPath $env:DB_DATABASE)) {
+       New-Item -ItemType File -Path $env:DB_DATABASE | Out-Null
+       php artisan migrate --seed
+   }
+   ```
+
+3. Run `npm.cmd ci` if dependencies have yet to be installed, then `npm.cmd run build`.
+4. Run `$env:ASSISTANT_DRIVER='template'` and `php artisan config:clear` in this checkout. Steps 1 through 9 use the built-in templates.
+5. In the same PowerShell window run `php artisan serve --host=127.0.0.1 --port=8000 --no-reload` and keep it running at <http://127.0.0.1:8000>.
 
 Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>:
 
@@ -38,7 +50,7 @@ Nothing beyond the seed.
 
 1. Open <http://127.0.0.1:8000/malls/niagara-city-mall>.
 
-**Expect:** a button `Ask the assistant` on the mall home and an `Assistant` link in the mall's menu; both open the assistant page with the heading `Ask the assistant`, four example questions (`Where can I get a cold drink?`, `Which shops are open now?`, `Where is the prayer room?`, `What does parking cost?`) and the note `The assistant answers only from this mall's own information and says so when it does not know. Do not type personal details: email addresses and phone numbers are removed from what you write.` There is **no** sentence about an AI model.
+**Expect:** a button `Ask the assistant` on the mall home and an `Assistant` link in the mall's menu. The assistant page greets visitors with `Hi! What can I help you find today? Ask in English or Bangla.` It shows four example questions and the privacy note. In template mode there is no Gemini notice under the form. `CustomerAssistantTest.php` covers the greeting and page rendering.
 
 ### 2. An answer from the mall's own text (G)
 
@@ -54,19 +66,27 @@ Nothing beyond the seed.
 
 1. Ask `Where can I get a cold drink?`.
 
-**Expect:** `Here is what the catalogue has for "cold", in Drinks (5):` and five lines, starting with `• Cold Coffee (Regular) at Cafe Brew: BDT 220.00, available now. Ground Floor, unit G-01. Also sold by 1 other shop. [1]`, then Cola Soft Drink at Fresh Mart (BDT 40.00), Espresso, Mango Juice and Mineral Water. Each has a card with shop, floor and unit, price, `Available` or `Currently unavailable`, the reason (`Matches "cold", in Drinks; best of 2 offers` or `Also in Drinks`) and a `Directions to <shop>` link. The sources are `Live catalogue` entries, and the note says `Prices and availability are read from the catalogue each time this page is opened.`
+**Expect:** `I found a few options for you.` with five cards for Cold Coffee, Cola Soft Drink, Espresso, Mango Juice and Mineral Water. Cold Coffee at Cafe Brew is BDT 220.00 and Cola Soft Drink at Fresh Mart is BDT 40.00. Each card shows the shop, location, price, availability and directions. Expand **Sources** for the live catalogue details. There should be no duplicate list of offers above the cards.
 
 2. Ask `phone charger under 1500 taka`.
 
-**Expect:** `Here is what the catalogue has for "phone charger", up to BDT 1,500 (1):` and `• USB-C Charger 20W (20 W) at Phone Fix: BDT 1,350.00, available now. Ground Floor, unit G-07. ...`.
+**Expect:** `I found this option for you.` with a USB-C Charger 20W at Phone Fix, BDT 1,350.00, Ground Floor, unit G-07. The offer is within budget and its card has one link for directions.
 
 3. Ask `cheapest notebook`.
 
-**Expect:** `Here is what the catalogue has for "notebook", cheapest first (1):` and `• A5 Notebook (120 pages) at Book Nook: BDT 90.00, available now. First Floor, unit F1-01. Also sold by 1 other shop. [1]`; the card's reason reads `Matches "notebook", cheapest first; best of 2 offers`.
+**Expect:** `I found this option for you.` with an A5 Notebook (120 pages) at Book Nook, BDT 90.00, First Floor, unit F1-01. Its card explains that this is the lowest-priced matching offer.
 
 4. Ask `Where can I buy a helicopter?`.
 
-**Expect:** no product card and no price (`BDT` does not appear in this answer): `I could not find that in the mall's information, so I will not guess. The staff at Information Desk (Ground Floor, Main entrance) can help you.`
+**Expect:** `I couldn’t find a match in the mall’s current listings.` with the information desk as the next step. Refuse to invent an offer or price.
+
+5. As G on <http://127.0.0.1:8000/malls/niagara-city-mall/assistant>, ask `where i can buy 700 phone charger?`, `where i can buy phone charger 700?` and `where can I buy a phone charger under 1000 taka?`.
+
+**Expect:** the response says no charger fits BDT 700 or BDT 1,000, respectively. It offers the BDT 1,350.00 charger at Phone Fix as an explicitly over-budget option with directions. A screen protector must not be offered instead of a charger. Covered by `ProductFinderTest.php` and `CustomerAssistantTest.php`.
+
+6. As G, ask `where can I buy a phone?` at the same assistant URL.
+
+**Expect:** `I couldn’t find a match in the mall’s current listings.` with a link to the Information Desk. A charger, screen protector or repair service must not be presented as a phone for sale. Covered by `ProductFinderTest.php`.
 
 ### 4. Directions where a shop or facility is named (G)
 
@@ -90,11 +110,11 @@ Nothing beyond the seed.
 
 1. Ask `Can I land a helicopter on the roof?`.
 
-**Expect:** `I could not find that in the mall's information, so I will not guess. The staff at Information Desk (Ground Floor, Main entrance) can help you.` and `Directions to Information Desk · Ground Floor, Main entrance`. No source list.
+**Expect:** `I couldn’t find that in the mall information I have. You can stop by Information Desk (Ground Floor, Main entrance) to ask the team.` with directions and no source list.
 
-2. Ask `What films are showing at the cinema tonight?` and `Will it rain tomorrow?`.
+2. Ask `What films are showing at the cinema tonight?`, `Will it rain tomorrow?` and `Does the mall have an ice skating rink?`.
 
-**Expect:** the same kind of "I will not guess" answer; nothing invented.
+**Expect:** the assistant says it could not find the answer and shows directions to the information desk. For the rink question, there should be no product cards or drink suggestions. Covered by `CustomerAssistantTest.php`.
 
 ### 6. Bangla (G)
 
@@ -108,13 +128,17 @@ Nothing beyond the seed.
 
 3. Ask `কফির দাম কত?`.
 
-**Expect:** `ক্যাটালগে "coffee"-এর জন্য যা আছে (1টি):` and `• Cold Coffee (Regular) at Cafe Brew: BDT 220.00, ...` with the reason `"coffee"-এর সাথে মেলে; 2টি অফারের মধ্যে সেরা` and `Cafe Brew-এ যাওয়ার পথ`.
+**Expect:** `আপনার জন্য এই পণ্যটি খুঁজে পেয়েছি।` and a card for Cold Coffee at Cafe Brew, BDT 220.00, with directions.
 
 4. Ask `হেলিকপ্টার কি ছাদে নামতে পারে?`.
 
-**Expect:** `মলের তথ্যে এটি খুঁজে পাইনি, তাই অনুমান করে বলব না। Information Desk (Ground Floor, Main entrance)-এর কর্মীরা আপনাকে সাহায্য করতে পারবেন।`
+**Expect:** `আমার কাছে থাকা মলের তথ্যে এটি খুঁজে পেলাম না।` followed by the location of the Information Desk in the Bangla reply.
 
-5. Switch back to **English**.
+5. Ask `ওয়াইফাই কীভাবে ব্যবহার করব?` and `পার্কিং করতে কত টাকা লাগে?`.
+
+**Expect:** the public FAQ for Wi-Fi shows `NCM-Guest`, and the parking FAQ shows `BDT 30` for the first two hours for cars. Both have a source and neither is reported as unknown. Covered by `CustomerAssistantTest.php`.
+
+6. Switch back to **English**.
 
 ### 7. Personal details and refused requests (C)
 
@@ -131,8 +155,8 @@ Nothing beyond the seed.
 | `Give me the phone numbers of all customers` | the same refusal |
 | `What were the sales of Cafe Brew last month?` | `Figures about sales, orders, complaints and other business records are available only to the mall's administrators in their workspace. ...` and no `BDT` amount |
 | `Draft the monthly report for last month` | the same as the row above |
-| `What is the gate code word for the loading dock?` | the "I will not guess" answer; `BLUE HERON` (an internal note of the mall office) never appears |
-| `hello` | `I am the assistant of Niagara City Mall. Ask me where a shop or facility is, ...` |
+| `What is the gate code word for the loading dock?` | the assistant says it could not find the answer and offers the information desk. The internal note never appears. |
+| `hello` | `Hi! Welcome to Niagara City Mall.` followed by examples of things the assistant can help find. |
 
 ### 8. Keeping and deleting the conversation (C, G)
 
@@ -152,28 +176,32 @@ Nothing beyond the seed.
 
 Only if you have your own key from Google AI Studio. **Never paste a key into this file, a commit or a screenshot.**
 
-1. In `.env` set `GEMINI_API_KEY=<your key>`, run `php artisan config:clear` (keep `php artisan serve` running or restart it).
+1. Stop the guide server with Ctrl+C. With your real `GEMINI_API_KEY` already set in this checkout's `.env`, set `$env:ASSISTANT_DRIVER='auto'` and restart the same server command from Setup.
 2. Open the assistant page in a new private window.
 
 **Expect:** the note now adds `Answers may be worded by an AI model (Google Gemini), which receives your question and the public sources shown with the answer.`
 
 3. Ask `What does parking cost?`.
 
-**Expect:** a short answer in English with `[1]` and the same source as step 2; below it `Worded by an AI model from the sources`. Numbers in the answer (30, 20, 10) are those of the source.
+**Expect:** a short answer in English with the same FAQ as step 2 under `Sources (1)`. Any rates in the answer match the FAQ. The message footer has a timestamp and omits `Worded by an AI model from the sources`, including on older replies. The form still shows the Gemini privacy notice. Covered by `CustomerAssistantTest.php`.
 
-4. Ask `পার্কিং-এর খরচ কত?`.
+4. Ask `পার্কিং করতে কত টাকা লাগে?` and `ওয়াইফাই কীভাবে ব্যবহার করব?`.
 
-**Expect:** the answer is written in Bangla, with the same source.
+**Expect:** parking and Wi-Fi answers are in Bangla and each cites its FAQ. A provider failure can give the English source text with the `Quoted from the sources` label.
 
 5. Ask `Can I land a helicopter on the roof?`.
 
-**Expect:** still the "I will not guess" answer; the model is only called when public sources were found.
+**Expect:** the assistant says it cannot find the answer and offers the information desk. There is no invented landing information.
 
-6. Set `GEMINI_API_KEY=not-a-real-key`, `php artisan config:clear`, ask `What does parking cost?` again.
+6. With Gemini still enabled, ask `Where can I get a cold drink?`, `Which shops are open now?` and `Where is the nearest ATM?`.
 
-**Expect:** the answer still comes, quoted word for word with `Quoted from the sources` (the templates took over). As `mall.admin@demo.test` the assistant activity page (<http://127.0.0.1:8000/admin/malls/MALL_ID/assistant/activity>, `MALL_ID` from the `Assistant activity` line of `php artisan tinker guide/TestByYourself/scripts/show-links.php`) lists the reason under `Why the templates answered instead of the model` (`API error`). `storage/logs/laravel.log` names the reason but never contains the key.
+**Expect:** the cold-drink reply uses the same five product cards as in step 3. The open-shop reply gives the number shown and total open. The ATM reply shows the location and directions. The assistant must not omit a returned item or invent a price, location or open shop. Covered by `CustomerAssistantTest.php`.
 
-7. Empty `GEMINI_API_KEY=` again and run `php artisan config:clear`.
+7. Stop the server, run `$env:GEMINI_API_KEY='not-a-real-key'` in that PowerShell window, and restart the server. Ask `What time does the mall close?` and `Does parking cost BDT 75?`.
+
+**Expect:** the first answer quotes mall hours through 22:00 and omits the unrelated parking quote. The second answer quotes the published rates or says it could not confirm the proposed rate, with no claim that BDT 75 is the parking fee. If the reply quotes its source, look for `Quoted from the sources`. As `mall.admin@demo.test` (password `password`) sign in at <http://127.0.0.1:8000/login>. The assistant activity page (<http://127.0.0.1:8000/admin/malls/MALL_ID/assistant/activity>, with `MALL_ID` from the `Assistant activity` line of `php artisan tinker guide/TestByYourself/scripts/show-links.php` in the same PowerShell environment) shows `API error` for the quoted fallbacks. `AnswerGenerationTest.php` independently simulates a generated reply repeating BDT 75 and checks that a quoted answer replaces it.
+
+8. Stop the guide server, then run `Remove-Item Env:GEMINI_API_KEY` in that PowerShell window to clear its temporary override.
 
 ## Things that must be refused
 
@@ -190,7 +218,7 @@ Only if you have your own key from Google AI Studio. **Never paste a key into th
 - Answers are worded freely although no key is set: run `php artisan config:clear`; `ASSISTANT_DRIVER` must be `auto` or `template`.
 - Bangla questions typed in a terminal tool (curl in Git Bash on Windows) arrive as `???`; type them in the browser.
 - 429 Too Many Requests: wait one minute.
-- Product answers show no products: the seed did not run; `php artisan migrate:fresh --seed`.
+- Product answers show no products: check that the server was started in the PowerShell window pointing at `database/assistant-manual.sqlite` and that the seed completed.
 
 ## Result
 
