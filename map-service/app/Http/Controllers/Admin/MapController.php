@@ -140,7 +140,7 @@ class MapController extends Controller
      */
     private function walkwayCounts(): array
     {
-        return DB::table('map_edges')->whereNull('parent_edge_id')->get(['mall_map_id', 'from_node_id', 'to_node_id'])
+        return DB::table('map_edges')->whereNull('parent_edge_id')->whereNull('map_connector_id')->get(['mall_map_id', 'from_node_id', 'to_node_id'])
             ->groupBy('mall_map_id')
             ->map(fn ($edges): int => $edges->map(fn (object $edge): string => min($edge->from_node_id, $edge->to_node_id).'-'.max($edge->from_node_id, $edge->to_node_id))->unique()->count())
             ->all();

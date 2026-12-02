@@ -157,6 +157,8 @@ cd ..
 
 3. On <http://127.0.0.1:8100/admin/maps> click **Publish** on "Test mall" (now a draft). **Expect:** a question "Publish Test mall for mall niagara-city-mall? Test mall v2 goes back to draft." **Cancel** changes nothing. Click **Publish** again and **OK**: "“Test mall” is now the published map of mall niagara-city-mall. “Test mall v2” went back to draft." Publish "Test mall v2" again the same way.
 
+With the signed-in map administrator, compare the **walkways** count on <http://127.0.0.1:8100/admin/maps> with **Open 3D editor** ? **Map now** for the same map. The two counts must agree. A stair, lift or escalator between floors counts as a connector in the editor and must be excluded from the dashboard walkway count. Signing out must prevent opening the admin list. Covered by `map-service/tests/Feature/AdminTest.php`.
+
 ## Things that must be refused
 
 | Account | Try | Expect |
