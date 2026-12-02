@@ -335,6 +335,23 @@ Evidence: `npm run build` passed with Vite 8.3.7. Laravel view compilation and P
 
 Limitations: the screenshots' 3D map visualization remains owned by the separate map-service iframe; this change styles the host shell and responsive frame rather than duplicating that map implementation. Other non-overview staff/customer pages still use the existing customer shell and can be migrated in follow-up slices.
 
+## 2026-12-02: UI refresh matched to the mockup (ISM-192)
+
+Branch `feature/ISM-192-ui-refresh`. Reference: the "Smart Mall UI Refresh" canvas and its exports in `ui/`.
+
+- **Brand and type:** `x-brand-mark` is the traced mall-in-a-shopping-bag logo from the canvas. Both layouts now call `@fonts`, so Instrument Sans (and the newly bundled Noto Sans Bengali) actually load; before, every page fell back to the system font. Tokens in `app.css` use the mockup's hex values.
+- **Staff shell on every staff page:** all 57 shop-owner, mall-admin and shared analytics views use `x-layouts.staff`, which finds the shop or mall from the route. The menus come from `ShopOwnerOperations\Services\WorkspaceNavigation` and `MallOwnerAdmin\Services\AdminNavigation`. They keep the old access rules: a member sees only the areas `ShopAccessService` opens, management pages need manage-shop, and Categories (platform-wide, `administer-platform`) is shown to platform administrators only. Badges count requested orders, open customer messages, pending applications, open maintenance requests and open complaints. Tab titles read "Page · Shop or mall · Smart Mall". The phone and tablet menu is a `<details>` disclosure. The search box searches the workspace catalogue (new `q` filter: product name or SKU, LIKE wildcards literal) or the admin shop list. The bell links to Needs attention.
+- **Overviews:** the shop overview reads today's sales and 30-day ratings (manage-shop only), orders to confirm, return requests, unanswered messages, low stock and a stock watch table, each only for members with that area. The admin overview adds parking zones per floor, distinct shop counts per floor, five quick links and the latest three audit entries.
+- **Customer site:** the header gains an account menu; the phone tab bar now shows below `lg` (tablets had no navigation); there is a new footer. The home page has the schematic floor preview built from the listed units, "Open until …" labels (`OpeningStatusService::closesAt`), category icons, save buttons (FavouritesPreferences view composer), parking per floor (ParkingFacilities view composer), dated news cards, and example questions posted straight to the assistant.
+- **Map page:** Find on the map (shop and facility search, category chips; links keep a scanned `from`), the chosen shop for `to=unit:…`, Directions with the route's own steps, Floors and floor buttons that drive the embed (`ism-map:floor`), and a facility summary. The directory data comes from `MallShopDirectory\Services\MapPageDirectory` through a view composer. The map service's embed now adds the steps to its `ism-map:route` message (additive).
+- **Bangla:** 200 strings of these screens added to `lang/bn.json` (many were already missing). They should be read by a Bangla speaker.
+- Fixed a regression from the first refresh commit: the workspace home lost "N item(s) low" (`StockWorkspaceTest`).
+
+Evidence: `php artisan test` with `GEMINI_API_KEY` empty, as in CI: 1225 tests, 1222 passed, 3 skipped, 0 failed (8850 assertions). New: `MallHomeTest`, `WorkspaceShellTest`, `AdminShellTest`, three map page tests in `MallMapPageTest` and `closesAt` cases in `OpeningStatusServiceTest`. With a real Gemini key in the local `.env`, about 18 ChatbotRag tests reach the live model and fail, before and after this change. `npm run build` and `vendor/bin/pint --dirty` passed. Every mockup screen was compared with headless-Chrome screenshots of the seeded app (desktop, phone, Bangla). Manual check: `guide/TestByYourself/47_ui_refresh.md`.
+
+Not done: the mockup's 3D isometric map. The embed is a 2D plan and the 3D viewer is a staff editor, so a customer 3D view needs its own map-service story. Page headings and tab titles of inner pages keep their current wording until `DOCS/UI_RENAMING_PLAN.md` is decided; the menus already use the plan's proposed names.
+
+## Next implementation handoff
 
 Select a requested vertical slice using [build order](10_BUILD_ORDER.md), resolve its relevant [open questions](CONFLICTS.md), and complete [the checklist](IMPLEMENTATION_CHECKLIST.md). No feature is automatically authorized by its presence in the catalogue.
 
