@@ -111,7 +111,17 @@ class RoutePlanner
     {
         $first = $graph->nodes[$nodes[0]];
         $steps = [['type' => 'start', 'instruction' => "Start at {$startLabel}.", 'floor_code' => $first['floor'], 'node_code' => $first['code'], 'length_m' => 0.0, 'seconds' => 0.0]];
-        $legEnds = array_column($legs, null, 'to_index');
+        $stopsAt = [];
+        foreach ($legs as $index => $leg) {
+            $node = $graph->nodes[$nodes[$leg['to_index']]];
+            $last = $index === array_key_last($legs);
+            $instruction = ($last ? 'Arrive at ' : 'Stop at ').$leg['label'].'.';
+            if ($edges === [] && count($legs) === 1) {
+                $instruction = 'You are already there.';
+            }
+            $stopsAt[$leg['to_index']][] = ['type' => $last ? 'arrive' : 'stop', 'instruction' => $instruction, 'floor_code' => $node['floor'], 'node_code' => $node['code'], 'length_m' => 0.0, 'seconds' => 0.0];
+        }
+        array_push($steps, ...($stopsAt[0] ?? []));
 
         $walk = null;
         $heading = null;
@@ -154,21 +164,14 @@ class RoutePlanner
                 $walk['seconds'] += $edge['seconds'];
             }
 
-            if (isset($legEnds[$index + 1])) {
+            if (isset($stopsAt[$index + 1])) {
                 $flush();
-                $leg = $legEnds[$index + 1];
-                $last = $index + 1 === count($edges);
-                $steps[] = ['type' => $last ? 'arrive' : 'stop', 'instruction' => ($last ? 'Arrive at ' : 'Stop at ')."{$leg['label']}.", 'floor_code' => $to['floor'], 'node_code' => $to['code'], 'length_m' => 0.0, 'seconds' => 0.0];
+                array_push($steps, ...$stopsAt[$index + 1]);
             }
         }
         $flush();
-        $steps = $this->foldShortWalks($steps);
 
-        if (end($steps)['type'] === 'start') {
-            $steps[] = ['type' => 'arrive', 'instruction' => 'You are already there.', 'floor_code' => $first['floor'], 'node_code' => $first['code'], 'length_m' => 0.0, 'seconds' => 0.0];
-        }
-
-        return array_values($steps);
+        return $this->foldShortWalks($steps);
     }
 
     /**
