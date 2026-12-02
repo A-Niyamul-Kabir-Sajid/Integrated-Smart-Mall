@@ -420,6 +420,10 @@ Limitations: the screenshots' 3D map visualization remains owned by the separate
 
 The browser audit on a two-floor map found that the API returned all three requested legs but announced only the final destination when the first stop was at the start and the last two shared a node. The route planner now emits each stop in order, including zero-distance legs. A single already-at-destination route retains its existing message. The HTTP regression is in `RouteApiTest`, with the matching walkthrough in guide 42.
 
+## 2026-12-03 — Walkway counts in the map editor (ISM-114)
+
+On the two-floor Niagara package the Maps page counted the stair connection among its 93 walkways. The 3D editor reported 92 walkways and one connector. The dashboard now excludes vertical connectors. The admin feature test compares its count with horizontal walkways in the editor graph. Guide 45 covers the comparison.
+
 ## Next implementation handoff
 
 Select a requested vertical slice using [build order](10_BUILD_ORDER.md), resolve its relevant [open questions](CONFLICTS.md), and complete [the checklist](IMPLEMENTATION_CHECKLIST.md). No feature is automatically authorized by its presence in the catalogue.

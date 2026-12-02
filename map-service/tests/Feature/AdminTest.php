@@ -121,7 +121,8 @@ class AdminTest extends TestCase
         $draft = $this->pilotMap('demo-mall', publish: false);
         $draft->update(['name' => 'Pilot mall v2']);
         $loose = MallMap::factory()->draft()->create(['name' => 'Loose map', 'mall_ref' => null]);
-        $walkways = count($this->actingAs($this->admin)->getJson(route('admin.maps.graph', $live))->json('edges'));
+        $edges = $this->actingAs($this->admin)->getJson(route('admin.maps.graph', $live))->json('edges');
+        $walkways = count(array_filter($edges, fn (array $edge): bool => ! $edge['connector']));
 
         $page = $this->actingAs($this->admin)->get('/admin/maps')->assertOk();
         // QR codes are counted as they are now (2 from the package and 1 added), not as the package said.
