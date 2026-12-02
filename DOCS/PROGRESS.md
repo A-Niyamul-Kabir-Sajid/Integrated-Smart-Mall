@@ -424,6 +424,20 @@ The browser audit on a two-floor map found that the API returned all three reque
 
 On the two-floor Niagara package the Maps page counted the stair connection among its 93 walkways. The 3D editor reported 92 walkways and one connector. The dashboard now excludes vertical connectors. The admin feature test compares its count with horizontal walkways in the editor graph. Guide 45 covers the comparison.
 
+## 2026-12-03 — Map service UI and functional audit (ISM-191)
+
+The cyberpunk administrator UI and 3D editor came from local branch `feature/ISM-114-ISM-191-map-editor` (`5410db4`), with its ISM-114 editor prerequisite. All 19 published GitHub branch heads were checked. The two ISM-192 UI refs point to the Smart Mall host refresh. ISM-190 has separate map-label and routing work. The working branch is based on current main and the map-service manual is guide 48.
+
+| Area | Evidence from this checkout |
+|---|---|
+| Admin screens | Signed in to an isolated service, inspected the theme on Maps, Points and paths, Closures, QR codes and API keys. At 390 px, the old layout hid QR images and the API Answer column, and the docs overflowed the viewport by 40 px. Named, keyboard-focusable table regions now scroll locally. The columns were visible, the page fit the viewport and print emulation produced a white background. |
+| Authoring | Imported and published two-floor packages. In the running service, created, renamed, routed to and deleted a point, added a shop entrance, facility and QR marker, named a junction, created and edited a path, and changed and undid the direction of a graph edge. The 3D editor loaded both Niagara floors. |
+| Signs and API | Created a sign, changed it to a poster and deleted it. Unpublishing hid the map from the API, republishing restored it, and revoking a key returned HTTP 401. |
+| Navigation | The signed embed drew a six-step, 30.1 m route between the two Niagara floors. Closing the only staircase returned `unreachable`, and reopening restored the route. The Niagara package only has stairs. On the synthetic mall the step-free route used the Central Lift. The QR lookup returned 410 after retirement, worked after reactivation, and returned 404 for the old address after replacement. |
+| AR | Opened the signed AR page and started its desktop preview. Physical Android camera alignment, drift and print measurements remain field checks in guide 46. |
+
+Verification: 164 map-service PHP tests, 28 JavaScript tests, 27 Smart Mall gateway/page/package tests, and 66 Blender checks passed. Live write checks used disposable SQLite data. The development database received the additive node-name migration. Guide 48 generates its fixture from tracked source and uses a disposable database.
+
 ## Next implementation handoff
 
 Select a requested vertical slice using [build order](10_BUILD_ORDER.md), resolve its relevant [open questions](CONFLICTS.md), and complete [the checklist](IMPLEMENTATION_CHECKLIST.md). No feature is automatically authorized by its presence in the catalogue.

@@ -91,7 +91,7 @@
     @if ($graphEdits->isEmpty())
         <p class="muted" style="margin-bottom:0">No changes yet.</p>
     @else
-        <table style="margin-top:12px">
+        <x-scroll-table label="Graph changes" style="margin-top:12px">
             <thead><tr><th>Key</th><th>Change</th><th></th></tr></thead>
             <tbody>
             @foreach ($graphEdits as $edit)
@@ -148,7 +148,7 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </x-scroll-table>
     @endif
 </div>
 
@@ -164,7 +164,7 @@
     @if ($nodeNames->isEmpty())
         <p class="muted" style="margin-bottom:0">No node has a name of its own yet.</p>
     @else
-        <table style="margin-top:12px">
+        <x-scroll-table label="Named nodes" style="margin-top:12px">
             <thead><tr><th>Node</th><th>Name</th><th></th></tr></thead>
             <tbody>
             @foreach ($nodeNames as $named)
@@ -199,7 +199,7 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </x-scroll-table>
     @endif
 </div>
 
@@ -208,7 +208,7 @@
     @if ($points->isEmpty())
         <p class="muted">None yet.</p>
     @else
-        <table>
+        <x-scroll-table label="Points">
             <thead><tr><th>Key</th><th>What and name</th><th>Where</th><th></th></tr></thead>
             <tbody>
             @foreach ($points as $point)
@@ -254,7 +254,7 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </x-scroll-table>
     @endif
 </div>
 
@@ -263,7 +263,7 @@
     @if ($paths->isEmpty())
         <p class="muted">None yet.</p>
     @else
-        <table>
+        <x-scroll-table label="Paths">
             <thead><tr><th>Key</th><th>Name and corners</th><th>Where</th><th></th></tr></thead>
             <tbody>
             @foreach ($paths as $path)
@@ -318,7 +318,7 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </x-scroll-table>
     @endif
 </div>
 <script>

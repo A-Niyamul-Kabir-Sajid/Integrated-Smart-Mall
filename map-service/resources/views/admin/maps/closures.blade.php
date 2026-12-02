@@ -30,7 +30,7 @@
     @if ($closed->isEmpty())
         <p class="muted">Nothing is closed.</p>
     @else
-        <table>
+        <x-scroll-table label="Closed walkways">
             <thead><tr><th>From</th><th>To</th><th>Reason</th><th></th></tr></thead>
             <tbody>
             @foreach ($closed as $edge)
@@ -50,7 +50,7 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </x-scroll-table>
     @endif
 </div>
 @endsection

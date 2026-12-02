@@ -35,7 +35,7 @@
     @if ($keys->isEmpty())
         <p class="muted">None yet.</p>
     @else
-        <table>
+        <x-scroll-table label="Issued API keys">
             <thead><tr><th>Name</th><th>Status</th><th>Abilities</th><th></th></tr></thead>
             <tbody>
             @foreach ($keys as $key)
@@ -76,7 +76,7 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </x-scroll-table>
     @endif
 </div>
 @endsection
