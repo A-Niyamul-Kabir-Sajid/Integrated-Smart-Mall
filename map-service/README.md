@@ -100,8 +100,9 @@ The main app's client is `App\Modules\MapsNavigation\Contracts\MapServiceGateway
 ## Tests
 
 ```powershell
-php artisan test --compact          # 151 PHP tests: keys, API, files, import, admin, graph, QR codes, routes, closures, map editor, embed, AR page, docs
+php artisan test --compact          # API, files, import, admin, graph, QR codes, routes, closures, map editor, embed, AR page, docs and theme
 node --test tests/js/annotations.test.mjs   # 8 tests of the viewer's annotation logic (Node 20+, no packages)
+node --test tests/js/graph-tools.test.mjs   # picking, labels, counts and path snapping in the editor
 node --test tests/js/ar.test.mjs            # 13 tests of the AR maths: lining up at a QR code, the pose of a code in a picture, following the route
 ```
 

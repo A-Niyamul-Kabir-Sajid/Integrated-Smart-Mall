@@ -32,7 +32,7 @@
     @if ($maps->isEmpty())
         <p class="muted">None yet.</p>
     @else
-        <table>
+        <x-scroll-table label="Imported maps">
             <thead><tr><th>Name</th><th>Status</th><th>Contents</th><th></th></tr></thead>
             <tbody>
             @foreach ($maps as $map)
@@ -79,7 +79,7 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </x-scroll-table>
     @endif
 </div>
 <datalist id="mall-refs">

@@ -42,7 +42,16 @@
         code, .key { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:13px; background:var(--bg); padding:2px 6px; border-radius:4px; word-break:break-all; }
         .key { display:block; padding:12px; font-size:15px; border:1px dashed var(--accent); margin:10px 0; user-select:all; }
         form.inline { display:inline; }
-        @media (max-width:640px) { td.actions { justify-content:flex-start; } th:nth-child(3), td:nth-child(3) { display:none; } }
+        .table-scroll:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+        @media screen and (max-width:640px) {
+            .table-scroll { max-width:100%; overflow-x:auto; }
+            header { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"brand logout" "account account" "nav nav"; gap:6px 12px; padding:10px 16px; }
+            header strong { grid-area:brand; }
+            header .muted { grid-area:account; overflow-wrap:anywhere; }
+            header form { grid-area:logout; }
+            header nav { grid-area:nav; flex-wrap:wrap; }
+            td.actions { justify-content:flex-start; }
+        }
     </style>
     {{-- Administrator screens use the cyberpunk theme (ISM-191); a page passes 'theme' => 'plain' to keep the plain look. --}}
     @if (($theme ?? 'cyber') === 'cyber')

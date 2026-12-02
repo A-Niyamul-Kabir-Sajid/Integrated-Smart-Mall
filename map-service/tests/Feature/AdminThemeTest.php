@@ -35,6 +35,22 @@ class AdminThemeTest extends TestCase
         $this->get('/docs')->assertOk()->assertDontSee(self::STYLESHEET)->assertSee('<body class="">', false);
     }
 
+    public function test_wide_checkpoint_and_documentation_tables_have_keyboard_accessible_scroll_regions(): void
+    {
+        Storage::fake('local');
+        $this->pilotMap();
+        $this->actingAs(User::factory()->create());
+
+        foreach (['/admin/checkpoints' => ['QR checkpoints', 'QR'], '/docs' => ['API endpoints', 'Answer']] as $page => [$label, $column]) {
+            $html = $this->get($page)->assertOk()->getContent();
+            $document = new \DOMDocument;
+            $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+            $xpath = new \DOMXPath($document);
+            $heading = $xpath->query("//div[@role='region' and @aria-label='{$label}' and @tabindex='0']/table/thead/tr/th[3]");
+            $this->assertSame($column, $heading->item(0)?->textContent);
+        }
+    }
+
     public function test_the_3d_editor_and_the_stylesheet_are_served(): void
     {
         $editor = (string) file_get_contents(public_path('viewer/index.html'));

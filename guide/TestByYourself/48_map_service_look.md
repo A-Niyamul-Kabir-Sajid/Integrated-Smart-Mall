@@ -1,7 +1,7 @@
 # 48 Map service look: the cyberpunk theme of the administrator screens
 
 **Covers:** EPIC-15, Jira ISM-191, the separate app `map-service/` (decision D-026)
-**Automated tests:** `map-service/tests/Feature/AdminThemeTest.php` (3: every admin page and the sign-in page use the theme, the API docs do not, the 3D editor and the stylesheet are served, printing stays plain)
+**Automated tests:** `map-service/tests/Feature/AdminThemeTest.php` (every admin page and the sign-in page use the theme, the API docs do not, the 3D editor and the stylesheet are served, printing stays plain, and wide tables can be reached by keyboard)
 **Needs:** nothing else; this file is self-contained
 **Time:** about 20 minutes
 
@@ -11,29 +11,36 @@ The map service's administrator screens (sign-in, Maps, Points and paths, Closur
 
 ## Setup
 
-1. PHP 8.3 or newer, Composer, and Chrome or Edge (WebGL).
-2. Map service (`migrate:fresh` **deletes the map service's own data**). In PowerShell, in the project folder:
+1. Install PHP 8.3 or newer, Composer, Blender 4.2 or newer, and Chrome or Edge with WebGL. The viewer and QR generator load pinned scripts from jsDelivr.
+2. In PowerShell at the repository root, generate the two-floor synthetic mall from the tracked Blender test, then start the service with a disposable database. Use a free port 8100 for this guide.
 
 ```powershell
+$blender = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
+$work = "tools/blender/work/check48-$([guid]::NewGuid())"
+& $blender -b --factory-startup --python-exit-code 1 -P tests/Blender/test_ism_map.py -- --keep $work
+if ($LASTEXITCODE -ne 0) { throw "Blender package check failed" }
+$package = (Resolve-Path "$work/package").Path
 cd map-service
 composer install
-if (-not (Test-Path .env)) { copy .env.example .env; php artisan key:generate }
-php artisan migrate:fresh --seed --force
-php artisan map:import ../tools/blender/work/sample/package --name="Sample floor" --mall=niagara-city-mall --publish
-php artisan serve --host=127.0.0.1 --port=8100
+if (-not (Test-Path .env)) { Copy-Item .env.example .env; php artisan key:generate }
+$env:DB_CONNECTION = "sqlite"
+$env:DB_DATABASE = (New-TemporaryFile).FullName
+php artisan migrate --seed --no-interaction
+php artisan map:import $package --name="Sample floor" --mall=niagara-city-mall --publish
+php artisan serve --host=127.0.0.1 --port=8100 --no-reload
 ```
 
 Keep the last command running. Account: `admin@map.test`, password `password`.
 
 ### Create the data this file needs
 
-The sample floor is one walkway along x ≈ 2 m from y 0 to 14 m. Sign in at <http://127.0.0.1:8100/login>, open <http://127.0.0.1:8100/admin/maps>, click **Points and paths** on "Sample floor" and, in **Add a point**, add three points (each time **Add point**; each answers "… added. Its key is …"):
+Use floor `G` for all three points. Sign in at <http://127.0.0.1:8100/login>, open <http://127.0.0.1:8100/admin/maps>, click **Points and paths** on "Sample floor" and, in **Add a point**, add three points (each time **Add point**; each answers "… added. Its key is …"):
 
 | What is it | Name | Other fields | x | y |
 |---|---|---|---|---|
-| Shop entrance | `Phone Fix door` | Shop unit code `G-07`, tick **Main door** | `3.5` | `6` |
-| Facility | `Washroom` | Facility type `Toilet` | `0.8` | `9` |
-| QR code | `Pillar by the stairs` | QR code `G-C10`, Facing `180` | `3.2` | `4` |
+| Shop entrance | `Phone Fix door` | Shop unit code `G-07`, tick **Main door** | `7.0` | `11.3` |
+| Facility | `Washroom` | Facility type `Toilet` | `9.3` | `9.0` |
+| QR code | `Pillar by the stairs` | QR code `G-C10`, Facing `180` | `4.2` | `11.6` |
 
 Then click **Sign out** at the top right.
 
@@ -83,7 +90,7 @@ Then click **Sign out** at the top right.
 - fine scanlines over the view;
 - the side panel dark with cyan corner brackets, magenta section titles, and the counts in glowing cyan digits.
 
-2. Click **TOP**, then click the **Atrium** dot.
+2. Select floor **G**, click **TOP**, then click the **Atrium** dot.
 
 **Expect:** the dot glows yellow and the panel shows **Atrium** in glowing yellow with its details.
 
@@ -94,13 +101,13 @@ Then click **Sign out** at the top right.
 
 1. On <http://127.0.0.1:8100/admin/maps> press F12, switch on the device toolbar and choose a width of 390.
 
-**Expect:** no sideways scrolling; the menu and the buttons wrap onto more lines; the third table column hides as before.
+**Expect:** the page fits the phone. Scroll inside the Imported maps table to reach its Contents column and actions. As `admin@map.test`, open <http://127.0.0.1:8100/admin/checkpoints> and scroll its table to the QR column. The image for `G-C10` must be visible. Open <http://127.0.0.1:8100/docs> and use Tab to focus the API endpoints table. Scroll it with the arrow keys to read the Answer column. The whole page must stay within the viewport. Signing out must redirect the checkpoints page to sign-in. Covered by `map-service/tests/Feature/AdminThemeTest.php`.
 
 ### 6. Printing
 
 1. Open <http://127.0.0.1:8100/admin/checkpoints> and click **Print signs at real size**; look at the print preview, then cancel.
 
-**Expect:** one white page for `G-C10` with the black code and its text: no grid, no scanlines, no glow, no coloured frame.
+**Expect:** one white page per active code, including `G-C10`, with the black code and its text: no grid, no scanlines, no glow, no coloured frame.
 
 ## Things that must be refused
 
