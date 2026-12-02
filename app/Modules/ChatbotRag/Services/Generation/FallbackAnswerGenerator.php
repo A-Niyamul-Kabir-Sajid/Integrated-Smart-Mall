@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\Log;
 /**
  * The generator the assistant uses (decision D-018): the model driver when one is configured, and
  * the template driver whenever the model cannot answer (no key, API failure, rate limit) or its
- * answer does not pass the validator. A visitor always gets an answer from the sources; which
- * driver wrote it, and why the model was skipped, is recorded with the answer.
+ * answer does not pass the validator. Live lists use the template directly to keep every result
+ * aligned with the offers, sources and directions attached to the reply.
  */
 class FallbackAnswerGenerator implements AnswerGenerator
 {
@@ -26,7 +26,7 @@ class FallbackAnswerGenerator implements AnswerGenerator
 
     public function generate(GenerationRequestData $request): GeneratedAnswerData
     {
-        if ($this->model === null) {
+        if ($this->model === null || $request->shape === GenerationRequestData::LISTING) {
             return $this->template->generate($request);
         }
 

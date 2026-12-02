@@ -296,7 +296,7 @@ class AnswerGenerationTest extends TestCase
             'grounded' => ['Parking costs BDT 30 for the first two hours.', [1], 'en', null],
             'price not in the sources' => ['Parking costs BDT 50 per hour.', [1], 'en', GeneratedAnswerValidator::UNSUPPORTED_FIGURE],
             'invented opening time' => ['Parking costs BDT 30 and closes at 23:45.', [1], 'en', GeneratedAnswerValidator::UNSUPPORTED_FIGURE],
-            'small counts are fine' => ['There are 2 ways to pay; parking costs BDT 30.', [1], 'en', null],
+            'unsupported single digit' => ['There are 2 ways to pay; parking costs BDT 30.', [1], 'en', GeneratedAnswerValidator::UNSUPPORTED_FIGURE],
             'figure with separators and decimals' => ['Parking costs BDT 30.00.', [1], 'en', null],
             'cites a source it was not given' => ['Parking costs BDT 30.', [7], 'en', GeneratedAnswerValidator::UNKNOWN_SOURCE],
             'cites nothing' => ['Parking costs BDT 30.', [], 'en', GeneratedAnswerValidator::UNCITED],
@@ -327,6 +327,35 @@ class AnswerGenerationTest extends TestCase
         $this->assertSame('template', $answer->driver);
         $this->assertSame(FallbackAnswerGenerator::INVALID_OUTPUT, $answer->fallbackReason);
         $this->assertSame('Parking costs BDT 30 for the first two hours. [1]', $answer->text);
+    }
+
+    public function test_a_figure_from_the_question_cannot_be_confirmed_by_the_model(): void
+    {
+        $request = new GenerationRequestData('Does parking cost BDT 75?', 'en', 'Harbour Mall', $this->request()->sources);
+        Http::fake([self::ENDPOINT => Http::response($this->interaction(['answerable' => true, 'answer' => 'Parking costs BDT 75.', 'sources' => [1]]))]);
+
+        $answer = app(AnswerGenerator::class)->generate($request);
+
+        $this->assertSame(FallbackAnswerGenerator::INVALID_OUTPUT, $answer->fallbackReason);
+        $this->assertSame('Parking costs BDT 30 for the first two hours. [1]', $answer->text);
+    }
+
+    public function test_a_figure_must_come_from_a_cited_source_and_clock_times_are_checked_as_a_unit(): void
+    {
+        $request = new GenerationRequestData('When does the mall open?', 'en', 'Harbour Mall', [
+            new SourceSnippetData(1, 'faq', 'Mall hours', 'The mall opens at 08:00 and closes at 22:30.'),
+            new SourceSnippetData(2, 'faq', 'Cinema hours', 'The cinema opens at 09:00.'),
+        ]);
+        $validator = app(GeneratedAnswerValidator::class);
+
+        foreach (['The mall opens at 09:00.', 'The mall opens at 08:30.'] as $text) {
+            $answer = new GeneratedAnswerData($text, [1], true, GeneratedAnswerData::GEMINI);
+
+            $this->assertSame(GeneratedAnswerValidator::UNSUPPORTED_FIGURE, $validator->problem($request, $answer));
+        }
+
+        $answer = new GeneratedAnswerData('The mall opens at 8:00.', [1], true, GeneratedAnswerData::GEMINI);
+        $this->assertNull($validator->problem($request, $answer));
     }
 
     public function test_a_model_that_finds_no_answer_in_the_sources_is_believed(): void
@@ -360,5 +389,18 @@ class AnswerGenerationTest extends TestCase
         $excerpt = app(TemplateAnswerGenerator::class)->excerpt('What does parking cost?', $passage);
 
         $this->assertSame('Parking is in the basement and costs BDT 30 for two hours. Bicycles are parked free of charge next to the ramp.', $excerpt);
+    }
+
+    public function test_the_template_does_not_quote_an_unrelated_second_passage_with_a_similar_score(): void
+    {
+        $request = new GenerationRequestData('What time does the mall close?', 'en', 'Harbour Mall', [
+            new SourceSnippetData(1, 'faq', 'Opening hours', 'The mall is open every day from 10:00 to 22:00.', score: 0.9),
+            new SourceSnippetData(2, 'faq', 'Parking costs', 'Parking costs BDT 30 for the first two hours.', score: 0.899),
+        ]);
+
+        $answer = app(TemplateAnswerGenerator::class)->generate($request);
+
+        $this->assertSame('The mall is open every day from 10:00 to 22:00. [1]', $answer->text);
+        $this->assertSame([1], $answer->cited);
     }
 }

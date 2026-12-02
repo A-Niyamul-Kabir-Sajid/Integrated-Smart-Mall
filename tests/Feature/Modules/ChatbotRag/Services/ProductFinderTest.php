@@ -38,6 +38,9 @@ class ProductFinderTest extends TestCase
             'category from a general word' => ['Where can I get a cold drink?', ['keywords' => 'cold', 'categorySlug' => 'drinks']],
             'category from a synonym' => ['any beverages?', ['keywords' => '', 'categorySlug' => 'drinks']],
             'maximum price' => ['notebook under 100 taka', ['keywords' => 'notebook', 'maxPrice' => 100.0, 'minPrice' => null]],
+            'shorthand charger budget before product' => ['where i can buy 700 phone charger?', ['keywords' => 'phone charger', 'maxPrice' => 700.0]],
+            'shorthand charger budget after product' => ['where i can buy phone charger 700?', ['keywords' => 'phone charger', 'maxPrice' => 700.0]],
+            'charger model specification' => ['where can I buy a phone charger 1000 watts?', ['maxPrice' => null]],
             'minimum price' => ['coffee above BDT 150', ['keywords' => 'coffee', 'minPrice' => 150.0, 'maxPrice' => null]],
             'range in either order' => ['drinks between 300 and 50 tk', ['categorySlug' => 'drinks', 'minPrice' => 50.0, 'maxPrice' => 300.0]],
             'thousands' => ['earbuds up to 2.5k', ['keywords' => 'earbuds', 'maxPrice' => 2500.0]],
@@ -81,7 +84,7 @@ class ProductFinderTest extends TestCase
         $reply = $this->ask('where can I buy a zz cola helicopter');
 
         $this->assertSame([$this->colaAtMart->getKey()], array_column($reply->recommendations, 'listing_id'));
-        $this->assertStringContainsString('The closest, for "cola"', $reply->text);
+        $this->assertStringContainsString('Here’s what I found for "cola".', $reply->text);
         $this->assertSame(AnswerOutcome::NoAnswer, $this->ask('where can I buy a zz ab helicopter')->outcome);
     }
 
@@ -99,7 +102,7 @@ class ProductFinderTest extends TestCase
         $this->assertSame(AssistantTool::ProductSearch, $reply->tool);
         $this->assertSame(AnswerOutcome::Answered, $reply->outcome);
         $this->assertSame(
-            "Here is what the catalogue has for \"cold\", in Drinks (3):\n"
+            "I found a few options for you.\n"
             ."• Cold Coffee at Cafe Brew: BDT 220.00, available now. Ground Floor, unit G-01. [1]\n"
             ."• Cola Soft Drink at Fresh Mart: BDT 40.00, available now. Ground Floor, unit G-02. Also sold by 1 other shop. [2]\n"
             .'• Mineral Water at Fresh Mart: BDT 20.00, currently unavailable. Ground Floor, unit G-02. [3]',
@@ -128,7 +131,7 @@ class ProductFinderTest extends TestCase
     {
         $reply = $this->ask('where can I buy a purple notebook');
 
-        $this->assertSame('Nothing in the catalogue matches ""purple notebook"" exactly. The closest, for "notebook" (1):'."\n".'• A5 Notebook at Book Nook: BDT 90.00, available now. First Floor, unit F1-01. [1]', $reply->text);
+        $this->assertSame('I couldn’t find an exact match for "purple notebook". Here’s what I found for "notebook".'."\n".'• A5 Notebook at Book Nook: BDT 90.00, available now. First Floor, unit F1-01. [1]', $reply->text);
         $this->assertTrue($reply->meta['relaxed']);
     }
 
@@ -139,6 +142,23 @@ class ProductFinderTest extends TestCase
         $this->assertSame(AnswerOutcome::NoAnswer, $reply->outcome);
         $this->assertSame([], $reply->recommendations);
         $this->assertStringNotContainsString('BDT', $reply->text);
+    }
+
+    public function test_phone_accessories_do_not_match_a_phone_request(): void
+    {
+        $repair = $this->shopIn($this->mall, 'Phone Fix', 'services', 'Services', 'Phone repairs.', $this->ground, 'G-07', ['09:00', '22:00']);
+        $this->offer($repair, 'USB-C Charger', 'Phone Accessories', 'Phone charger.', '1350.00');
+        $this->captureMallRecords();
+
+        $reply = $this->ask('Where can I buy a phone?');
+
+        $this->assertSame(AnswerOutcome::NoAnswer, $reply->outcome);
+        $this->assertSame([], $reply->recommendations);
+        $this->assertStringStartsWith('I couldn’t find a match in the mall’s current listings.', $reply->text);
+
+        $phone = $this->offer($this->mart, 'Budget Smartphone', 'Electronics', 'Handset.', '9500.00');
+
+        $this->assertSame([$phone->getKey()], array_column($this->ask('Where can I buy a phone?')->recommendations, 'listing_id'));
     }
 
     public function test_offers_customers_cannot_buy_are_never_recommended(): void
@@ -179,7 +199,7 @@ class ProductFinderTest extends TestCase
 
         $this->assertSame('bn', $reply->language);
         $this->assertSame([$this->coldCoffee->getKey()], array_column($reply->recommendations, 'listing_id'));
-        $this->assertStringStartsWith('ক্যাটালগে "coffee", সর্বোচ্চ BDT 300-এর জন্য যা আছে (1টি):', $reply->text);
+        $this->assertStringStartsWith('আপনার জন্য এই পণ্যটি খুঁজে পেয়েছি।', $reply->text);
         $this->assertStringContainsString('Cold Coffee at Cafe Brew: BDT 220.00', $reply->text);
     }
 }
