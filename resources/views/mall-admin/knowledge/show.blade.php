@@ -1,4 +1,4 @@
-<x-layouts.customer :title="$document->title.' · '.$mall->name" :mall="$mall">
+<x-layouts.staff :title="$document->title" :mall="$mall">
     <div class="mx-auto max-w-4xl px-4 py-8">
         <a href="{{ route('assistant.admin.knowledge.index', $mall) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ __('Assistant knowledge') }}</a>
 
@@ -94,4 +94,4 @@
             </div>
         </section>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

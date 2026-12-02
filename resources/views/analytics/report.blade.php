@@ -10,7 +10,7 @@
         return ($percent > 0 ? '+' : '').number_format($percent, 1).'%';
     };
 @endphp
-<x-layouts.customer :title="__('Monthly report :month', ['month' => $monthName]).' · '.$title">
+<x-layouts.staff :title="__('Monthly report :month', ['month' => $monthName])">
     <div class="mx-auto max-w-4xl px-4 py-8 print:max-w-none print:px-0">
         <a href="{{ $back }}" class="text-sm font-medium text-brand-700 hover:underline print:hidden">&larr; {{ __('All reports') }}</a>
         <div class="mt-2 flex flex-wrap items-start justify-between gap-3">
@@ -106,4 +106,4 @@
 
         <p class="mt-8 text-xs text-slate-500">{{ __('Every figure is defined in "How each figure is calculated". Navigation requests measure interest, not visits; sales are recorded transactions, not page views.') }}</p>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

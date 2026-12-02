@@ -2,7 +2,7 @@
     $isReportedView = $view === 'reported';
 @endphp
 
-<x-layouts.customer :title="__('Review moderation').' · '.$mall->name" :mall="$mall">
+<x-layouts.staff :title="__('Review moderation')" :mall="$mall">
     <div class="mx-auto max-w-5xl px-4 py-8">
         @if (Route::has('mall-admin.dashboard'))
             <a href="{{ route('mall-admin.dashboard', $mall) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ __('Mall administration') }}</a>
@@ -96,4 +96,4 @@
             <div class="mt-4">{{ $reviews->links() }}</div>
         @endif
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

@@ -1,6 +1,6 @@
 @php($status = $order->status->value)
 
-<x-layouts.customer :title="$order->title" :mall="$mall">
+<x-layouts.staff :title="$order->title" :mall="$mall">
     <div class="mx-auto max-w-3xl px-4 py-8">
         <a href="{{ route('mall-admin.work-orders.index', $mall) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ __('Work orders') }}</a>
         <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
@@ -78,4 +78,4 @@
             </ol>
         </section>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

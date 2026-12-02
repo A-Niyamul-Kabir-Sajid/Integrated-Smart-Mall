@@ -7,8 +7,11 @@ use App\Modules\MallShopDirectory\Contracts\DirectoryLookup;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\MallShopDirectory\Services\DirectoryLookupService;
+use App\Modules\MallShopDirectory\Services\MapPageDirectory;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\View;
+use Illuminate\View\View as ViewInstance;
 
 /**
  * Registers MallShopDirectory: malls, floors, shops and the public directory.
@@ -36,6 +39,15 @@ class MallShopDirectoryServiceProvider extends ModuleServiceProvider
                 ->listed()
                 ->where('slug', $slug)
                 ->firstOrFail();
+        });
+
+        // The map page (MapsNavigation) shows the directory around the embedded map.
+        View::composer('customer.maps.show', function (ViewInstance $view): void {
+            $mall = $view->getData()['mall'] ?? null;
+
+            if ($mall instanceof Mall) {
+                $view->with(app(MapPageDirectory::class)->forMapPage($mall, $view->getData()['to'] ?? null));
+            }
         });
     }
 }

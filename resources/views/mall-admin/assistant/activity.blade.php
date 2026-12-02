@@ -17,7 +17,7 @@
     ];
 @endphp
 
-<x-layouts.customer :title="__('Assistant activity').' · '.$mall->name" :mall="$mall">
+<x-layouts.staff :title="__('Assistant activity')" :mall="$mall">
     <div class="mx-auto max-w-5xl px-4 py-8">
         <p class="text-sm text-slate-500">{{ __('Mall administration') }}</p>
         <h1 class="text-2xl font-semibold">{{ $mall->name }} · {{ __('Assistant activity') }}</h1>
@@ -80,4 +80,4 @@
             @endif
         </section>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

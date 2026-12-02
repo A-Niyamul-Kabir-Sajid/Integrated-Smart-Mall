@@ -1,6 +1,6 @@
 @php($completed = $purchase->status->value === 'completed')
 
-<x-layouts.customer :title="__('Sale :ref', ['ref' => $purchase->external_receipt_ref]).' · '.$shop->name">
+<x-layouts.staff :title="__('Sale :ref', ['ref' => $purchase->external_receipt_ref])">
     <div class="mx-auto max-w-4xl px-4 py-8">
         <a href="{{ route('workspace.sales.index', $shop) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ __('Counter sales') }}</a>
         <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
@@ -71,4 +71,4 @@
             </form>
         @endif
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

@@ -1,4 +1,4 @@
-<x-layouts.customer :title="__('Catalogue').' · '.$shop->name">
+<x-layouts.staff :title="__('Catalogue')">
     <div class="mx-auto max-w-6xl px-4 py-8">
         <div class="flex flex-wrap items-end justify-between gap-4">
             <div>
@@ -24,6 +24,13 @@
                 <x-nav-link :href="route('workspace.catalogue.index', [$shop, 'status' => $value])" :active="$status === $value">{{ $label }}</x-nav-link>
             @endforeach
         </nav>
+
+        @if (($search ?? '') !== '')
+            <p class="mt-4 flex flex-wrap items-center gap-3 text-sm text-slate-600" role="status">
+                {{ trans_choice(':count listing matches “:search”|:count listings match “:search”', $listings->total(), ['count' => $listings->total(), 'search' => $search]) }}
+                <a href="{{ route('workspace.catalogue.index', [$shop, 'status' => $status]) }}" class="font-medium text-brand-700 hover:underline">{{ __('Clear search') }}</a>
+            </p>
+        @endif
 
         @if ($listings->isEmpty())
             <p class="mt-6 rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-600">{{ __('No listings here yet.') }}</p>
@@ -65,4 +72,4 @@
             <div class="mt-4">{{ $listings->links() }}</div>
         @endif
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

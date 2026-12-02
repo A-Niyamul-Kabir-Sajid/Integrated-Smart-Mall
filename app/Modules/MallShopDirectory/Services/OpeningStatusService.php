@@ -82,6 +82,36 @@ class OpeningStatusService
         return $schedule;
     }
 
+    /**
+     * How long a shop that is open at the moment stays open, for "Open until 23:00" labels:
+     * the closing time ("HH:MM", mall time) of the interval that is open now, "24h" for an
+     * interval that runs from midnight round the clock, or null when the shop is closed.
+     *
+     * @param  Collection<int, ShopOpeningHour>  $hours
+     */
+    public function closesAt(Collection $hours, CarbonInterface $moment, string $timezone): ?string
+    {
+        $local = CarbonImmutable::instance($moment)->setTimezone($timezone);
+        $minuteOfDay = $local->hour * 60 + $local->minute;
+        $today = $local->isoWeekday();
+        $yesterday = $today === 1 ? 7 : $today - 1;
+
+        foreach ($hours->sortBy('interval_no') as $interval) {
+            $opens = $this->minutes($interval->opens_at);
+            $closes = $this->minutes($interval->closes_at);
+            $roundTheClock = $interval->closes_next_day && $opens === $closes;
+
+            $openToday = $interval->weekday === $today && $minuteOfDay >= $opens && ($interval->closes_next_day || $minuteOfDay < $closes);
+            $openSinceYesterday = $interval->weekday === $yesterday && $interval->closes_next_day && $minuteOfDay < $closes;
+
+            if ($openToday || $openSinceYesterday) {
+                return $roundTheClock ? '24h' : substr((string) $interval->closes_at, 0, 5);
+            }
+        }
+
+        return null;
+    }
+
     private function formatInterval(ShopOpeningHour $interval): string
     {
         $opens = substr((string) $interval->opens_at, 0, 5);

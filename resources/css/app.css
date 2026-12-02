@@ -6,26 +6,43 @@
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 
+/* Tokens from the UI refresh foundations (DOCS/UI_RENAMING_PLAN.md, mockup "Foundations"). */
 @theme {
     --font-sans: 'Instrument Sans', 'Noto Sans Bengali', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
         'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
 
-    --color-brand-50: oklch(0.97 0.02 180);
-    --color-brand-100: oklch(0.93 0.05 180);
-    --color-brand-500: oklch(0.6 0.11 182);
-    --color-brand-600: oklch(0.52 0.1 184);
-    --color-brand-700: oklch(0.44 0.08 186);
-    --color-brand-900: oklch(0.3 0.05 190);
-    --color-saffron-100: oklch(0.96 0.07 88);
-    --color-saffron-400: oklch(0.78 0.17 78);
-    --color-saffron-800: oklch(0.48 0.12 72);
-    --color-ink: oklch(0.2 0.03 260);
-    --color-muted: oklch(0.52 0.04 255);
-    --color-surface: oklch(0.985 0.006 250);
+    --color-brand-50: #ebfaf7;
+    --color-brand-100: #d0f3ec;
+    --color-brand-200: #a7e3d8;
+    --color-brand-500: #14a091;
+    --color-brand-600: #0b7f74;
+    --color-brand-700: #0f665e;
+    --color-brand-800: #12504c;
+    --color-brand-900: #0d3f3c;
+    --color-saffron-100: #fef3d7;
+    --color-saffron-200: #fde7b0;
+    --color-saffron-400: #f5b544;
+    --color-saffron-800: #7a4b00;
+    --color-saffron-900: #3d2600;
+    --color-ink: #0f172a;
+    --color-muted: #64748b;
+    --color-surface: #f8fafc;
     --radius-card: 1.25rem;
-    --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 12px 30px rgb(15 23 42 / 0.04);
+    --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06), 0 1px 3px rgb(15 23 42 / 0.08);
+    --shadow-lift: 0 12px 32px -12px rgb(13 63 60 / 0.25);
 }
 
 [x-cloak] {
     display: none !important;
+}
+
+/* Bangla is never set in capitals and needs a little more line height. */
+:lang(bn) .uppercase {
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+/* Native disclosure menus (<details>) without the browser's marker. */
+summary.list-none::-webkit-details-marker {
+    display: none;
 }
