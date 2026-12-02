@@ -1,4 +1,4 @@
-<x-layouts.customer :title="__('Add product').' · '.$shop->name">
+<x-layouts.staff :title="__('Add product')">
     <div class="mx-auto max-w-3xl space-y-6 px-4 py-8">
         <a href="{{ route('workspace.catalogue.index', $shop) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ __('Catalogue') }}</a>
         <h1 class="text-2xl font-semibold">{{ __('Add product') }}</h1>
@@ -49,4 +49,4 @@
             <button type="submit" class="rounded-lg bg-brand-600 px-5 py-2.5 font-medium text-white hover:bg-brand-700">{{ __('Create and add') }}</button>
         </form>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

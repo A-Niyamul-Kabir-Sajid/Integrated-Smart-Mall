@@ -3,7 +3,7 @@
     $money = fn ($v) => $v === null ? '—' : number_format((float) $v, 2);
     $flagText = ['rating_decline' => __('Falling ratings'), 'revenue_drop' => __('Sales drop'), 'unresolved_complaints' => __('Unresolved complaints'), 'complaint_outlier' => __('Many complaints')];
 @endphp
-<x-layouts.customer :title="__('Sales and performance')" :mall="$mall">
+<x-layouts.staff :title="__('Sales and performance')" :mall="$mall">
     <div class="mx-auto max-w-6xl px-4 py-8">
         <a href="{{ route('mall-admin.dashboard', $mall) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ $mall->name }}</a>
         <h1 class="mt-2 text-2xl font-semibold">{{ __('Sales and performance') }}</h1>
@@ -169,4 +169,4 @@
             <p class="mt-2 rounded-lg bg-slate-100 px-4 py-3 text-sm text-slate-700" role="note">{{ __('Navigation requests: :reason', ['reason' => $report['navigation']['reason']]) }}</p>
         </section>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

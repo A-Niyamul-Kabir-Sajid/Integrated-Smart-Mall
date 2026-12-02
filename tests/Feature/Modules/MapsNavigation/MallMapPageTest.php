@@ -2,9 +2,12 @@
 
 namespace Tests\Feature\Modules\MapsNavigation;
 
+use App\Modules\MallShopDirectory\Models\Facility;
+use App\Modules\MallShopDirectory\Models\Floor;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\MallShopDirectory\Models\ShopUnit;
+use App\Modules\ParkingFacilities\Models\ParkingZone;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -175,5 +178,66 @@ class MallMapPageTest extends TestCase
             ->assertSee(route('maps.show', ['publicMall' => 'demo-mall']), false)
             ->assertSee(e(route('maps.show', ['publicMall' => 'demo-mall', 'to' => 'unit:G-101'])), false)
             ->assertSee('Show on map');
+    }
+
+    /**
+     * A listed shop at unit G-201 on the ground floor, a washroom on the same floor and two parking zones below.
+     */
+    private function directoryAroundTheMap(): Shop
+    {
+        $ground = Floor::factory()->create(['mall_id' => $this->mall->getKey(), 'code' => 'G', 'name' => 'Ground Floor', 'sort_order' => 0]);
+        $basement = Floor::factory()->create(['mall_id' => $this->mall->getKey(), 'code' => 'B1', 'name' => 'Basement Parking', 'sort_order' => -1]);
+        $shop = Shop::factory()->create(['mall_id' => $this->mall->getKey(), 'name' => 'Gadget Hub', 'description' => 'Phones and chargers.']);
+        ShopUnit::factory()->create(['shop_id' => $shop->getKey(), 'floor_id' => $ground->getKey(), 'unit_code' => 'G-201']);
+        Facility::factory()->create(['floor_id' => $ground->getKey(), 'name' => 'Washroom', 'facility_type' => 'toilet']);
+        ParkingZone::factory()->count(2)->create(['floor_id' => $basement->getKey(), 'capacity' => 70]);
+
+        return $shop;
+    }
+
+    public function test_the_chosen_shop_floors_and_facilities_are_shown_around_the_map(): void
+    {
+        $this->fakeEmbed();
+        $shop = $this->directoryAroundTheMap();
+
+        $this->get(route('maps.show', ['publicMall' => 'demo-mall', 'to' => 'unit:G-201']))
+            ->assertOk()
+            ->assertSeeInOrder(['Find on the map', 'Gadget Hub', 'Phones and chargers.', 'Ground Floor · G-201', 'Start directions', 'View shop'])
+            ->assertSee('data-navigate="unit:G-201"', false)
+            ->assertSee(route('shops.show', ['publicMall' => 'demo-mall', 'publicShop' => $shop->slug]), false)
+            ->assertSee('data-floor="G" aria-pressed="true"', false)
+            ->assertSee('data-floor="B1" aria-pressed="false"', false)
+            ->assertSeeInOrder(['Facilities', 'Washrooms', 'Parking', '2 zones · 140 spaces'])
+            ->assertSee(e(route('maps.show', ['publicMall' => 'demo-mall', 'to' => 'facility-type:toilet'])), false);
+    }
+
+    public function test_find_on_the_map_lists_matching_shops_and_facilities_that_keep_the_scanned_start(): void
+    {
+        $this->fakeEmbed();
+        $this->directoryAroundTheMap();
+
+        $this->get(route('maps.show', ['publicMall' => 'demo-mall', 'q' => 'gadget', 'from' => 'checkpoint:QR-01']))
+            ->assertOk()
+            ->assertSee(e(route('maps.show', ['publicMall' => 'demo-mall', 'from' => 'checkpoint:QR-01', 'to' => 'unit:G-201'])), false)
+            ->assertSee('<input type="hidden" name="from" value="checkpoint:QR-01">', false);
+
+        $this->get(route('maps.show', ['publicMall' => 'demo-mall', 'q' => 'washroom']))
+            ->assertOk()->assertSee('Nearest: Washrooms')->assertDontSee('data-navigate="', false);
+
+        $this->get(route('maps.show', ['publicMall' => 'demo-mall', 'q' => 'helicopter']))
+            ->assertOk()->assertSee('Nothing on the map matches “helicopter”.');
+    }
+
+    public function test_the_directory_panels_stay_when_the_map_service_is_down(): void
+    {
+        Http::fake(['map-service.test/*' => Http::response(['message' => 'Down'], 500)]);
+        $this->directoryAroundTheMap();
+
+        $this->get(route('maps.show', ['publicMall' => 'demo-mall', 'to' => 'unit:G-201']))
+            ->assertStatus(503)
+            ->assertSee('The map is not available right now.')
+            ->assertDontSee('<iframe', false)
+            ->assertSee('Gadget Hub')
+            ->assertSee('Basement Parking');
     }
 }

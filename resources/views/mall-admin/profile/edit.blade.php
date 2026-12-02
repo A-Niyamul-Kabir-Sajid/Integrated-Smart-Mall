@@ -1,4 +1,4 @@
-<x-layouts.customer :title="__('Mall details').' · '.$mall->name" :mall="$mall">
+<x-layouts.staff :title="__('Mall details')" :mall="$mall">
     <div class="mx-auto max-w-2xl px-4 py-8">
         <a href="{{ route('mall-admin.dashboard', $mall) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ $mall->name }}</a>
         <h1 class="mt-2 text-2xl font-semibold">{{ __('Mall details') }}</h1>
@@ -39,4 +39,4 @@
             </div>
         </section>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

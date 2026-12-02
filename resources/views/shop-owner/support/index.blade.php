@@ -1,4 +1,4 @@
-<x-layouts.customer :title="__('Customer support').' · '.$shop->name">
+<x-layouts.staff :title="__('Customer support')">
     <div class="mx-auto max-w-4xl px-4 py-8">
         <a href="{{ route('workspace.dashboard', $shop) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ $shop->name }}</a>
         <h1 class="mt-2 text-2xl font-semibold">{{ __('Customer support') }}</h1>
@@ -28,4 +28,4 @@
             <div class="mt-4">{{ $threads->links() }}</div>
         @endif
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

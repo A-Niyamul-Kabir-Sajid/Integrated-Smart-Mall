@@ -7,10 +7,14 @@ use App\Modules\AnalyticsReports\Services\Reporting\ShopDashboardService;
 use App\Modules\AnalyticsReports\Services\ReportPeriod;
 use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\MallShopDirectory\Services\ShopService;
+use App\Modules\ShopOwnerOperations\Enums\ReturnStatus;
 use App\Modules\ShopOwnerOperations\Enums\ShopArea;
 use App\Modules\ShopOwnerOperations\Models\ShopApplication;
+use App\Modules\ShopOwnerOperations\Services\ReturnService;
 use App\Modules\ShopOwnerOperations\Services\ShopAccessService;
 use App\Modules\ShopOwnerOperations\Services\StockService;
+use App\Modules\ShopOwnerOperations\Services\WorkspaceNavigation;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -22,21 +26,42 @@ use Illuminate\View\View;
  */
 class WorkspaceController extends Controller
 {
-    public function dashboard(Request $request, Shop $shop, ShopAccessService $access, StockService $stock, ShopDashboardService $dashboard): View
-    {
-        $areas = $access->areasFor($request->user(), $shop);
+    /**
+     * The workspace overview. Every figure is read only for members whose area opens it:
+     * stock for stock, orders and returns for orders, messages for support, sales and
+     * ratings (the 30-day shop dashboard) for those who manage the shop.
+     */
+    public function dashboard(
+        Request $request,
+        Shop $shop,
+        ShopAccessService $access,
+        StockService $stock,
+        ShopDashboardService $dashboard,
+        WorkspaceNavigation $navigation,
+        ReturnService $returns,
+    ): View {
+        $user = $request->user();
+        $areas = $access->areasFor($user, $shop);
+        $opens = fn (ShopArea $area): bool => in_array($area, $areas, true);
         $shop = $shop->load('mall', 'category', 'units.floor');
-        $analytics = $request->user()->can('manage-shop', $shop)
-            ? $dashboard->dashboard($request->user(), $shop, ReportPeriod::fromInput($shop->mall, null, null))
+        $analytics = $user->can('manage-shop', $shop)
+            ? $dashboard->dashboard($user, $shop, ReportPeriod::fromInput($shop->mall, null, null))
             : null;
+        $lowStock = $opens(ShopArea::Stock) ? $stock->lowStockCount($shop) : 0;
 
         return view('shop-owner.dashboard', [
             'shop' => $shop,
             'areas' => $areas,
-            'lowStock' => in_array(ShopArea::Stock, $areas, true) ? $stock->lowStockCount($shop) : 0,
-            'function' => $access->functionOf($request->user(), $shop),
+            'lowStock' => $lowStock,
+            'function' => $access->functionOf($user, $shop),
+            'roleLabel' => $navigation->roleLabel($user, $shop),
             'application' => ShopApplication::query()->where('shop_id', $shop->getKey())->first(),
             'analytics' => $analytics,
+            'salesToday' => $analytics === null ? null : (float) ($analytics['daily_sales'][CarbonImmutable::now($shop->mall->timezone)->format('Y-m-d')] ?? 0),
+            'ordersToConfirm' => $opens(ShopArea::Orders) ? $navigation->ordersToConfirm($shop) : null,
+            'returnsRequested' => $opens(ShopArea::Orders) ? $returns->listForShop($user, $shop, ReturnStatus::Requested, 1)->total() : null,
+            'unansweredMessages' => $opens(ShopArea::Support) ? $navigation->unansweredMessages($user, $shop) : null,
+            'stockWatch' => $opens(ShopArea::Stock) ? $stock->listForShop($user, $shop, $lowStock > 0, 5)->getCollection() : null,
         ]);
     }
 

@@ -1,4 +1,4 @@
-<x-layouts.customer :title="__('Stock').' · '.$listing->variant->product->name">
+<x-layouts.staff :title="__('Stock').' · '.$listing->variant->product->name">
     <div class="mx-auto max-w-3xl space-y-6 px-4 py-8">
         <a href="{{ route('workspace.stock.index', $shop) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ __('Stock') }}</a>
         <div>
@@ -76,4 +76,4 @@
             @endif
         </section>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>
