@@ -166,6 +166,29 @@ class CustomerAssistantTest extends TestCase
         $this->assertSame([$charger->getKey()], MessageRecommendation::query()->pluck('shop_product_id')->all());
     }
 
+    public function test_can_i_buy_answers_yes_for_available_matches_without_changing_the_budget_fallback(): void
+    {
+        $charger = $this->offer($this->mart, 'USB-C Charger', 'Phone Accessories', 'Phone charger.', '1350.00');
+
+        $this->send('Can I buy charger under 100?')->assertRedirect($this->page().'#latest');
+        $this->get($this->page())->assertOk()
+            ->assertSee('I couldn’t find a match within BDT 100. If your budget is flexible, here’s the closest option I found.')
+            ->assertSee('Above your BDT 100 budget')
+            ->assertDontSee('Yes. Here');
+
+        $charger->update(['availability_status' => 'unavailable']);
+        $this->send('Can I buy charger under 1400?')->assertRedirect($this->page().'#latest');
+        $this->get($this->page())->assertOk()->assertSee('Currently unavailable')->assertDontSee('Yes. Here');
+
+        $charger->update(['availability_status' => 'available']);
+        $this->send('Can I buy charger under 1400?')->assertRedirect($this->page().'#latest');
+        $this->get($this->page())->assertOk()->assertSee('Yes. Here’s an option.');
+
+        $this->offer($this->cafe, 'Travel Charger', 'Phone Accessories', 'Phone charger.', '1200.00');
+        $this->send('Can I buy charger under 1400?')->assertRedirect($this->page().'#latest');
+        $this->get($this->page())->assertOk()->assertSee('Yes. Here are the options.');
+    }
+
     public function test_a_source_that_was_withdrawn_or_changed_is_marked_when_the_conversation_is_shown_again(): void
     {
         $this->send('What does parking cost?');

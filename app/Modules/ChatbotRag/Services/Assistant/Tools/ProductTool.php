@@ -77,9 +77,11 @@ class ProductTool
         $sources = [];
         $recommendations = [];
         $handoffs = [];
+        $hasAvailableOffer = false;
 
         foreach ($entries as $index => $entry) {
             $listing = $entry['listing'];
+            $hasAvailableOffer = $hasAvailableOffer || $listing->availability_status === 'available';
             $sources[] = new SourceSnippetData($index + 1, SourceSnippetData::CATALOGUE, 'Live catalogue', $this->line($entry));
             $recommendations[] = [
                 'listing_id' => (string) $listing->getKey(),
@@ -88,9 +90,12 @@ class ProductTool
             $handoffs[(string) $listing->shop_id] ??= $this->handoff->forShop($listing->shop);
         }
 
+        $asksCanBuy = preg_match('/^(can|could|may) (i|we) (buy|purchase|get)\b/u', $this->analyzer->normalise($message)) === 1;
+
         $lead = match (true) {
             $budget !== null => __('I couldn’t find a match within :amount. If your budget is flexible, here’s the closest option I found.', ['amount' => $budget], $language),
             $used != $asked => __('I couldn’t find an exact match for :asked. Here’s what I found for :used.', ['asked' => $this->describe($asked, $language), 'used' => $this->describe($used, $language)], $language),
+            $asksCanBuy && $hasAvailableOffer => count($entries) === 1 ? __('Yes. Here’s an option.', [], $language) : __('Yes. Here are the options.', [], $language),
             count($entries) === 1 => __('I found this option for you.', [], $language),
             default => __('I found a few options for you.', [], $language),
         };
