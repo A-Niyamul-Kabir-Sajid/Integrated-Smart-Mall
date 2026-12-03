@@ -73,8 +73,11 @@
         h3.sub { font-size: 12px; margin: 10px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
         .point-new { border: 1px dashed #d946ef; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
         .point-new .key { font-size: 20px; display: block; margin: 2px 0; }
-        #hint { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: var(--accent-2); color: white; border-radius: 999px; padding: 6px 14px; font-size: 13px; display: none; }
-        #views { position: absolute; right: 12px; top: 12px; display: flex; gap: 6px; }
+        #map-controls { position: absolute; inset: 12px 12px auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; pointer-events: none; }
+        .tool-help { margin-top: 8px; }
+        .tool-help summary { cursor: pointer; }
+        #hint { grid-area: 1 / 1; justify-self: center; background: var(--accent-2); color: white; border-radius: 999px; padding: 6px 14px; font-size: 13px; display: none; }
+        #views { grid-area: 1 / 2; justify-self: end; display: flex; gap: 6px; pointer-events: auto; }
         #overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg); z-index: 5; padding: 24px; }
         #overlay .card { max-width: 560px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
         #overlay code { background: var(--bg); padding: 2px 6px; border-radius: 4px; font-size: 12px; word-break: break-all; }
@@ -82,6 +85,9 @@
         #messages { color: #ffcf8a; font-size: 12px; white-space: pre-wrap; }
         @media (max-width: 800px) {
             #app { grid-template-columns: 1fr; grid-template-rows: 55% 45%; }
+            #map-controls { grid-template-columns: minmax(0, 1fr); }
+            #views { grid-area: 1 / 1; }
+            #hint { grid-area: 2 / 1; max-width: 100%; }
             aside { order: 2; border-right: 0; border-top: 1px solid var(--line); }
         }
     </style>
@@ -111,6 +117,21 @@
             <h1>ISM Map Viewer</h1>
             <div class="muted" id="package-name">No map package loaded</div>
         </div>
+
+        <section id="authoring-tools">
+            <h2>Add in 3D</h2>
+            <div class="row">
+                <button id="add-sign">＋ Shop sign</button>
+                <button id="add-ad">＋ Advertisement</button>
+            </div>
+            <div class="row" style="margin-top:6px">
+                <button id="add-point" hidden>＋ Point</button>
+                <button id="add-qr" hidden>＋ QR code</button>
+                <button id="add-path" hidden>＋ Path</button>
+                <button id="edit-graph" hidden>✎ Graph</button>
+            </div>
+            <details class="tool-help"><summary>Tool instructions</summary><p class="muted">Click any node, walkway or point to see what it is, its walkways and its name; rename it there. Signs and advertisements: click a wall (flat on it) or the floor (on a stand). Point: click the floor, then say what it is. QR code: click the wall it hangs on. Path: click each corner on the floor, then Finish path. Graph: click a node or a walkway of the navigation graph to move, connect, change or remove it; every change is listed under Graph changes with Edit and Undo. With one floor shown, clicks beside the scan land on that floor's level.</p></details>
+        </section>
 
         <section>
             <h2 id="stats-title">Map package</h2>
@@ -142,20 +163,7 @@
             </label>
         </section>
 
-        <section>
-            <h2>Add in 3D</h2>
-            <div class="row">
-                <button id="add-sign">＋ Shop sign</button>
-                <button id="add-ad">＋ Advertisement</button>
-            </div>
-            <div class="row" style="margin-top:6px">
-                <button id="add-point" hidden>＋ Point</button>
-                <button id="add-qr" hidden>＋ QR code</button>
-                <button id="add-path" hidden>＋ Path</button>
-                <button id="edit-graph" hidden>✎ Graph</button>
-            </div>
-            <p class="muted" style="margin:8px 0 0">Click any node, walkway or point to see what it is, its walkways and its name; rename it there. Signs and advertisements: click a wall (flat on it) or the floor (on a stand). Point: click the floor, then say what it is. QR code: click the wall it hangs on. Path: click each corner on the floor, then Finish path. Graph: click a node or a walkway of the navigation graph to move, connect, change or remove it; every change is listed under Graph changes with Edit and Undo. With one floor shown, clicks beside the scan land on that floor's level.</p>
-        </section>
+
 
         <section id="edits-section" hidden>
             <h2>Points and paths</h2>
@@ -221,13 +229,15 @@
                 <button id="load">Open annotations…</button>
                 <input id="annotations-input" type="file" accept="application/json,.json" hidden>
             </div>
-            <p class="muted" style="margin:8px 0 0" id="save-note">Changes are also kept in this browser automatically.</p>
-            <div id="save-conflict" hidden>
-                <button id="keep-local">Keep my conflicting edits</button>
-                <button id="use-remote">Use saved edits for conflicts</button>
+            <div id="save-feedback">
+                <p class="muted" style="margin:8px 0 0" id="save-note">Changes are also kept in this browser automatically.</p>
+                <div id="save-conflict" hidden>
+                    <button id="keep-local">Keep my conflicting edits</button>
+                    <button id="use-remote">Use saved edits for conflicts</button>
+                </div>
+                <button id="retry-save" hidden>Retry save</button>
+                <button id="recover-draft" hidden>Restore unsaved edits</button>
             </div>
-            <button id="retry-save" hidden>Retry save</button>
-            <button id="recover-draft" hidden>Restore unsaved edits</button>
             <div id="messages" role="status"></div>
         </section>
     </aside>
@@ -235,12 +245,14 @@
     <main>
         <div id="canvas-host"></div>
         <div id="crt" aria-hidden="true"></div>
-        <div id="views">
-            <button id="view-3d">3D</button>
-            <button id="view-top">Top</button>
-            <button id="view-fit">Fit</button>
+        <div id="map-controls">
+            <div id="views">
+                <button id="view-3d">3D</button>
+                <button id="view-top">Top</button>
+                <button id="view-fit">Fit</button>
+            </div>
+            <div id="hint"></div>
         </div>
-        <div id="hint"></div>
         <div id="status">Drag to orbit · right-drag to pan · scroll to zoom</div>
         <div id="overlay">
             <div class="card">
