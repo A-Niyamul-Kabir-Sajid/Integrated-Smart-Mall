@@ -23,6 +23,8 @@ Route::post('/logout', [LoginController::class, 'logout'])->middleware('auth')->
 
 Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::get('/maps', [MapController::class, 'index'])->name('maps.index');
+    Route::get('/scans/{scan}', [MapController::class, 'scan'])->name('scans.show');
+    Route::get('/scans/{scan}/model', [MapController::class, 'scanModel'])->name('scans.model');
     Route::post('/maps/import', [MapController::class, 'import'])->name('maps.import');
     Route::get('/maps/{mallMap}', [MapController::class, 'show'])->name('maps.show');
     Route::get('/maps/{mallMap}/package', [MapController::class, 'package'])->name('maps.package');

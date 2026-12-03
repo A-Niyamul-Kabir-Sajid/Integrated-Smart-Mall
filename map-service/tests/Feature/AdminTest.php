@@ -35,6 +35,21 @@ class AdminTest extends TestCase
         $this->putJson("/admin/maps/{$map->id}/annotations", ['annotations' => []])->assertUnauthorized();
     }
 
+    public function test_admin_can_preview_a_private_raw_scan_from_the_maps_page(): void
+    {
+        Storage::disk('local')->put('scans/Stairs demo.glb', 'scan bytes');
+        Storage::disk('local')->put('scans/notes.txt', 'private notes');
+        $preview = '/admin/scans/Stairs%20demo.glb';
+
+        $this->get($preview)->assertRedirect('/login');
+        $this->get($preview.'/model')->assertRedirect('/login');
+        $this->actingAs($this->admin)->get('/admin/maps')->assertSee($preview)->assertDontSee('notes.txt');
+        $this->get($preview)->assertOk()->assertSee($preview.'/model');
+        $this->get($preview.'/model')->assertOk()->assertHeader('Content-Type', 'model/gltf-binary')->assertStreamedContent('scan bytes');
+        $this->get('/admin/scans/Missing.glb')->assertNotFound();
+        $this->get('/admin/scans/notes.txt/model')->assertNotFound();
+    }
+
     public function test_sign_in_with_the_right_password_only(): void
     {
         $this->post('/login', ['email' => 'admin@map.test', 'password' => 'wrong'])->assertSessionHasErrors('email');

@@ -18,6 +18,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Administrators import map packages, publish them to the API and edit their
@@ -46,8 +47,35 @@ class MapController extends Controller
             ]),
             'mallRefs' => $maps->pluck('mall_ref')->filter()->unique()->sort()->values(),
             'packages' => $packages,
+            'scans' => $this->scanNames(),
             'suggestedName' => $packages === [] ? '' : Str::headline(explode('/', $packages[0])[0]),
             'importRoot' => config('mapservice.import_root'),
+        ]);
+    }
+
+    /** @return list<string> */
+    private function scanNames(): array
+    {
+        return collect(Storage::disk('local')->files('scans'))
+            ->filter(fn (string $path): bool => Str::endsWith(strtolower($path), '.glb'))
+            ->map(fn (string $path): string => basename($path))
+            ->values()->all();
+    }
+
+    public function scan(string $scan): View
+    {
+        abort_unless(in_array($scan, $this->scanNames(), true), 404);
+
+        return view('admin.maps.scan', ['scan' => $scan]);
+    }
+
+    public function scanModel(string $scan): StreamedResponse
+    {
+        abort_unless(in_array($scan, $this->scanNames(), true), 404);
+
+        return Storage::disk('local')->response('scans/'.$scan, $scan, [
+            'Content-Type' => 'model/gltf-binary',
+            'Cache-Control' => 'private, no-store',
         ]);
     }
 

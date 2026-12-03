@@ -5,6 +5,17 @@
 <h1>Maps</h1>
 <p class="lead">Map packages exported by the Blender pipeline. Open one in the 3D editor to place shop signs and advertisements, name and edit its navigation graph, and add points and paths. Only <b>published</b> maps are visible through the API; a mall has one published map at a time.</p>
 
+@if ($scans !== [])
+    <div class="card">
+        <h2>Raw scans</h2>
+        <ul>
+            @foreach ($scans as $scan)
+                <li><a href="{{ route('admin.scans.show', $scan) }}">{{ $scan }}</a></li>
+            @endforeach
+        </ul>
+    </div>
+@endif
+
 <div class="card">
     <h2>Import a map package</h2>
     @if ($packages === [])
