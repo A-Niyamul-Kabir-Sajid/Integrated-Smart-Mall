@@ -107,7 +107,8 @@ class EmbedTest extends TestCase
         $this->assertNotEmpty($match[1] ?? null);
         $page->assertHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-{$match[1]}' https://cdn.jsdelivr.net/npm/three@0.170.0/; connect-src 'self' blob: data:; frame-ancestors http://127.0.0.1:8000")
             ->assertSee('id="directory"', false)
-            ->assertSee('id="model"', false);
+            ->assertSee('id="model"', false)
+            ->assertSee(asset('theme/indoor.css'), false);
 
         $config = $this->config($page);
         $this->assertSame('node:G-C01', $config['from']);

@@ -12,9 +12,9 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import * as A from './annotations.js?v=2';
 import * as G from './graph-tools.js';
 
-/** The neon palette of the editor's drawing (ISM-191). */
-const NEON = { void: 0x05040b, cyan: 0x00f0ff, magenta: 0xff2bd6, yellow: 0xf9f002, green: 0x39ff88, orange: 0xff9f1c, red: 0xff3860, violet: 0xa45bff, blue: 0x3d9bff, amber: 0xffb020, grey: 0x6a7090, grid: 0x2a1f4f };
-const NODE_COLOURS = { junction: NEON.cyan, checkpoint: NEON.blue, entrance: NEON.green, connector: NEON.violet, facility: NEON.orange };
+/** The colours of the editor's drawing, from the indoor theme's --map-* tokens (decision D-027). */
+const COLOURS = G.sceneColours((token) => getComputedStyle(document.documentElement).getPropertyValue(token));
+const NODE_COLOURS = { junction: COLOURS.walk, checkpoint: COLOURS.qr, entrance: COLOURS.shop, connector: COLOURS.lift, facility: COLOURS.facility };
 const NODE_TYPE_NAMES = { junction: 'junction', entrance: 'shop entrance', facility: 'facility', checkpoint: 'QR code spot', connector: 'lift, escalator or stairs stop', endpoint: 'point' };
 const $ = (id) => document.getElementById(id);
 
@@ -65,8 +65,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 host.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(NEON.void);
-scene.fog = new THREE.FogExp2(NEON.void, 0.006);
+scene.background = new THREE.Color(COLOURS.scene);
+scene.fog = new THREE.FogExp2(COLOURS.scene, 0.004);
 const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 2000);
 camera.position.set(10, 12, 14);
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -74,18 +74,19 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.1;
 controls.addEventListener('change', () => scheduleDeclutter());
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x445066, 1.6));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa7ba, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4);
 sun.position.set(20, 40, 10);
 scene.add(sun);
 
-const grid = new THREE.GridHelper(40, 40, NEON.magenta, NEON.grid);
+const grid = new THREE.GridHelper(40, 40, COLOURS.gridMajor, COLOURS.grid);
 grid.material.transparent = true;
-grid.material.opacity = 0.55;
+grid.material.opacity = 0.9;
 scene.add(grid);
 
 // ---------------------------------------------------------------------------
-// Neon drawing (ISM-191): walkways as glowing lines, nodes as glowing dots.
+// Drawing (D-027): walkways as lines and nodes as dots in clear colours,
+// each with a white outline so they read on the light scene and on the scan.
 // ---------------------------------------------------------------------------
 
 const lineMaterials = new Set();
@@ -99,18 +100,20 @@ function requestRender() {
 }
 
 /**
- * Glowing line segments: a wide, faint halo under a thin bright core, drawn
- * over the scan so the graph is never hidden behind a wall.
+ * Outlined line segments: a wider white casing under the coloured core, as
+ * on a printed map, drawn over the scan so the graph is never hidden behind a
+ * wall.
  *
  * @param {THREE.Vector3[]} points  two per segment
+ * @param {{ width?: number, casing?: number, dashed?: boolean, opacity?: number }} options  widths in pixels; casing 0 draws no outline
  */
-function neonLines(points, colour, { width = 2.4, glow = 9, dashed = false, opacity = 1 } = {}) {
+function casedLines(points, colour, { width = 2.4, casing = 5, dashed = false, opacity = 1 } = {}) {
     const group = new THREE.Group();
     if (!points.length) {
         return group;
     }
     const positions = points.flatMap((p) => [p.x, p.y, p.z]);
-    const layer = (linewidth, options) => {
+    const layer = (linewidth, options, renderOrder) => {
         const material = new LineMaterial({ color: colour, linewidth, worldUnits: false, dashed, dashSize: 0.28, gapSize: 0.18, depthTest: false, fog: false, ...options });
         material.resolution.set(host.clientWidth || 1, host.clientHeight || 1);
         lineMaterials.add(material);
@@ -118,19 +121,21 @@ function neonLines(points, colour, { width = 2.4, glow = 9, dashed = false, opac
         if (dashed) {
             lines.computeLineDistances();
         }
-        lines.renderOrder = options.transparent && options.blending ? 1 : 2;
+        lines.renderOrder = renderOrder;
         return lines;
     };
-    if (glow > 0) {
-        group.add(layer(glow, { transparent: true, opacity: 0.2 * opacity, depthWrite: false, blending: THREE.AdditiveBlending }));
+    if (casing > 0) {
+        // The casing is solid (never dashed), so a dashed walkway still shows where it runs.
+        group.add(layer(width + casing, { color: COLOURS.casing, dashed: false, transparent: true, opacity: 0.9 * opacity, depthWrite: false }, 1));
     }
-    group.add(layer(width, { transparent: opacity < 1, opacity }));
+    // Transparent like the casing, so both are drawn in the same pass and renderOrder puts the core on top.
+    group.add(layer(width, { transparent: true, opacity }, 2));
     return group;
 }
 
 let glowTexture = null;
 
-/** A soft round glow, shared by every dot. */
+/** A soft round halo, shared by every dot. */
 function glowMap() {
     if (!glowTexture) {
         const canvas = document.createElement('canvas');
@@ -147,13 +152,14 @@ function glowMap() {
     return glowTexture;
 }
 
-/** A bright dot with a glow around it, drawn over the scan. */
-function glowDot(position, colour, radius = 0.09, halo = 6) {
+/** A coloured dot on a soft white halo, drawn over the scan. */
+function haloDot(position, colour, radius = 0.09, halo = 6) {
     const group = new THREE.Group();
-    const core = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 10), new THREE.MeshBasicMaterial({ color: colour, depthTest: false, fog: false }));
+    // Transparent like the halo, so renderOrder draws the dot over it.
+    const core = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 10), new THREE.MeshBasicMaterial({ color: colour, transparent: true, depthTest: false, fog: false }));
     core.renderOrder = 3;
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap(), color: colour, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false }));
-    glow.scale.setScalar(radius * halo);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap(), color: COLOURS.casing, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false, fog: false }));
+    glow.scale.setScalar(radius * halo * 0.6);
     glow.renderOrder = 2;
     group.add(glow, core);
     group.position.copy(position);
@@ -308,7 +314,7 @@ function buildGraph(pkg, nodesByCode) {
     for (const node of pkg.nodes) {
         const entry = state.floors.get(node.floor_code);
         const colour = NODE_COLOURS[node.node_type] ?? NODE_COLOURS.junction;
-        entry.graph.add(glowDot(v3({ x: node.x_m, y: node.y_m, z: node.z_m + 0.05 }), colour, node.node_type === 'junction' ? 0.08 : 0.13));
+        entry.graph.add(haloDot(v3({ x: node.x_m, y: node.y_m, z: node.z_m + 0.05 }), colour, node.node_type === 'junction' ? 0.08 : 0.13));
     }
 
     const perFloor = new Map();
@@ -333,11 +339,11 @@ function buildGraph(pkg, nodesByCode) {
         }
     }
     for (const [code, points] of perFloor) {
-        state.floors.get(code).graph.add(neonLines(points, NEON.cyan));
+        state.floors.get(code).graph.add(casedLines(points, COLOURS.walk));
     }
     state.connectorGroup = new THREE.Group();
     if (vertical.length) {
-        state.connectorGroup.add(neonLines(vertical, NEON.violet, { dashed: true, width: 2 }));
+        state.connectorGroup.add(casedLines(vertical, COLOURS.lift, { dashed: true, width: 2 }));
     }
     scene.add(state.connectorGroup);
 }
@@ -347,7 +353,7 @@ function buildCheckpoints(pkg) {
         const entry = state.floors.get(checkpoint.floor_code);
         const size = checkpoint.qr.physical_width_m;
         const group = new THREE.Group();
-        group.add(...qrMarker(size, NEON.blue));
+        group.add(...qrMarker(size, COLOURS.qr));
         group.position.copy(v3({ x: checkpoint.qr.x_m, y: checkpoint.qr.y_m, z: checkpoint.qr.z_m }));
         group.rotation.y = A.yawToRotationY(checkpoint.qr.yaw_deg);
         const tag = makeTag(checkpoint.checkpoint_code, checkpoint.label ?? null, NODE_COLOURS.checkpoint, 0.03, 35);
@@ -357,23 +363,24 @@ function buildCheckpoints(pkg) {
     }
 }
 
-/** A QR code on a wall: a glowing square facing the room and an arrow showing where it faces. */
+/** A QR code on a wall: a coloured square on a white halo facing the room and an arrow showing where it faces. */
 function qrMarker(size, colour) {
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide, fog: false }));
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap(), color: colour, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-    glow.scale.setScalar(size * 4);
-    const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0.01), 0.6, NEON.cyan, 0.15, 0.08);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide, transparent: true, fog: false }));
+    face.renderOrder = 1;
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap(), color: COLOURS.casing, transparent: true, opacity: 0.9, depthWrite: false, fog: false }));
+    glow.scale.setScalar(size * 2.6);
+    const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0.01), 0.6, colour, 0.15, 0.08);
     return [glow, face, arrow];
 }
 
 /**
  * A label that keeps the same size on the screen at every zoom: a title and
- * an optional second line on a dark plate with cut corners and a glowing edge
+ * an optional second line on a white rounded tag with a soft shadow, and a dot
  * in the colour of what it names. It stands on the point it is placed at.
  */
 function makeTag(title, subtitle, colour, height = 0.03, priority = 20) {
     const titleFont = '700 29px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-    const subtitleFont = '500 20px "Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace';
+    const subtitleFont = '500 20px ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace';
     const clip = (text) => (text.length > 42 ? `${text.slice(0, 41)}…` : text);
     title = clip(String(title));
     subtitle = subtitle ? clip(String(subtitle)) : null;
@@ -384,44 +391,45 @@ function makeTag(title, subtitle, colour, height = 0.03, priority = 20) {
         measure.font = subtitleFont;
         width = Math.max(width, measure.measureText(subtitle).width);
     }
-    const glow = 8;
+    const shadow = 8;
     const plateHeight = subtitle ? 78 : 50;
     const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(width + 40 + glow * 2);
-    canvas.height = plateHeight + glow * 2;
+    canvas.width = Math.ceil(width + 62 + shadow * 2);
+    canvas.height = plateHeight + shadow * 2;
     const ctx = canvas.getContext('2d');
     const hex = `#${colour.toString(16).padStart(6, '0')}`;
-    const [x0, y0, x1, y1, cut] = [glow, glow, canvas.width - glow, canvas.height - glow, 11];
+    const [x0, y0, x1, y1, radius] = [shadow, shadow, canvas.width - shadow, canvas.height - shadow, 14];
     ctx.beginPath();
-    ctx.moveTo(x0 + cut, y0);
-    ctx.lineTo(x1, y0);
-    ctx.lineTo(x1, y1 - cut);
-    ctx.lineTo(x1 - cut, y1);
-    ctx.lineTo(x0, y1);
-    ctx.lineTo(x0, y0 + cut);
+    ctx.moveTo(x0 + radius, y0);
+    ctx.arcTo(x1, y0, x1, y1, radius);
+    ctx.arcTo(x1, y1, x0, y1, radius);
+    ctx.arcTo(x0, y1, x0, y0, radius);
+    ctx.arcTo(x0, y0, x1, y0, radius);
     ctx.closePath();
-    ctx.shadowColor = hex;
-    ctx.shadowBlur = glow;
-    ctx.fillStyle = 'rgba(6, 5, 16, 0.9)';
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.22)';
+    ctx.shadowBlur = shadow;
+    ctx.shadowOffsetY = 2;
+    ctx.fillStyle = '#ffffff';
     ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = hex;
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#d5deea';
     ctx.stroke();
-    ctx.shadowBlur = 0;
+    const firstLine = y0 + (subtitle ? 25 : plateHeight / 2);
+    ctx.beginPath();
+    ctx.arc(x0 + 21, firstLine, 7, 0, Math.PI * 2);
     ctx.fillStyle = hex;
-    ctx.fillRect(x0 + 4, y0 + cut + 3, 3, y1 - y0 - cut * 2 - 6);
+    ctx.fill();
+    const textCentre = (x0 + 34 + x1 - 14) / 2;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = hex;
-    ctx.shadowBlur = 6;
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#0f172a';
     ctx.font = titleFont;
-    ctx.fillText(title, canvas.width / 2 + 3, y0 + (subtitle ? 25 : plateHeight / 2 + 1));
+    ctx.fillText(title, textCentre, firstLine + 1);
     if (subtitle) {
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = '#b8fbff';
+        ctx.fillStyle = '#56657c';
         ctx.font = subtitleFont;
-        ctx.fillText(subtitle, canvas.width / 2 + 3, y0 + 56);
+        ctx.fillText(subtitle, textCentre, y0 + 56);
     }
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -781,7 +789,7 @@ function buildObject(annotation) {
     group.rotation.y = A.yawToRotationY(annotation.yaw_deg);
 
     if (annotation.id === state.selectedId) {
-        const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(width + 0.06, height + 0.06)), new THREE.LineBasicMaterial({ color: NEON.yellow, depthTest: false }));
+        const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(width + 0.06, height + 0.06)), new THREE.LineBasicMaterial({ color: COLOURS.selected, depthTest: false }));
         outline.position.z = 0.005;
         outline.renderOrder = 4;
         panel.add(outline);
@@ -1691,7 +1699,7 @@ window.addEventListener('keydown', (event) => {
 // gives each a unique key.
 // ---------------------------------------------------------------------------
 
-const KIND_COLOURS = { node: NEON.magenta, shop_entrance: NEON.green, facility: NEON.orange, checkpoint: NEON.blue };
+const KIND_COLOURS = { node: COLOURS.point, shop_entrance: COLOURS.shop, facility: COLOURS.facility, checkpoint: COLOURS.qr };
 const FACILITY_TYPES = { toilet: 'Toilet', prayer_room: 'Prayer room', information: 'Information desk', exit: 'Exit', atm: 'ATM', lift: 'Lift', baby_care: 'Baby care', first_aid: 'First aid', other: 'Other' };
 const DEFAULT_HEIGHT = 1.5;
 const DEFAULT_QR_HEIGHT = 1.4;
@@ -1933,7 +1941,7 @@ function moveEdited(surface) {
 function showPendingPin() {
     const pending = state.pending;
     clearPreview();
-    const pin = glowDot(v3({ x: pending.x, y: pending.y, z: floorLevel(pending.floorCode) + 0.2 }), KIND_COLOURS[pending.kind] ?? KIND_COLOURS.node, 0.2, 5);
+    const pin = haloDot(v3({ x: pending.x, y: pending.y, z: floorLevel(pending.floorCode) + 0.2 }), KIND_COLOURS[pending.kind] ?? KIND_COLOURS.node, 0.2, 5);
     scene.add(pin);
     state.previewObjects.push(pin);
     requestRender();
@@ -2031,7 +2039,7 @@ function drawPathPreview() {
     let length = 0;
     const segments = [];
     corners.forEach((corner, index) => {
-        const dot = glowDot(v3({ ...corner, z: corner.z + 0.05 }), corner.snapped ? NEON.yellow : NEON.cyan, corner.snapped ? 0.16 : 0.11, 5);
+        const dot = haloDot(v3({ ...corner, z: corner.z + 0.05 }), corner.snapped ? COLOURS.selected : COLOURS.walk, corner.snapped ? 0.16 : 0.11, 5);
         scene.add(dot);
         state.previewObjects.push(dot);
         if (index > 0) {
@@ -2040,7 +2048,7 @@ function drawPathPreview() {
         }
     });
     if (segments.length) {
-        const line = neonLines(segments, NEON.cyan, { width: 3, glow: 11 });
+        const line = casedLines(segments, COLOURS.walk, { width: 3, casing: 5 });
         scene.add(line);
         state.previewObjects.push(line);
     }
@@ -2157,7 +2165,7 @@ function buildEditObjects() {
     // Walkways that points and paths added: paths solid, a point's link dashed, closed ones red.
     const overlay = new Map();
     for (const edge of state.overlay?.edges ?? []) {
-        const colour = edge.closed ? NEON.red : edge.kind === 'path' ? NEON.cyan : NEON.magenta;
+        const colour = edge.closed ? COLOURS.closed : edge.kind === 'path' ? COLOURS.walk : COLOURS.point;
         const dashed = edge.kind !== 'path';
         const key = `${edge.floor_code}|${colour}|${dashed}`;
         if (!overlay.has(key)) {
@@ -2166,11 +2174,11 @@ function buildEditObjects() {
         overlay.get(key).points.push(v3({ ...edge.from, z: edge.from.z + 0.06 }), v3({ ...edge.to, z: edge.to.z + 0.06 }));
     }
     for (const batch of overlay.values()) {
-        layer(batch.floor, 'overlay')?.add(neonLines(batch.points, batch.colour, { dashed: batch.dashed, width: 2, glow: 7 }));
+        layer(batch.floor, 'overlay')?.add(casedLines(batch.points, batch.colour, { dashed: batch.dashed, width: 2, casing: 4 }));
     }
 
     for (const point of state.points) {
-        const colour = point.problem ? NEON.grey : KIND_COLOURS[point.kind] ?? KIND_COLOURS.node;
+        const colour = point.problem ? COLOURS.muted : KIND_COLOURS[point.kind] ?? KIND_COLOURS.node;
         if (point.kind === 'checkpoint' && point.qr) {
             const qr = new THREE.Group();
             qr.add(...qrMarker(0.18, colour));
@@ -2188,7 +2196,7 @@ function buildEditObjects() {
         // A thin light beam from the floor to a glowing head.
         const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.05, height, 12), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.75, fog: false }));
         pin.position.y = height / 2;
-        const head = glowDot(new THREE.Vector3(0, height, 0), colour, 0.16, 5);
+        const head = haloDot(new THREE.Vector3(0, height, 0), colour, 0.16, 5);
         const base = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.24, 24), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, fog: false }));
         base.rotation.x = -Math.PI / 2;
         base.position.y = 0.03;
@@ -2289,8 +2297,8 @@ function renderEdits() {
 // connects, removes or changes it. Every change can be undone.
 // ---------------------------------------------------------------------------
 
-const GRAPH_COLOURS = { walk: NEON.cyan, stairs: NEON.amber, closed: NEON.grey, connector: NEON.violet, selected: NEON.yellow };
-const GRAPH_NODE_COLOURS = { junction: NEON.cyan, checkpoint: NEON.blue, entrance: NEON.green, connector: NEON.violet, facility: NEON.orange, endpoint: NEON.magenta };
+const GRAPH_COLOURS = { walk: COLOURS.walk, stairs: COLOURS.stairs, closed: COLOURS.muted, connector: COLOURS.lift, selected: COLOURS.selected };
+const GRAPH_NODE_COLOURS = { junction: COLOURS.walk, checkpoint: COLOURS.qr, entrance: COLOURS.shop, connector: COLOURS.lift, facility: COLOURS.facility, endpoint: COLOURS.point };
 
 async function loadGraph() {
     try {
@@ -2305,9 +2313,9 @@ async function loadGraph() {
 }
 
 /**
- * The graph as the map service sends it, in neon: walkways cyan, not
- * step-free amber, closed grey, lifts and stairs violet; one-way and closed
- * walkways dashed, one-way ones with an arrow; nodes as glowing dots.
+ * The graph as the map service sends it: walkways blue, not step-free
+ * amber, closed grey, lifts and stairs violet; one-way and closed walkways
+ * dashed, one-way ones with an arrow; nodes as dots on white halos.
  */
 function renderGraph() {
     for (const entry of state.floors.values()) {
@@ -2343,14 +2351,14 @@ function renderGraph() {
         }
     }
     for (const batch of batches.values()) {
-        batch.entry.graph.add(neonLines(batch.points, batch.colour, { dashed: batch.dashed, opacity: batch.colour === GRAPH_COLOURS.closed ? 0.7 : 1 }));
+        batch.entry.graph.add(casedLines(batch.points, batch.colour, { dashed: batch.dashed, opacity: batch.colour === GRAPH_COLOURS.closed ? 0.7 : 1 }));
     }
     for (const node of state.graph.nodes) {
         const entry = state.floors.get(node.floor);
         if (!entry || node.type === 'endpoint') {
             continue;
         }
-        entry.graph.add(glowDot(point(node, 0.05), GRAPH_NODE_COLOURS[node.type] ?? GRAPH_NODE_COLOURS.junction, node.type === 'junction' ? 0.08 : 0.12));
+        entry.graph.add(haloDot(point(node, 0.05), GRAPH_NODE_COLOURS[node.type] ?? GRAPH_NODE_COLOURS.junction, node.type === 'junction' ? 0.08 : 0.12));
     }
     buildNodeLabels();
     showStats();
@@ -2428,11 +2436,11 @@ function highlight(objects) {
 }
 
 function highlightNode(node) {
-    return glowDot(v3({ x: node.x, y: node.y, z: node.z + 0.08 }), GRAPH_COLOURS.selected, 0.19, 5);
+    return haloDot(v3({ x: node.x, y: node.y, z: node.z + 0.08 }), GRAPH_COLOURS.selected, 0.19, 5);
 }
 
 function highlightEdge(a, b) {
-    return neonLines([v3({ x: a.x, y: a.y, z: a.z + 0.1 }), v3({ x: b.x, y: b.y, z: b.z + 0.1 })], GRAPH_COLOURS.selected, { width: 4, glow: 14 });
+    return casedLines([v3({ x: a.x, y: a.y, z: a.z + 0.1 }), v3({ x: b.x, y: b.y, z: b.z + 0.1 })], GRAPH_COLOURS.selected, { width: 4, casing: 6 });
 }
 
 async function sendGraphChange(body, done) {

@@ -196,3 +196,44 @@ export function snapToNode(nodes, floorCode, x, y, snapM, redrawingKey = null) {
     }
     return best;
 }
+
+/**
+ * The colours of the editor's scene, by role, with the CSS token each comes
+ * from (decision D-027: theme/indoor.css) and the colour used when the page
+ * has no such token.
+ */
+export const SCENE_COLOURS = {
+    scene: ['--map-scene', 0xeef3f9],
+    grid: ['--map-grid', 0xd5deea],
+    gridMajor: ['--map-grid-major', 0x9fb2cc],
+    walk: ['--map-walk', 0x0284c7],
+    point: ['--map-point', 0xc026d3],
+    shop: ['--map-shop', 0x16a34a],
+    facility: ['--map-facility', 0xea580c],
+    qr: ['--map-qr', 0x1d4ed8],
+    lift: ['--map-lift', 0x7c3aed],
+    stairs: ['--map-stairs', 0xd97706],
+    closed: ['--map-closed', 0xdc2626],
+    muted: ['--map-muted', 0x94a3b8],
+    selected: ['--map-selected', 0x0f172a],
+    casing: ['--map-casing', 0xffffff],
+};
+
+/**
+ * The scene's colours as numbers for three.js, read from the theme's CSS
+ * tokens. A token that is missing or not a #rrggbb (or #rgb) colour keeps its
+ * fallback, so the editor always draws.
+ *
+ * @param {(token: string) => string|null|undefined} read  e.g. the value of getComputedStyle(document.documentElement).getPropertyValue
+ * @returns {Record<keyof typeof SCENE_COLOURS, number>}
+ */
+export function sceneColours(read) {
+    const colours = {};
+    for (const [role, [token, fallback]] of Object.entries(SCENE_COLOURS)) {
+        const value = String(read(token) ?? '').trim().toLowerCase();
+        const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(value);
+        const hex = short ? short.slice(1).map((digit) => digit + digit).join('') : /^#([0-9a-f]{6})$/.exec(value)?.[1];
+        colours[role] = hex ? parseInt(hex, 16) : fallback;
+    }
+    return colours;
+}

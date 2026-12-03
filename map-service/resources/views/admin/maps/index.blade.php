@@ -8,9 +8,10 @@
 @if ($scans !== [])
     <div class="card">
         <h2>Raw scans</h2>
-        <ul>
+        <p class="muted">Scans waiting in private storage, before the Blender pipeline prepares them. Open one to look at it in 3D.</p>
+        <ul class="scans">
             @foreach ($scans as $scan)
-                <li><a href="{{ route('admin.scans.show', $scan) }}">{{ $scan }}</a></li>
+                <li><a href="{{ route('admin.scans.show', $scan) }}"><x-icon name="cube" />{{ $scan }}</a></li>
             @endforeach
         </ul>
     </div>

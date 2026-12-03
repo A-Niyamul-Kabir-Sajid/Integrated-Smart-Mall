@@ -2,12 +2,9 @@
 
 @section('content')
 <h1>{{ $scan }}</h1>
-<p id="scan-status" role="status">Loading scan…</p>
-<div id="scan-preview" data-model="{{ route('admin.scans.model', $scan) }}"></div>
-<style>
-    #scan-preview { height: 65vh; }
-    #scan-preview canvas { display: block; width: 100%; height: 100%; }
-</style>
+<p class="lead">A raw scan from private storage, before the Blender pipeline prepares it. <a href="{{ route('admin.maps.index') }}">Back to maps</a></p>
+<p id="scan-status" class="muted" role="status">Loading scan…</p>
+<div id="scan-preview" class="scan-stage" data-model="{{ route('admin.scans.model', $scan) }}"></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
     const container = document.getElementById('scan-preview');

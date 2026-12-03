@@ -24,7 +24,7 @@ php artisan serve --host=127.0.0.1 --port=8100
 
 Open <http://127.0.0.1:8100> and sign in as `admin@map.test` with password `password`. To add another administrator, run `php artisan map:admin you@example.com`.
 
-The administrator screens and the 3D editor use the cyberpunk theme in `public/theme/cyberpunk.css` (decision D-026; switched on by `body.cyber`). A page passes `'theme' => 'plain'` to keep the plain look, as the public `/docs` page does.
+Every page uses the light indoor theme in `public/theme/indoor.css` (decision D-027; switched on by `body.indoor`): a sidebar of sections, white rounded cards and one blue accent, with outline icons from `public/theme/icons.svg` (`<x-icon name="map" />` in Blade). Its `:root` colour tokens are shared: the 3D editor draws its scene with the `--map-*` tokens, and the embedded map loads them for its own look in `public/embed/embed.css`.
 
 ## Use it
 
@@ -102,8 +102,8 @@ The main app's client is `App\Modules\MapsNavigation\Contracts\MapServiceGateway
 ```powershell
 php artisan test --compact          # API, files, import, admin, graph, QR codes, routes, closures, map editor, embed, AR page, docs and theme
 node --test tests/js/annotations.test.mjs   # 8 tests of the viewer's annotation logic (Node 20+, no packages)
-node --test tests/js/graph-tools.test.mjs   # picking, labels, counts and path snapping in the editor
+node --test tests/js/graph-tools.test.mjs   # picking, labels, counts, path snapping and the scene colours of the editor
 node --test tests/js/ar.test.mjs            # 13 tests of the AR maths: lining up at a QR code, the pose of a code in a picture, following the route
 ```
 
-Manual checks: [guide 41](../guide/TestByYourself/41_map_service_and_api_keys.md) (import, 3D signs, keys), [guide 42](../guide/TestByYourself/42_map_graph_checkpoints_and_routes.md) (graph, QR codes, routes, closures), [guide 43](../guide/TestByYourself/43_mall_map_embed_and_docs.md) (the embedded map in the Smart Mall app, `/docs`), [guide 45](../guide/TestByYourself/45_map_editor.md) (the map editor: points, QR codes, paths, graph changes, node names and details) and [guide 46](../guide/TestByYourself/46_ar_directions.md) (AR directions on an Android phone, and the preview on a computer) and [guide 48](../guide/TestByYourself/48_map_service_look.md) (the cyberpunk look of the administrator screens).
+Manual checks: [guide 41](../guide/TestByYourself/41_map_service_and_api_keys.md) (import, 3D signs, keys), [guide 42](../guide/TestByYourself/42_map_graph_checkpoints_and_routes.md) (graph, QR codes, routes, closures), [guide 43](../guide/TestByYourself/43_mall_map_embed_and_docs.md) (the embedded map in the Smart Mall app, `/docs`), [guide 45](../guide/TestByYourself/45_map_editor.md) (the map editor: points, QR codes, paths, graph changes, node names and details) and [guide 46](../guide/TestByYourself/46_ar_directions.md) (AR directions on an Android phone, and the preview on a computer) and [guide 48](../guide/TestByYourself/48_map_service_look.md) (the indoor look of every page, the 3D editor and the embedded map).

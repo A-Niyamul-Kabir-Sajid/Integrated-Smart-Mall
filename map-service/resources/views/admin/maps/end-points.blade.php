@@ -5,11 +5,6 @@
     $facilityTypes = ['toilet' => 'Toilet', 'prayer_room' => 'Prayer room', 'information' => 'Information desk', 'exit' => 'Exit', 'atm' => 'ATM', 'lift' => 'Lift', 'baby_care' => 'Baby care', 'first_aid' => 'First aid', 'other' => 'Other'];
 @endphp
 <style>
-    .hashkey { font:600 17px/1.2 ui-monospace,SFMono-Regular,Consolas,monospace; letter-spacing:.04em; color:#fff; background:var(--bg); border:1px dashed var(--accent); border-radius:8px; padding:5px 9px; display:inline-block; user-select:all; }
-    textarea { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px 10px; font:13px ui-monospace,Consolas,monospace; width:100%; }
-    .badge.warn { color:var(--warn); border-color:#5a4a2a; }
-    details.edit { margin-top:8px; }
-    details.edit summary { cursor:pointer; color:var(--accent); }
     details.edit form { margin-top:8px; }
     [data-kind-field][hidden], [data-graph-field][hidden] { display: none !important; }
     .editor-sections { display: none; }

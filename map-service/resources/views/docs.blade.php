@@ -1,4 +1,4 @@
-@extends('layouts.app', ['title' => 'API documentation', 'theme' => 'plain'])
+@extends('layouts.app', ['title' => 'API documentation'])
 
 @section('content')
 <style>
