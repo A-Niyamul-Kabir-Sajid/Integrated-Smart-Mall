@@ -5,29 +5,33 @@
     $facilityTypes = ['toilet' => 'Toilet', 'prayer_room' => 'Prayer room', 'information' => 'Information desk', 'exit' => 'Exit', 'atm' => 'ATM', 'lift' => 'Lift', 'baby_care' => 'Baby care', 'first_aid' => 'First aid', 'other' => 'Other'];
 @endphp
 <style>
-    .hashkey { font:600 17px/1.2 ui-monospace,SFMono-Regular,Consolas,monospace; letter-spacing:.04em; color:#fff; background:var(--bg); border:1px dashed var(--accent); border-radius:8px; padding:5px 9px; display:inline-block; user-select:all; }
-    textarea { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px 10px; font:13px ui-monospace,Consolas,monospace; width:100%; }
-    .badge.warn { color:var(--warn); border-color:#5a4a2a; }
-    details.edit { margin-top:8px; }
-    details.edit summary { cursor:pointer; color:var(--accent); }
     details.edit form { margin-top:8px; }
-    [data-kind-field], [data-graph-field] { display:none; }
+    [data-kind-field][hidden], [data-graph-field][hidden] { display: none !important; }
+    .editor-sections { display: none; }
+    @media (max-width: 640px) {
+        .editor-sections { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0 0 12px; }
+        .editor-sections a { padding: 4px 0; }
+    }
 </style>
 <h1>Points and paths: {{ $map->name }}</h1>
+<nav class="editor-sections" aria-label="Map editor sections">
+    <a href="#add-point">Add point</a><a href="#add-path">Add path</a><a href="#navigation-graph">Graph</a><a href="#node-names">Node names</a>
+</nav>
 <p class="lead">Add what the scan and the Blender export missed. A <b>point</b> is a node, a shop entrance, a facility or a QR code; it is joined to the nearest walkway of its floor (at most {{ (int) config('mapservice.end_point_link_max_m', 6) }} m away) and gets a unique <b>key</b>, so apps can route to it with <code>point:&lt;key&gt;</code>. Points have a height above the floor for their marker: {{ \App\Models\MapEndPoint::DEFAULT_HEIGHT_M }} m unless you change it ({{ \App\Models\MapEndPoint::DEFAULT_QR_HEIGHT_M }} m for QR codes). A <b>path</b> is a walkway you draw corner by corner; a corner within 0.5 m of a node, a path end or a walkway joins it, and two paths that meet at an end can be merged. Everything can be edited, and is kept when a new version of this mall's map is imported. The same tools are in the <a href="{{ route('admin.maps.show', $map) }}">3D editor</a>. <a href="{{ route('admin.maps.index') }}">Back to maps</a></p>
 
 
 
 <div class="card">
-    <h2>Add a point</h2>
+    <h2 id="add-point">Add a point</h2>
     @include('admin.maps.partials.point-form', ['point' => null])
     <p class="muted" style="margin-bottom:0">x and y are metres in the map's frame; the 3D editor shows them under the mouse pointer. For a QR code, x and y are where it hangs on the wall; visitors stand 0.8 m in front of it.</p>
 </div>
 
 <div class="card">
-    <h2>Add a path</h2>
+    <h2 id="add-path">Add a path</h2>
     <form method="post" action="{{ route('admin.maps.paths.store', $map) }}" class="grid">
         @csrf
+        <input type="hidden" name="_editor_form" value="path">
         <label>Floor
             <select name="floor_code" required>
                 @foreach ($floors as $floor)
@@ -35,8 +39,8 @@
                 @endforeach
             </select>
         </label>
-        <label>Corners, one per line as x, y <textarea name="corners" rows="4" placeholder="2.0, 1.0&#10;2.0, 8.5&#10;5.5, 8.5" required>{{ old('corners') }}</textarea></label>
-        <label>Name (optional) <input type="text" name="name" value="{{ old('name') }}" maxlength="120" placeholder="e.g. Shortcut through the atrium"></label>
+        <label>Corners, one per line as x, y <textarea name="corners" rows="4" placeholder="2.0, 1.0&#10;2.0, 8.5&#10;5.5, 8.5" required>{{ old('_editor_form') === 'path' ? old('corners') : '' }}</textarea></label>
+        <label>Name (optional) <input type="text" name="name" value="{{ old('_editor_form') === 'path' ? old('name') : '' }}" maxlength="120" placeholder="e.g. Shortcut through the atrium"></label>
         <div>
             <label class="check"><input type="hidden" name="step_free" value="0"><input type="checkbox" name="step_free" value="1" checked> Step-free (no stairs)</label>
             <label class="check"><input type="hidden" name="one_way" value="0"><input type="checkbox" name="one_way" value="1"> One way (first corner to last)</label>
@@ -47,7 +51,7 @@
 
 
 <div class="card">
-    <h2>Navigation graph</h2>
+    <h2 id="navigation-graph">Navigation graph</h2>
     <p class="muted">Change the graph from the map package itself: move or remove a node, connect two nodes, make a walkway one way or not step-free, or remove it. In the 3D editor use <b>✎ Graph</b> and click a node or a walkway. Each change is kept, replayed after rebuilds and in new map versions, and can be edited (other nodes, another place, other settings) or undone.</p>
     <form method="post" action="{{ route('admin.maps.graph.store', $map) }}" class="grid" id="graph-form">
         @csrf
@@ -84,14 +88,14 @@
         <div><button class="primary" type="submit">Apply change</button></div>
     </form>
     <datalist id="node-codes">
-        @foreach ($nodeCodes as $code)
-            <option value="{{ $code }}"></option>
+        @foreach ($nodes as $code => $node)
+            <option value="{{ $code }}" label="{{ $node['label'] ? $node['label'].' · ' : '' }}{{ $node['what'] }}"></option>
         @endforeach
     </datalist>
     @if ($graphEdits->isEmpty())
         <p class="muted" style="margin-bottom:0">No changes yet.</p>
     @else
-        <table style="margin-top:12px">
+        <x-scroll-table label="Graph changes" style="margin-top:12px">
             <thead><tr><th>Key</th><th>Change</th><th></th></tr></thead>
             <tbody>
             @foreach ($graphEdits as $edit)
@@ -148,7 +152,59 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </x-scroll-table>
+    @endif
+</div>
+
+<div class="card" id="node-names">
+    <h2>Node names</h2>
+    <p class="muted">Give any node of the graph a name, such as <i>Atrium centre</i> for a junction. The 3D editor shows it over the node; click a node there to see what it is and rename it. Doors, facilities, QR codes and lifts show their own name until you give another. A name changes no route, and stays when the graph is rebuilt or a new version of this mall's map is imported. Naming a point's node renames the point.</p>
+    <form method="post" action="{{ route('admin.maps.node-names', $map) }}" class="grid">
+        @csrf
+        <input type="hidden" name="_editor_form" value="node-name">
+        <label>Node <input type="text" name="node_code" list="node-codes" maxlength="80" required value="{{ old('_editor_form') === 'node-name' ? old('node_code') : '' }}"></label>
+        <label>Name (empty takes the name away) <input type="text" name="name" maxlength="{{ \App\Services\NodeCatalog::NAME_MAX }}" value="{{ old('_editor_form') === 'node-name' ? old('name') : '' }}" placeholder="e.g. Atrium centre"></label>
+        <div><button class="primary" type="submit">Save name</button></div>
+    </form>
+    @if ($nodeNames->isEmpty())
+        <p class="muted" style="margin-bottom:0">No node has a name of its own yet.</p>
+    @else
+        <x-scroll-table label="Named nodes" style="margin-top:12px">
+            <thead><tr><th>Node</th><th>Name</th><th></th></tr></thead>
+            <tbody>
+            @foreach ($nodeNames as $named)
+                @php($node = $nodes[$named->node_code] ?? null)
+                <tr>
+                    <td>
+                        <code>{{ $named->node_code }}</code>
+                        <div class="muted" style="font-size:12px;margin-top:4px">
+                            @if ($node)
+                                {{ $node['what'] }}
+                            @else
+                                <span class="badge bad">not on the map now</span> the node is gone (moved by a new graph or removed); the name comes back if it returns.
+                            @endif
+                        </div>
+                    </td>
+                    <td>
+                        <form method="post" action="{{ route('admin.maps.node-names', $map) }}" class="inline-name" style="display:flex;gap:6px">
+                            @csrf
+                            <input type="hidden" name="node_code" value="{{ $named->node_code }}">
+                            <input type="text" name="name" value="{{ $named->name }}" maxlength="{{ \App\Services\NodeCatalog::NAME_MAX }}" aria-label="Name of {{ $named->node_code }}">
+                            <button type="submit">Rename</button>
+                        </form>
+                    </td>
+                    <td class="actions">
+                        <form method="post" action="{{ route('admin.maps.node-names', $map) }}" class="inline">
+                            @csrf
+                            <input type="hidden" name="node_code" value="{{ $named->node_code }}">
+                            <input type="hidden" name="name" value="">
+                            <button class="danger" type="submit">Clear</button>
+                        </form>
+                    </td>
+                </tr>
+            @endforeach
+            </tbody>
+        </x-scroll-table>
     @endif
 </div>
 
@@ -157,7 +213,7 @@
     @if ($points->isEmpty())
         <p class="muted">None yet.</p>
     @else
-        <table>
+        <x-scroll-table label="Points">
             <thead><tr><th>Key</th><th>What and name</th><th>Where</th><th></th></tr></thead>
             <tbody>
             @foreach ($points as $point)
@@ -177,7 +233,7 @@
                             @if ($point['app_url']) · <a href="{{ $point['app_url'] }}" target="_blank" rel="noopener">open in the Smart Mall app</a>@endif
                             @if ($point['qr_url']) · QR address <code>{{ $point['qr_url'] }}</code> (print it on <a href="{{ route('admin.checkpoints.index') }}">QR codes</a>)@endif
                         </div>
-                        <details class="edit">
+                        <details class="edit" @if (old('_point_form') === $point['key']) open @endif>
                             <summary>Edit</summary>
                             @include('admin.maps.partials.point-form', ['point' => $point])
                         </details>
@@ -203,7 +259,7 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </x-scroll-table>
     @endif
 </div>
 
@@ -212,7 +268,7 @@
     @if ($paths->isEmpty())
         <p class="muted">None yet.</p>
     @else
-        <table>
+        <x-scroll-table label="Paths">
             <thead><tr><th>Key</th><th>Name and corners</th><th>Where</th><th></th></tr></thead>
             <tbody>
             @foreach ($paths as $path)
@@ -267,17 +323,24 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </x-scroll-table>
     @endif
 </div>
 <script>
     (function () {
+        function toggleField(element, visible) {
+            element.hidden = !visible;
+            element.querySelectorAll('input, select').forEach(function (control) {
+                control.disabled = !visible;
+            });
+        }
+
         document.querySelectorAll('form[data-point-form]').forEach(function (form) {
             var kind = form.querySelector('[name=kind]');
             var height = form.querySelector('[name=height]');
             function show() {
                 form.querySelectorAll('[data-kind-field]').forEach(function (element) {
-                    element.style.display = element.dataset.kindField.split(' ').indexOf(kind.value) >= 0 ? '' : 'none';
+                    toggleField(element, element.dataset.kindField.split(' ').includes(kind.value));
                 });
                 if (form.dataset.new === '1' && height && !height.dataset.touched) {
                     height.value = kind.value === 'checkpoint' ? '{{ \App\Models\MapEndPoint::DEFAULT_QR_HEIGHT_M }}' : '{{ \App\Models\MapEndPoint::DEFAULT_HEIGHT_M }}';
@@ -292,7 +355,7 @@
         var graphAction = document.getElementById('graph-action');
         function showGraphFields() {
             document.querySelectorAll('[data-graph-field]').forEach(function (element) {
-                element.style.display = element.dataset.graphField.split(' ').indexOf(graphAction.value) >= 0 ? '' : 'none';
+                toggleField(element, element.dataset.graphField.split(' ').includes(graphAction.value));
             });
         }
         graphAction.addEventListener('change', showGraphFields);

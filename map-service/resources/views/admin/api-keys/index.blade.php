@@ -1,7 +1,7 @@
 @extends('layouts.app', ['title' => 'API keys'])
 
 @section('content')
-<style>textarea { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px 10px; font:13px ui-monospace,Consolas,monospace; width:100%; } form.origins { margin-top:8px; display:grid; gap:6px; max-width:320px; }</style>
+<style>form.origins { margin-top:8px; display:grid; gap:6px; max-width:320px; }</style>
 <h1>API keys</h1>
 <p class="lead">Other apps, such as the Smart Mall app, call <code>{{ url('/api/v1') }}</code> with one of these keys in the header <code>Authorization: Bearer &lt;key&gt;</code>. Only a fingerprint of each key is stored, so a key can be copied only right after it is created.</p>
 
@@ -35,7 +35,7 @@
     @if ($keys->isEmpty())
         <p class="muted">None yet.</p>
     @else
-        <table>
+        <x-scroll-table label="Issued API keys">
             <thead><tr><th>Name</th><th>Status</th><th>Abilities</th><th></th></tr></thead>
             <tbody>
             @foreach ($keys as $key)
@@ -76,7 +76,7 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </x-scroll-table>
     @endif
 </div>
 @endsection

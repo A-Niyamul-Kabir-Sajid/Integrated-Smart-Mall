@@ -9,6 +9,7 @@ use App\Models\MapEndPoint;
 use App\Models\MapPath;
 use App\Services\CheckpointRegistry;
 use App\Services\MapEditService;
+use App\Services\NodeCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,7 +27,7 @@ use InvalidArgumentException;
  */
 class EndPointController extends Controller
 {
-    public function __construct(private MapEditService $edits, private CheckpointRegistry $checkpoints) {}
+    public function __construct(private MapEditService $edits, private CheckpointRegistry $checkpoints, private NodeCatalog $catalog) {}
 
     public function index(Request $request, MallMap $mallMap): View|JsonResponse
     {
@@ -47,7 +48,8 @@ class EndPointController extends Controller
             'floors' => $mallMap->floors()->get(),
             'kinds' => MapEndPoint::KINDS,
             'graphEdits' => $mallMap->graphEdits()->get(),
-            'nodeCodes' => DB::table('map_nodes')->where('mall_map_id', $mallMap->id)->orderBy('node_code')->pluck('node_code'),
+            'nodes' => $this->catalog->describe($mallMap),
+            'nodeNames' => $mallMap->nodeNames()->get(),
         ]);
     }
 

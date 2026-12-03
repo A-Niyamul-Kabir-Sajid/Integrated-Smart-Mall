@@ -18,8 +18,8 @@
         </div>
     </form>
     <datalist id="node-codes">
-        @foreach ($nodeCodes as $code)
-            <option value="{{ $code }}"></option>
+        @foreach ($nodes as $code => $node)
+            <option value="{{ $code }}" label="{{ $node['label'] ? $node['label'].' · ' : '' }}{{ $node['what'] }}"></option>
         @endforeach
     </datalist>
     <p class="muted" style="margin-bottom:0">Node codes are those of the map package, for example <code>G-X-Central-Lift</code> and <code>1-X-Central-Lift</code> for a lift between two floors.</p>
@@ -30,7 +30,7 @@
     @if ($closed->isEmpty())
         <p class="muted">Nothing is closed.</p>
     @else
-        <table>
+        <x-scroll-table label="Closed walkways">
             <thead><tr><th>From</th><th>To</th><th>Reason</th><th></th></tr></thead>
             <tbody>
             @foreach ($closed as $edge)
@@ -50,7 +50,7 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </x-scroll-table>
     @endif
 </div>
 @endsection

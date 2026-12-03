@@ -329,6 +329,87 @@ Limitations:
 - No shop signs or advertisements in AR yet (D-024).
 - Route steps are English only.
 
+## 2026-11-26: node names, node details and fixes in the map editor (ISM-114)
+
+Branch `feature/ISM-114-ISM-191-map-editor`, from `main`, in its own worktree (another session was working in the main folder). Decision D-025 (extends D-022).
+
+- The user reported that nodes showed no name, that clicking a node should open its details, and that a node could not be renamed. They asked for every function of the Maps page to be checked.
+- Every function was then driven in headless Chrome on a copy of the demo map database, first unchanged and again after the fixes. That run found the bugs below; the server-side forms all worked.
+- **Node names (D-025).** Table `map_node_names` (`MapNodeName`, factory). `NodeCatalog` says for every node:
+  - its name and label;
+  - what it is ("Shop entrance of unit G-101 (main door)", "Stop of the lift “Central Lift” on floor G", "Corner of path …");
+  - the places apps route to it with.
+  - `POST /admin/maps/{map}/node-names` names a node, or clears its name. A point's own node renames the point.
+  - Names are copied into a new map version (`PackageImporter`). They stay after `map:rebuild-graph`.
+  - The graph JSON gives each node `name`, `label`, `what`, `places` and `point_key`.
+- **3D editor (`public/viewer/viewer.js`, new `graph-tools.js`):**
+  - nodes are labelled with their names; labels keep their size on screen and hide where they would cover a more important one;
+  - **Node labels**: names, names and codes, or none; a **Points** layer;
+  - a click on any node, walkway or point opens its details, no tool needed: name to change, what it is, position, walkways (each opens the node at its other end), copyable places, and Move, Connect and Remove;
+  - hovering shows the node in the status bar;
+  - the counts box shows the map as it is now.
+- **Bugs fixed:**
+  - nodes and walkways over a hole in the scan could not be clicked ("That click missed the scanned floor"); they are now picked where they are drawn;
+  - with one floor shown, points, paths and moves can be placed beside the scan, on that floor's level;
+  - a sign or advertisement placed by a click did not open its Selected panel or appear in the list until clicked again;
+  - path snapping showed the package's original nodes instead of the moved and added ones;
+  - **Navigation graph** did not hide the added walkways, and **QR checkpoints** did not hide added QR codes;
+  - **✎ Graph** did not stop "Pick";
+  - the counts box showed the package's numbers (17 nodes, 2 QR codes) instead of the map's (29 nodes, 4 QR codes).
+- **Maps page:**
+  - counts nodes, walkways (as the editor draws them, not 72 directed edges) and QR codes as they are now (it showed the package's 2);
+  - shows points, paths, graph changes, named nodes and each map's mall;
+  - suggests known mall slugs (the demo had `niagara-ity-mall`, a typo);
+  - asks before a publish that replaces another map, and says which map went back to draft;
+  - names an import after its folder.
+  - Confirmations no longer put map names into inline JavaScript.
+- **Points and paths page:** a **Node names** card (name, rename, clear; names of nodes that left the graph are marked and can be cleared). The node lists on this page and on Closures show each node's name and what it is.
+
+Evidence:
+- **Tests:** map-service `php artisan test` 159 passed (`NodeNameTest` 7 new, the Maps page test new, the graph JSON test updated). `node --test tests/js/graph-tools.test.mjs` 7 passed, the viewer tests 8, AR 13.
+- **Headless Chrome, 18 checks passed:** counts, labels, hover, the node panel, renaming and clearing a junction, the walkway link, the walkway over the hole in the scan opened and made one way, a point's panel and Edit point, the layer toggles and label modes, a path corner beside the scan, and the sign panel. The walkthrough of every 3D tool and of every page form passed with no page errors.
+- Manual check: guide 45 (new section 6, steps 5.12 and 7.3, four refusals).
+
+Limitations: names are for administrators; the public API and route steps do not show them yet. Labels are hidden, not moved, where they would overlap.
+
+## 2026-11-26: cyberpunk look for the map service's administrator screens (ISM-191)
+
+Same branch `feature/ISM-114-ISM-191-map-editor`. Jira story ISM-191 was created for it under EPIC-15 (ISM-184). Decision D-026.
+
+- The user asked for "a cyberpunk vibe (the ui) and the representation" and chose the scope: the administrator screens and the 3D editor. Shopper-facing pages are not changed.
+- **One stylesheet, `map-service/public/theme/cyberpunk.css`, scoped to `body.cyber`:**
+  - a near-black page with a purple grid, faint scanlines and neon cyan and magenta;
+  - yellow for what is selected or focused;
+  - cut corners on buttons, corner brackets on cards, monospace capitals for headings, menus, buttons and badges;
+  - glowing focus rings on fields, and green and red boxes for messages and errors.
+- **Where it applies:** `layouts/app.blade.php` loads it unless a page passes `'theme' => 'plain'`, which the public API docs do. The sign-in page centres its card. The 3D editor (`viewer/index.html`) loads it with a scanline layer over the view.
+- **The editor's drawing (`viewer.js`):**
+  - walkways as glowing two-layer lines (three.js `LineSegments2` from the same pinned 0.170.0 CDN, so no new package): cyan, not step-free amber, closed grey, lifts violet, one-way and closed dashed;
+  - nodes, pins and QR codes glow;
+  - labels sit on dark plates with cut corners and a neon edge in the colour of what they name;
+  - a neon grid and depth fog;
+  - what is selected glows yellow.
+- **Drawing on demand:** the editor draws only when something changes (camera, map, layers, selection) instead of every frame. In headless Chrome's software drawing (6.5 frames a second) reloads had become slow; an idle editor now costs nothing.
+- **Fixes made along the way:**
+  - action cells of tables stay table cells, so a row's lines meet (the old flex cell broke them);
+  - printing (QR signs at real size) stays black on white;
+  - keyboard focus shows inside the cut corners.
+
+Evidence:
+- **Tests:** map-service `php artisan test` 162 passed (`AdminThemeTest` 3 new). JS tests: graph tools 7, viewer 8, AR 13.
+- **Headless Chrome:**
+  - the 18 editor checks passed twice in a row on the neon drawing;
+  - every page form passed again with no page errors, including the publish and delete confirmations;
+  - screenshots checked for the sign-in, Maps, Points and paths, Closures, QR codes, API keys, the docs (unchanged) and the editor;
+  - at 390 px wide there is no sideways scroll;
+  - the print preview of the signs is white with no glow.
+- **Guide 48's data** was replayed on a fresh scratch database.
+- Manual check: guide 48 (new).
+
+Limitations:
+- The look relies on system fonts (no web fonts), so headings use Cascadia Code or Consolas where installed.
+- The glowing lines need WebGL; very old graphics drivers may draw them thin.
+
 ## 2026-12-01: Smart Mall UI refresh
 
 Branch `feature/ui-reference-implementation`.
@@ -359,8 +440,57 @@ Evidence: `php artisan test` with `GEMINI_API_KEY` empty, as in CI: 1225 tests, 
 
 Not done: the mockup's 3D isometric map. The embed is a 2D plan and the 3D viewer is a staff editor, so a customer 3D view needs its own map-service story. Page headings and tab titles of inner pages keep their current wording until `DOCS/UI_RENAMING_PLAN.md` is decided; the menus already use the plan's proposed names.
 
+## 2026-12-03 — Ordered route stops at the same node (ISM-62)
+
+The browser audit on a two-floor map found that the API returned all three requested legs but announced only the final destination when the first stop was at the start and the last two shared a node. The route planner now emits each stop in order, including zero-distance legs. A single already-at-destination route retains its existing message. The HTTP regression is in `RouteApiTest`, with the matching walkthrough in guide 42.
+
+## 2026-12-03 — Walkway counts in the map editor (ISM-114)
+
+On the two-floor Niagara package the Maps page counted the stair connection among its 93 walkways. The 3D editor reported 92 walkways and one connector. The dashboard now excludes vertical connectors. The admin feature test compares its count with horizontal walkways in the editor graph. Guide 45 covers the comparison.
+
+## 2026-12-03 — Map service UI and functional audit (ISM-191)
+
+The cyberpunk administrator UI and 3D editor came from local branch `feature/ISM-114-ISM-191-map-editor` (`5410db4`), with its ISM-114 editor prerequisite. All 19 published GitHub branch heads were checked. The two ISM-192 UI refs point to the Smart Mall host refresh. ISM-190 has separate map-label and routing work. The working branch is based on current main and the map-service manual is guide 48.
+
+| Area | Evidence from this checkout |
+|---|---|
+| Admin screens | Signed in to an isolated service, inspected the theme on Maps, Points and paths, Closures, QR codes and API keys. At 390 px, the old layout hid QR images and the API Answer column, and the docs overflowed the viewport by 40 px. Named, keyboard-focusable table regions now scroll locally. The columns were visible, the page fit the viewport and print emulation produced a white background. |
+| Authoring | Imported and published two-floor packages. In the running service, created, renamed, routed to and deleted a point, added a shop entrance, facility and QR marker, named a junction, created and edited a path, and changed and undid the direction of a graph edge. The 3D editor loaded both Niagara floors. |
+| Signs and API | Created a sign, changed it to a poster and deleted it. Unpublishing hid the map from the API, republishing restored it, and revoking a key returned HTTP 401. |
+| Navigation | The signed embed drew a six-step, 30.1 m route between the two Niagara floors. Closing the only staircase returned `unreachable`, and reopening restored the route. The Niagara package only has stairs. On the synthetic mall the step-free route used the Central Lift. The QR lookup returned 410 after retirement, worked after reactivation, and returned 404 for the old address after replacement. |
+| AR | Opened the signed AR page and started its desktop preview. Physical Android camera alignment, drift and print measurements remain field checks in guide 46. |
+
+Verification: 164 map-service PHP tests, 28 JavaScript tests, 27 Smart Mall gateway/page/package tests, and 66 Blender checks passed. Live write checks used disposable SQLite data. The development database received the additive node-name migration. Guide 48 generates its fixture from tracked source and uses a disposable database.
+
 ## Next implementation handoff
 
 Select a requested vertical slice using [build order](10_BUILD_ORDER.md), resolve its relevant [open questions](CONFLICTS.md), and complete [the checklist](IMPLEMENTATION_CHECKLIST.md). No feature is automatically authorized by its presence in the catalogue.
 
 Future entries should record date, module, requirement/task, changed files/contracts, exact checks/results, evidence, limitations and next work.
+
+## 2026-12-03 Map editor corrections
+
+ISM-114 gives redrawn path corners persistent codes, refuses a redraw that would discard a closure, and uses the published map as the source even after its final edit was deleted. Point and graph fields follow the selected action. A failed point edit returns to its own form with the attempted values. See manual check 45 and MapEditTest.
+
+ISM-65 recalculates edited QR marker world heights during graph replay from the current floor elevation and the mounting height. ArDirectionsTest checks the data delivered to the AR page. See manual check 46.
+
+ISM-185 checks annotation revisions on save. The editor reconciles edits to different signs, asks about conflicting edits to the same sign, warns on leaving with pending edits, and offers recovery of a locally retained draft. See manual check 41, AdminTest and the viewer annotation tests.
+
+ISM-191 puts authoring and save feedback near the top of the editor, separates tool hints from camera controls, and adds phone section links to Points and paths. See manual check 48 and the browser layout regression.
+
+ISM-114 also refuses to move either end of a physically closed segment during a redraw with the same corner count. MapEditTest checks that a one-direction closure and the reverse route survive the refused save.
+
+The visitor map now has a searchable destination directory and switchable 2D plans and 3D floor models. The 3D view reads signed GLB assets and overlays the selected route. Guide 43 covers the visitor workflow. EmbedTest and ArDirectionsTest passed (20 tests), and visitor-map.test.mjs passed in headless Edge. A local browser check loaded Niagara City Mall, returned three directions for a checkpoint-to-shop route and displayed the first-floor model.
+
+Map-service administrators can open raw GLB scans from local private storage on the Maps page. AdminTest covers listing, preview links, model delivery and access control. See manual check 44.
+
+The customer map iframe now reserves 640 px of height before responsive styles load. After rebuilding the customer assets, a live check of the mall page at 1440 × 900 and 390 × 844 measured floor plans and 3D canvases of 612 × 525 and 282 × 503 CSS pixels. Guide 43 and MallMapPageTest cover the host-page regression.
+
+## 2026-12-03: indoor look for the map service (ISM-191, D-027)
+
+- The user asked for the map service's UI in the style of a reference image of a light indoor-map app ("You dont have to make exactly like this, just UI theme shall be this type") and chose to delete the cyberpunk theme rather than keep it as an option. Decision D-027 replaces D-026.
+- **One stylesheet, `map-service/public/theme/indoor.css`, scoped to `body.indoor`:** light grey-blue background, white rounded cards with soft shadows, one blue accent, rounded fields and buttons, soft tinted badges and messages. Every page uses it: sign-in, Maps with Raw scans, Points and paths, Closures, QR codes, API keys, a raw scan page, the public API docs and the 3D editor. `cyberpunk.css` and the `'theme' => 'plain'` switch are deleted.
+- **Admin shell:** a left sidebar of section tiles with outline icons (Maps, QR codes, API keys, API docs; the current one pale blue with `aria-current="page"`) and a top bar with the signed-in address and **Sign out**. Below 900 px the sidebar becomes a band of pills. Icons are one sprite, `public/theme/icons.svg`, used through the Blade component `<x-icon>`.
+- **3D editor:** the scene colours come from the theme's `--map-*` tokens (`sceneColours()` in `graph-tools.js`, with fallbacks): a light scene and grid, walkways and nodes in clear colours with white outlines instead of the neon glow, labels on white rounded tags with a coloured dot, the selection in dark navy. Cores and outlines are drawn in the same transparent pass so the coloured line stays on top.
+- **Embedded map:** loads the theme's tokens; white panels, a rounded destination search with a translated placeholder, directory tiles, floating floor pills, 2D/3D and zoom cards, and numbered steps. The AR directions page keeps its dark camera screen.
+- Checks: `php artisan test --compact` in `map-service` passed (175 tests); `node --test` passed for `annotations`, `ar`, `graph-tools` (9, two new), `editor-layout` and `visitor-map`. The pages were looked at in headless Edge at 1440 px and 390 px, the editor with the Niagara ground floor loaded. Manual check 48 is rewritten for the new look and is self-contained (raw scan and embed link included); guide 45's colour words were updated.

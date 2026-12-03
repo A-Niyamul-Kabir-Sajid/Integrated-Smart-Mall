@@ -178,3 +178,11 @@ MAP_SERVICE_KEY=ism_PASTE_YOUR_KEY
 ## Result
 
 Date: ____  Tester: ____  Pass / Fail: ____  Notes: ____
+
+### Concurrent edits and leaving with unsaved work
+
+1. As the map administrator at <http://127.0.0.1:8100/admin/maps>, open the imported map, add two signs named **Lobby** and **Cafe**, and wait for **Saved**. Open the same map in another tab. In the first tab rename Lobby to **East lobby**. Once saved, use the second tab to rename Cafe to **Garden cafe**. Reopen the editor and expect both changes.
+2. Open two fresh tabs of the same map and edit the same sign differently. Wait for the first save before editing in the second tab. Expect the second tab to identify the conflict and keep both choices available. Choose **Use saved edits for conflicts** and reload. The first edit must still appear. Repeat and choose **Keep my conflicting edits** to deliberately keep the second edit.
+3. While editing, switch the browser Network panel to **Offline**, change a sign name, and immediately reload. The browser should warn about unsaved changes after you have interacted with the page. Cancel to keep editing. To test recovery, restore network access and confirm leaving before the change saves. On returning, if the server has not already saved the edit, choose **Restore unsaved edits** and wait for **Saved**. Repeat with a clean tab: closing a saved editor should give no warning.
+
+Automatic coverage: AdminTest, AnnotationApiTest, and tests/js/annotations.test.mjs in the map service.

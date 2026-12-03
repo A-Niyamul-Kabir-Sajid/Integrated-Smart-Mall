@@ -91,3 +91,50 @@ test('text wraps to the allowed number of lines', () => {
     assert.deepEqual(A.wrapText('Winter Sale fifty percent off', 120, measure), ['Winter Sale', 'fifty…']);
     assert.deepEqual(A.wrapText('Supercalifragilistic', 50, measure), ['Supercalifragilistic']);
 });
+
+test('separate tab edits, deletions and renewed image links can be reconciled', () => {
+    const first = A.createAnnotation('shop_sign', { x: 0, y: 0, z: 1 });
+    first.image = '/files/maps/test/lobby.png?signature=old';
+    const second = { ...first, id: 'ann-0002', text: 'Cafe' };
+    const third = { ...first, id: 'ann-0003', text: 'Removed' };
+    const base = [first, second, third];
+    const local = [{ ...first, text: 'East lobby' }, second];
+    const remote = [{ ...first, image: '/files/maps/test/lobby.png?signature=new' }, { ...second, text: 'New cafe' }, third];
+    const result = A.mergeAnnotations(base, local, remote);
+    assert.deepEqual(result.conflicts, []);
+    assert.deepEqual(result.annotations.map((a) => a.text), ['East lobby', 'New cafe']);
+});
+
+test('a same-sign edit or deletion requires a choice and preserves independent edits', () => {
+    const sign = A.createAnnotation('shop_sign', { x: 0, y: 0, z: 1 });
+    const other = { ...sign, id: 'ann-0002', text: 'Another sign' };
+    for (const local of [[{ ...sign, text: 'Local' }], []]) {
+        const remote = [{ ...sign, text: 'Remote' }, other];
+        const merge = (choice) => A.mergeAnnotations([sign], local, remote, choice);
+        assert.deepEqual(merge().conflicts, [sign.id]);
+        assert.deepEqual(merge('remote').annotations, remote);
+        assert.deepEqual(merge('local').annotations, [...local, other]);
+    }
+});
+
+test('leaving before save retains the revision and local edits for the same map', () => {
+    class Storage {
+        setItem(key, value) { this[key] = value; }
+        getItem(key) { return this[key] ?? null; }
+        removeItem(key) { delete this[key]; }
+    }
+    const storage = new Storage();
+    const closing = new A.AnnotationDrafts(storage, 'mall-a', 'first-tab');
+    const reopened = new A.AnnotationDrafts(storage, 'mall-a', 'second-tab');
+    const baseline = { revision: 3, annotations: [] };
+    closing.keep(baseline, [{ id: 'ann-0001', text: 'Pending' }]);
+    const recovered = reopened.latest();
+    assert.deepEqual(recovered.draft.baseline, baseline);
+    assert.equal(recovered.draft.annotations[0].text, 'Pending');
+    assert.deepEqual(new A.AnnotationDrafts(storage, 'mall-b', 'third-tab').otherKeys(), []);
+    closing.keep(baseline, [{ id: 'ann-0001', text: 'A later edit' }]);
+    reopened.saved(recovered);
+    assert.equal(reopened.latest().draft.annotations[0].text, 'A later edit');
+    reopened.saved(reopened.latest());
+    assert.deepEqual(reopened.otherKeys(), []);
+});

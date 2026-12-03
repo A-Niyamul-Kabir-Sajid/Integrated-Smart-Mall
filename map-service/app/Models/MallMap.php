@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Storage;
  * @property string $name
  * @property string|null $mall_ref the Smart Mall app's mall slug this map belongs to
  * @property string $status
+ * @property int $annotation_revision
  * @property int $format_version
  * @property Carbon|null $package_generated_at
  * @property string $storage_dir
@@ -38,6 +39,7 @@ class MallMap extends Model
     {
         return [
             'format_version' => 'integer',
+            'annotation_revision' => 'integer',
             'package_generated_at' => 'datetime',
             'stats' => 'array',
             'floor_codes' => 'array',
@@ -130,6 +132,14 @@ class MallMap extends Model
     public function graphEdits(): HasMany
     {
         return $this->hasMany(MapGraphEdit::class)->orderBy('sequence');
+    }
+
+    /**
+     * @return HasMany<MapNodeName, $this>
+     */
+    public function nodeNames(): HasMany
+    {
+        return $this->hasMany(MapNodeName::class)->orderBy('node_code');
     }
 
     /**

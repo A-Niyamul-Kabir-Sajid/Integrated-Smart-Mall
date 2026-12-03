@@ -54,9 +54,11 @@ class EmbedController extends Controller
             'origins' => $key->origins(),
         ];
 
+        $nonce = base64_encode(random_bytes(18));
+
         return response()
-            ->view('embed.show', ['config' => $config, 'lang' => $lang, 'map' => $mallMap])
-            ->header('Content-Security-Policy', $this->embeds->contentSecurityPolicy($key))
+            ->view('embed.show', ['config' => $config, 'lang' => $lang, 'map' => $mallMap, 'nonce' => $nonce])
+            ->header('Content-Security-Policy', $this->embeds->contentSecurityPolicy($key, $nonce))
             ->header('Referrer-Policy', 'no-referrer')
             ->header('Cache-Control', 'no-store');
     }
@@ -96,6 +98,7 @@ class EmbedController extends Controller
                 'floor_code' => $floor['floor_code'],
                 'name' => $floor['name'] ?? $floor['floor_code'],
                 'elevation_m' => $floor['elevation_m'] ?? 0,
+                'model_url' => $floor['model']['url'] ?? null,
                 'plan' => isset($floor['plan']['url']) ? array_intersect_key($floor['plan'], array_flip(['url', 'width_px', 'height_px', 'metres_per_pixel', 'world_origin_x_m', 'world_origin_y_m'])) : null,
             ], $package['floors']),
             'nodes' => DB::table('map_nodes')->where('mall_map_id', $mallMap->id)->orderBy('node_code')->get()

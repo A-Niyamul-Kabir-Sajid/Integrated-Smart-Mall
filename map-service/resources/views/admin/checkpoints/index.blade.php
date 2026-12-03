@@ -29,7 +29,7 @@
 @forelse ($rows as $mallRef => $checkpoints)
     <div class="card">
         <h2>Mall <code>{{ $mallRef }}</code></h2>
-        <table>
+        <x-scroll-table label="QR checkpoints">
             <thead><tr><th>Code</th><th>Where</th><th>QR</th><th></th></tr></thead>
             <tbody>
             @foreach ($checkpoints as $row)
@@ -58,7 +58,7 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </x-scroll-table>
     </div>
 @empty
     <div class="card"><p class="muted">No QR codes yet. Give a map a mall on the <a href="{{ route('admin.maps.index') }}">Maps</a> page and publish it; its QR checkpoints appear here.</p></div>
