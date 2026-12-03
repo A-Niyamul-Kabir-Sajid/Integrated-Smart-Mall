@@ -11,6 +11,7 @@
 
     const TEXT = {
         en: {
+            indoor: 'Indoor navigation', directory: 'Directory', search: 'Find a destination', noMatch: 'No matching destinations', loadingModel: 'Loading 3D floor…', modelFailed: '3D unavailable. Showing the floor plan.',
             from: 'From', to: 'To', stepFree: 'Step-free', go: 'Show route', fit: 'Fit', ar: 'View in AR', openAr: 'Open AR in a new tab',
             chooseStart: 'Where are you?', chooseDest: 'Where to?', qr: 'QR codes', shops: 'Shops', facilities: 'Facilities', nearest: 'Nearest', points: 'Places',
             shop: 'Shop', min: 'min', m: 'm', s: 's', loading: 'Loading the map…', failed: 'Something went wrong. Try again.',
@@ -19,6 +20,7 @@
             types: { toilet: 'Toilet', prayer_room: 'Prayer room', atm: 'ATM', exit: 'Exit', information: 'Information desk', baby_care: 'Baby care', first_aid: 'First aid', parking: 'Parking' },
         },
         bn: {
+            indoor: 'ভেতরের পথনির্দেশ', directory: 'স্থানের তালিকা', search: 'গন্তব্য খুঁজুন', noMatch: 'কোনো গন্তব্য পাওয়া যায়নি', loadingModel: 'থ্রিডি তলা লোড হচ্ছে…', modelFailed: 'থ্রিডি পাওয়া যায়নি। তলার নকশা দেখানো হচ্ছে।',
             from: 'কোথা থেকে', to: 'কোথায়', stepFree: 'সিঁড়ি ছাড়া', go: 'পথ দেখাও', fit: 'পুরো ম্যাপ', ar: 'এআর-এ দেখুন', openAr: 'নতুন ট্যাবে এআর খুলুন',
             chooseStart: 'আপনি কোথায় আছেন?', chooseDest: 'কোথায় যাবেন?', qr: 'কিউআর কোড', shops: 'দোকান', facilities: 'সুবিধা', nearest: 'সবচেয়ে কাছের', points: 'স্থান',
             shop: 'দোকান', min: 'মিনিট', m: 'মিটার', s: 'সেকেন্ড', loading: 'ম্যাপ লোড হচ্ছে…', failed: 'কিছু একটা ভুল হয়েছে। আবার চেষ্টা করুন।',
@@ -141,7 +143,70 @@
         $('steps').dataset.empty = t('pick');
     }
 
+    function renderDirectory() {
+        const list = $('directory');
+        list.replaceChildren();
+        const query = $('search').value.trim().toLocaleLowerCase();
+        for (const entry of $('to').options) {
+            if (!entry.value || !entry.textContent.toLocaleLowerCase().includes(query)) continue;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = entry.textContent;
+            button.setAttribute('aria-pressed', String(entry.selected));
+            button.addEventListener('click', () => {
+                $('to').value = entry.value;
+                $('to').dispatchEvent(new Event('change'));
+                if ($('from').value) askRoute();
+                else $('from').focus();
+            });
+            list.appendChild(button);
+        }
+        if (!list.children.length) list.textContent = t('noMatch');
+    }
+
+    let wantsModel = false;
+    let activeModel = null;
+    let modelRequest = 0;
+    function showPlan() {
+        modelRequest++;
+        activeModel?.dispose();
+        activeModel = null;
+        $('scene').hidden = true;
+        $('flat').setAttribute('aria-pressed', 'true');
+        $('model').setAttribute('aria-pressed', 'false');
+        $('model-status').textContent = '';
+    }
+
+    async function selectView(useModel) {
+        wantsModel = useModel;
+        showPlan();
+        const url = state.data?.floors.find(f => f.floor_code === state.floor)?.model_url;
+        $('model').disabled = !url;
+        if (!useModel || !url) return;
+        const request = modelRequest;
+        $('model-status').textContent = t('loadingModel');
+        try {
+            const { loadFloorScene } = await import('./floor-scene.js');
+            if (request !== modelRequest) return;
+            const model = await loadFloorScene($('scene'), url);
+            if (request !== modelRequest) { model.dispose(); return; }
+            activeModel = model;
+            $('scene').hidden = false;
+            model.mount();
+            model.route(state.route?.path, state.floor);
+            $('flat').setAttribute('aria-pressed', 'false');
+            $('model').setAttribute('aria-pressed', 'true');
+            $('model-status').textContent = '';
+        } catch {
+            if (request !== modelRequest) return;
+            wantsModel = false;
+            showPlan();
+            $('model-status').textContent = t('modelFailed');
+        }
+    }
+
     // ---- route ------------------------------------------------------------
+    let routeRequest = 0;
     async function askRoute(options = {}) {
         const from = $('from').value;
         const to = $('to').value;
@@ -149,10 +214,13 @@
             showSummary(t('pick'));
             return;
         }
-        const stops = !options.quiet && config.to.length > 1 && to === config.to[0] ? config.to : [to];
+        if (options.quiet && $('go').disabled) return;
+        const request = ++routeRequest;
+        const stops = config.to.length > 1 && to === config.to[0] ? config.to : [to];
         $('go').disabled = true;
         try {
             const route = await call(config.routeUrl, { from, to: stops, step_free: $('step-free').checked ? 1 : 0, cost: config.cost });
+            if (request !== routeRequest) return;
             const changed = options.quiet && state.route && JSON.stringify(route.path) !== JSON.stringify(state.route.path);
             if (options.quiet && !changed) return;
             state.route = route;
@@ -163,6 +231,7 @@
             post('route', { total: route.total, floors: route.floors, from: route.from, to: route.to, step_free: route.step_free });
             scheduleRefresh();
         } catch (error) {
+            if (request !== routeRequest) return;
             if (options.quiet && error.reason !== 'unreachable' && error.reason !== 'session') return;
             state.route = null;
             showArButton();
@@ -171,7 +240,7 @@
             $('steps').innerHTML = '';
             post('error', { reason: error.reason, message: error.message });
         } finally {
-            $('go').disabled = false;
+            if (request === routeRequest) $('go').disabled = false;
         }
     }
 
@@ -307,6 +376,7 @@
         state.floor = code;
         if (changed) {
             fit();
+            selectView(wantsModel);
             post('floor', { floor: code });
         }
         if (redraw) render();
@@ -328,6 +398,7 @@
     }
 
     function render() {
+        activeModel?.route(state.route?.path, state.floor);
         const svg = $('map');
         [...svg.childNodes].forEach((child) => { if (child.nodeName !== 'title') svg.removeChild(child); });
         const code = state.floor;
@@ -494,12 +565,18 @@
         state.data.signs = state.data.signs || {};
         state.data.labels = state.data.labels || {};
         fillForm();
+        renderDirectory();
+        $('browse').open = !window.matchMedia('(max-width: 640px)').matches;
+        $('search').addEventListener('input', () => { $('browse').open = true; renderDirectory(); });
+        $('flat').addEventListener('click', () => selectView(false));
+        $('model').addEventListener('click', () => selectView(true));
         bindPanZoom();
         setFloor(startFloor() ?? state.data.floors[0].floor_code, false);
         render();
         $('ask').addEventListener('submit', (event) => { event.preventDefault(); askRoute(); });
         $('from').addEventListener('change', () => { if (!state.route) render(); });
         $('to').addEventListener('change', showArButton);
+        $('to').addEventListener('change', renderDirectory);
         $('ar').addEventListener('click', openAr);
         checkAr().then((supported) => { state.ar = supported; showArButton(); });
         $('app').setAttribute('aria-busy', 'false');

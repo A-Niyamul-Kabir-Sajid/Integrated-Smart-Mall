@@ -22,6 +22,7 @@ Manual checks prove what a person sees. The automatic suite proves the same rule
 | Same suite on PostgreSQL (needs Docker running) | `composer test:pgsql` |
 | Code style (fix) | `vendor/bin/pint --dirty --format agent` |
 | Code style check plus suite | `composer ci` |
+| Visitor directory, unavailable 3D model and floor switching (manual guide 43, installed Chromium browser) | `node --test map-service/tests/js/visitor-map.test.mjs` |
 | Dependency advisories | `composer audit` |
 | Documentation links | `python DOCS/maintenance/validate_docs.py` |
 | Map pipeline, inside Blender (needs Blender 4.2+, about 15 s) | `& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --factory-startup --python-exit-code 1 -P tests/Blender/test_ism_map.py` |

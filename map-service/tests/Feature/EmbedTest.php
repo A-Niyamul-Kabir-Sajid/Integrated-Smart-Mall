@@ -98,11 +98,16 @@ class EmbedTest extends TestCase
     {
         $page = $this->get($this->link(['from' => 'node:G-C01', 'to' => ['unit:1-205', 'facility:Prayer room'], 'step_free' => true, 'lang' => 'bn']))
             ->assertOk()
-            ->assertHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors http://127.0.0.1:8000")
             ->assertHeader('Referrer-Policy', 'no-referrer')
             ->assertHeaderMissing('X-Frame-Options')
             ->assertSee('<html lang="bn">', false)
             ->assertDontSee($this->plain);
+
+        preg_match('/<script type="importmap" nonce="([^"]+)"/', $page->getContent(), $match);
+        $this->assertNotEmpty($match[1] ?? null);
+        $page->assertHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-{$match[1]}' https://cdn.jsdelivr.net/npm/three@0.170.0/; connect-src 'self' blob: data:; frame-ancestors http://127.0.0.1:8000")
+            ->assertSee('id="directory"', false)
+            ->assertSee('id="model"', false);
 
         $config = $this->config($page);
         $this->assertSame('node:G-C01', $config['from']);
@@ -143,6 +148,8 @@ class EmbedTest extends TestCase
             ->assertJsonPath('data.labels.G-F-Toilets-G', 'Toilets G')
             ->assertJsonCount(19, 'data.nodes');
         $this->assertStringContainsString('signature=', $data->json('data.floors.0.plan.url'));
+        $this->get($data->json('data.floors.0.model_url'))->assertOk();
+        $this->get(str_replace('signature=', 'signature=x', $data->json('data.floors.0.model_url')))->assertForbidden();
         $this->assertCount(18, $data->json('data.edges'));
 
         $slug = Checkpoint::query()->where('checkpoint_code', 'G-C01')->value('public_slug');
