@@ -53,13 +53,14 @@ class AnnotationStore
      * @param  list<array<string, mixed>>  $items
      * @return list<Annotation>
      */
-    public function replaceAll(MallMap $map, array $items): array
+    public function replaceAll(MallMap $map, array $items, ?int $revision = null): array
     {
         $validator = validator(['annotations' => $items], ['annotations' => ['present', 'array', 'max:500']] + self::rules('annotations.*.'));
         $validator->validate();
         $this->checkFloors($map, array_map(fn (array $item): ?string => $item['floor_code'] ?? null, $items), 'annotations');
 
-        return DB::transaction(function () use ($map, $items): array {
+        return DB::transaction(function () use ($map, $items, $revision): array {
+            $this->advanceRevision($map, $revision);
             $existing = $map->annotations()->get()->keyBy('code');
             $kept = [];
             $saved = [];
@@ -71,7 +72,7 @@ class AnnotationStore
             }
             foreach ($existing as $code => $annotation) {
                 if (! in_array($code, $kept, true)) {
-                    $this->delete($annotation);
+                    $this->remove($annotation);
                 }
             }
 
@@ -88,7 +89,11 @@ class AnnotationStore
     {
         $this->checkFloors($map, [$item['floor_code'] ?? null]);
 
-        return DB::transaction(fn (): Annotation => $this->write($map, new Annotation, $this->freeCode($map, null, []), $item, 'image'));
+        return DB::transaction(function () use ($map, $item): Annotation {
+            $this->advanceRevision($map);
+
+            return $this->write($map, new Annotation, $this->freeCode($map, null, []), $item, 'image');
+        });
     }
 
     /**
@@ -100,13 +105,37 @@ class AnnotationStore
     {
         $this->checkFloors($annotation->mallMap, [$item['floor_code'] ?? null]);
 
-        return DB::transaction(fn (): Annotation => $this->write($annotation->mallMap, $annotation, $annotation->code, $item, 'image'));
+        return DB::transaction(function () use ($annotation, $item): Annotation {
+            $map = $annotation->mallMap;
+            $this->advanceRevision($map);
+            $annotation->refresh();
+
+            return $this->write($map, $annotation, $annotation->code, $item, 'image');
+        });
     }
 
     public function delete(Annotation $annotation): void
     {
+        DB::transaction(function () use ($annotation): void {
+            $this->advanceRevision($annotation->mallMap);
+            $this->remove($annotation->refresh());
+        });
+    }
+
+    private function advanceRevision(MallMap $map, ?int $expected = null): void
+    {
+        $query = $map->newQuery()->whereKey($map->id);
+        if ($expected !== null) {
+            $query->where('annotation_revision', $expected);
+        }
+        abort_unless($query->increment('annotation_revision') === 1, 409, 'The annotations changed since this editor loaded them.');
+    }
+
+    private function remove(Annotation $annotation): void
+    {
         if ($annotation->image_path !== null) {
-            Storage::disk('local')->delete($annotation->image_path);
+            $path = $annotation->image_path;
+            DB::afterCommit(fn () => Storage::disk('local')->delete($path));
         }
         $annotation->delete();
     }
@@ -149,7 +178,7 @@ class AnnotationStore
         $annotation->save();
 
         if ($oldImage !== null && $oldImage !== $imagePath) {
-            Storage::disk('local')->delete($oldImage);
+            DB::afterCommit(fn () => Storage::disk('local')->delete($oldImage));
         }
 
         return $annotation;

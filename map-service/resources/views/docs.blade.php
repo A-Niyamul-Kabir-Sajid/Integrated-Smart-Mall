@@ -42,17 +42,17 @@
 
 <h2 id="auth">Keys and abilities</h2>
 <p>Send the key as <code>Authorization: Bearer ism_...</code> or <code>X-Api-Key: ism_...</code>. The key is checked before anything else, so a wrong key learns nothing about which maps exist. Only published maps are visible.</p>
-<table>
+<x-scroll-table label="API key abilities">
     <thead><tr><th>Ability</th><th>Allows</th></tr></thead>
     <tbody>
     @foreach ($abilities as $ability => $description)
         <tr><td><code>{{ $ability }}</code></td><td>{{ $description }}@if ($ability === 'maps:read'), routes, QR scans and embed links @endif</td></tr>
     @endforeach
     </tbody>
-</table>
+</x-scroll-table>
 
 <h2 id="endpoints">Endpoints</h2>
-<table>
+<x-scroll-table label="API endpoints">
     <thead><tr><th>Request</th><th>Ability</th><th>Answer</th></tr></thead>
     <tbody>
         <tr><td><span class="method">GET</span><code>/malls/{mall}</code></td><td><code>maps:read</code></td><td>The mall's published map (<code>id</code>, <code>name</code>, <code>floor_codes</code>, <code>stats</code>) and its <code>places</code>: floors, units, facilities, facility types, end points, QR codes</td></tr>
@@ -68,11 +68,11 @@
         <tr><td><span class="method">GET</span><code>/maps/{id}/annotations</code></td><td><code>maps:read</code></td><td>Shop signs and advertisements placed in 3D; filters <code>floor</code>, <code>unit_code</code>, <code>kind</code></td></tr>
         <tr><td><span class="method">POST PUT DELETE</span><code>/maps/{id}/annotations[/{code}]</code></td><td><code>annotations:write</code></td><td>Create, change or delete a sign or advertisement</td></tr>
     </tbody>
-</table>
+</x-scroll-table>
 
 <h2 id="places">Places</h2>
 <p>Starts and destinations are written <code>kind:value</code>. The places endpoints list them with this form in <code>place</code>.</p>
-<table>
+<x-scroll-table label="Route places">
     <thead><tr><th>Place</th><th>Means</th></tr></thead>
     <tbody>
         <tr><td><code>checkpoint:&lt;slug&gt;</code></td><td>Where the visitor stands at a scanned QR code (the slug printed in the code)</td></tr>
@@ -82,7 +82,7 @@
         <tr><td><code>point:k7m2x9q4ab</code></td><td>A point an administrator added (a node, shop entrance, facility or QR code); the unique key is shown on the map's Points and paths page and in the 3D editor, and stays the same for new map versions of the mall. Places list them under <code>end_points</code> with their <code>kind</code>.</td></tr>
         <tr><td><code>node:G-N0001</code></td><td>One point of the navigation graph</td></tr>
     </tbody>
-</table>
+</x-scroll-table>
 
 <h2 id="routes">Routes</h2>
 <p>Parameters (query string or JSON body):</p>
@@ -143,7 +143,7 @@ Authorization: Bearer ism_...
 
 <h2 id="messages">Embed messages</h2>
 <p>The embedded map tells your page what happens with <code>postMessage</code> (sent only to the key's allowed origins). Every message has <code>source: "ism-map"</code> and <code>mapId</code>.</p>
-<table>
+<x-scroll-table label="Embed messages">
     <thead><tr><th>Type</th><th>Sent when</th><th>Fields</th></tr></thead>
     <tbody>
         <tr><td><code>ism-map:ready</code></td><td>The map has loaded</td><td><code>floors</code>, <code>name</code></td></tr>
@@ -151,7 +151,7 @@ Authorization: Bearer ism_...
         <tr><td><code>ism-map:floor</code></td><td>Another floor is shown</td><td><code>floor</code></td></tr>
         <tr><td><code>ism-map:error</code></td><td>A route or the map could not be loaded</td><td><code>reason</code> (<code>unknown_place</code>, <code>unreachable</code>, <code>session</code>, ...), <code>message</code></td></tr>
     </tbody>
-</table>
+</x-scroll-table>
 <p>Your page can steer the map (messages from other origins are ignored):</p>
 <pre><code>const frame = document.querySelector('iframe').contentWindow;
 frame.postMessage({type: 'ism-map:navigate', from: 'checkpoint:k3j9x2m1q8wa', to: 'facility-type:toilet', stepFree: true}, '{{ url('/') }}');
@@ -179,7 +179,7 @@ window.addEventListener('message', (event) => {
 <p><code>status</code> is <code>closed</code> or <code>open</code>; <code>both_ways</code> defaults to true. Node codes come from the map package. 422 when the two nodes are not joined by a walkway.</p>
 
 <h2 id="errors">Errors and limits</h2>
-<table>
+<x-scroll-table label="HTTP statuses">
     <thead><tr><th>Status</th><th>Means</th></tr></thead>
     <tbody>
         <tr><td>401</td><td>No key, or a key that is unknown, revoked or expired</td></tr>
@@ -189,7 +189,7 @@ window.addEventListener('message', (event) => {
         <tr><td>422</td><td>Validation failed (<code>errors</code> per field), with <code>reason</code> <code>unknown_place</code>, <code>unreachable</code> or <code>no_origins</code> where it applies</td></tr>
         <tr><td>429</td><td>Too many requests: {{ $perMinute }} per minute per key</td></tr>
     </tbody>
-</table>
+</x-scroll-table>
 
 <h2 id="frame">Coordinates</h2>
 <p>All positions are in the map's frame <code>ism-mall-local-v1</code>: metres, x and y horizontal, z up, headings in degrees counterclockwise from +x. Floor models (glTF) are Y-up: <code>(x, z, -y)</code>. Plan images have pixel (0,0) at the top-left corner at <code>(world_origin_x_m, world_origin_y_m)</code>, <code>metres_per_pixel</code> per pixel, no rotation.</p>

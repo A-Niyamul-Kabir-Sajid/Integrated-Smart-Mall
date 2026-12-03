@@ -47,6 +47,19 @@ class RouteApiTest extends TestCase
             ->assertJsonPath('data.total.length_m', 37);
     }
 
+    public function test_the_instructions_announce_each_requested_stop_even_when_places_share_a_node(): void
+    {
+        $route = $this->withToken($this->key)->postJson('/api/v1/malls/demo-mall/routes', [
+            'from' => 'node:G-C01',
+            'to' => ['node:G-C01', 'unit:1-205', 'node:E-1-205'],
+        ])->assertOk()->json('data');
+
+        $announcements = array_values(array_filter($route['steps'], fn (array $step): bool => in_array($step['type'], ['stop', 'arrive'], true)));
+        $this->assertSame(['stop', 'stop', 'arrive'], array_column($announcements, 'type'));
+        $this->assertSame(['Stop at G-C01.', 'Stop at Shop 1-205.', 'Arrive at E-1-205.'], array_column($announcements, 'instruction'));
+        $this->assertSame(array_column($route['to'], 'node_code'), array_column($announcements, 'node_code'));
+    }
+
     public function test_bad_route_questions_get_422_with_a_reason(): void
     {
         $this->withToken($this->key)->postJson('/api/v1/malls/demo-mall/routes', ['to' => 'unit:G-101'])

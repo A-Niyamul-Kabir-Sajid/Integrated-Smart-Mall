@@ -19,6 +19,7 @@ class PackageImporter
         private GraphBuilder $graph,
         private MapPublisher $publisher,
         private MapEditService $edits,
+        private NodeCatalog $nodes,
     ) {}
 
     /**
@@ -148,9 +149,9 @@ class PackageImporter
     }
 
     /**
-     * A new version of a mall's map keeps the administrators' points, paths
-     * and changes to the graph (and their keys) of the mall's published map,
-     * or else of its newest map that has any.
+     * A new version of a mall's map keeps the administrators' points, paths,
+     * changes to the graph (and their keys) and node names of the mall's
+     * published map, or else of its newest map that has any.
      */
     private function copyEndPoints(MallMap $map): void
     {
@@ -158,12 +159,13 @@ class PackageImporter
             return;
         }
         $source = MallMap::query()->where('mall_ref', $map->mall_ref)->whereKeyNot($map->id)
-            ->where(fn ($query) => $query->whereHas('endPoints')->orWhereHas('paths')->orWhereHas('graphEdits'))
+            ->where(fn ($query) => $query->where('status', 'published')->orWhereHas('endPoints')->orWhereHas('paths')->orWhereHas('graphEdits')->orWhereHas('nodeNames'))
             ->orderByRaw("case when status = 'published' then 0 else 1 end")
             ->latest('created_at')
             ->first();
         if ($source !== null) {
             $this->edits->copyInto($source, $map);
+            $this->nodes->copyInto($source, $map);
         }
     }
 

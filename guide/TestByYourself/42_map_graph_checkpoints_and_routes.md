@@ -119,6 +119,8 @@ $one = "<slug of 1-C01>"
 
 **Expect:** two `legs`; the steps contain **Stop at Shop G-101.** and end with **Arrive at the nearest toilet.**
 
+With the same reader key, run `curl.exe -s -G -H "Authorization: Bearer $read" --data-urlencode "from=checkpoint:$g" --data-urlencode "to[]=checkpoint:$g" --data-urlencode "to[]=unit:G-101" --data-urlencode "to[]=unit:G-101" "http://127.0.0.1:8100/api/v1/malls/niagara-city-mall/routes"`. Expect a stop at the starting sign, a stop at Shop G-101, then arrival at Shop G-101. The first and last legs have zero distance. Removing the key must return 401. Covered by `map-service/tests/Feature/RouteApiTest.php`.
+
 5. Places: `curl.exe -s -H "Authorization: Bearer $read" "$api/malls/niagara-city-mall"`
 
 **Expect:** the published map with `places`: floors G and 1, units `1-105`, `G-101`, `G-201`, the facility "Toilets G West", the type `toilet`, and the four QR codes with their `checkpoint:` places.

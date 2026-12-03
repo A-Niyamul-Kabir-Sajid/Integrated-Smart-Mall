@@ -125,9 +125,11 @@ class EmbedService
     /**
      * The Content-Security-Policy of the embed page: only the key's origins may frame it.
      */
-    public function contentSecurityPolicy(ApiKey $key): string
+    public function contentSecurityPolicy(ApiKey $key, ?string $nonce = null): string
     {
-        return "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors ".implode(' ', $key->origins());
+        $modules = $nonce === null ? '' : " 'nonce-{$nonce}' https://cdn.jsdelivr.net/npm/three@0.170.0/";
+
+        return "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'{$modules}; connect-src 'self' blob: data:; frame-ancestors ".implode(' ', $key->origins());
     }
 
     /**

@@ -6,6 +6,7 @@ use App\Models\Annotation;
 use App\Models\ApiKey;
 use App\Models\MallMap;
 use App\Models\User;
+use App\Services\MapEditService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
@@ -32,6 +33,21 @@ class AdminTest extends TestCase
         $this->get('/admin/api-keys')->assertRedirect('/login');
         $this->getJson("/admin/maps/{$map->id}/package")->assertUnauthorized();
         $this->putJson("/admin/maps/{$map->id}/annotations", ['annotations' => []])->assertUnauthorized();
+    }
+
+    public function test_admin_can_preview_a_private_raw_scan_from_the_maps_page(): void
+    {
+        Storage::disk('local')->put('scans/Stairs demo.glb', 'scan bytes');
+        Storage::disk('local')->put('scans/notes.txt', 'private notes');
+        $preview = '/admin/scans/Stairs%20demo.glb';
+
+        $this->get($preview)->assertRedirect('/login');
+        $this->get($preview.'/model')->assertRedirect('/login');
+        $this->actingAs($this->admin)->get('/admin/maps')->assertSee($preview)->assertDontSee('notes.txt');
+        $this->get($preview)->assertOk()->assertSee($preview.'/model');
+        $this->get($preview.'/model')->assertOk()->assertHeader('Content-Type', 'model/gltf-binary')->assertStreamedContent('scan bytes');
+        $this->get('/admin/scans/Missing.glb')->assertNotFound();
+        $this->get('/admin/scans/notes.txt/model')->assertNotFound();
     }
 
     public function test_sign_in_with_the_right_password_only(): void
@@ -71,7 +87,7 @@ class AdminTest extends TestCase
         $this->actingAs($this->admin)->getJson("/admin/maps/{$map->id}/package")->assertOk()->assertJsonStructure(['file_urls' => ['floors/G_model.glb']]);
         $this->actingAs($this->admin)->getJson("/admin/maps/{$map->id}/annotations")->assertOk()->assertJsonCount(2, 'annotations');
 
-        $this->actingAs($this->admin)->putJson("/admin/maps/{$map->id}/annotations", ['annotations' => [
+        $this->actingAs($this->admin)->putJson("/admin/maps/{$map->id}/annotations", ['revision' => 0, 'annotations' => [
             $this->annotationPayload(['id' => 'ann-0001', 'text' => 'Cafe Aroma']),
             $this->annotationPayload(['id' => 'ann-0003', 'kind' => 'advertisement', 'width_m' => 0.8, 'mount' => 'floor', 'lift_m' => 0.1, 'text' => 'Winter Sale', 'image' => self::PNG_DATA_URL]),
         ]])
@@ -90,14 +106,32 @@ class AdminTest extends TestCase
         $map = MallMap::factory()->create();
         Annotation::factory()->for($map)->create(['code' => 'ann-0001', 'text' => 'Keep me']);
 
-        $this->actingAs($this->admin)->putJson("/admin/maps/{$map->id}/annotations", ['annotations' => [$this->annotationPayload(['text' => ''])]])
+        $this->actingAs($this->admin)->putJson("/admin/maps/{$map->id}/annotations", ['revision' => 0, 'annotations' => [$this->annotationPayload(['text' => ''])]])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['annotations.0.text']);
-        $this->actingAs($this->admin)->putJson("/admin/maps/{$map->id}/annotations", ['annotations' => [$this->annotationPayload(['floor_code' => 'X9'])]])
+        $this->actingAs($this->admin)->putJson("/admin/maps/{$map->id}/annotations", ['revision' => 0, 'annotations' => [$this->annotationPayload(['floor_code' => 'X9'])]])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['annotations.0.floor_code']);
 
         $this->assertSame(['Keep me'], $map->annotations()->pluck('text')->all());
+    }
+
+    public function test_a_stale_editor_cannot_overwrite_a_saved_edit_or_an_api_change(): void
+    {
+        $map = $this->pilotMap();
+        $url = route('admin.maps.annotations', $map);
+        $editor = $this->actingAs($this->admin);
+        $revision = $editor->getJson($url)->assertOk()->json('revision');
+        $input = ['revision' => $revision, 'annotations' => [$this->annotationPayload(['text' => 'East lobby'])]];
+        $latest = $editor->putJson($url, $input)->assertOk()->json('revision');
+        $editor->putJson($url, ['revision' => $revision, 'annotations' => []])->assertConflict();
+        $editor->putJson($url, ['annotations' => []])->assertUnprocessable()->assertJsonValidationErrors('revision');
+        $this->assertSame('East lobby', $map->annotations()->sole()->text);
+
+        [, $key] = $this->apiKey(['maps:read', 'annotations:write']);
+        $editor->withToken($key)->postJson("/api/v1/maps/{$map->id}/annotations", $this->annotationPayload(['text' => 'West lobby']))->assertCreated();
+        $editor->putJson($url, ['revision' => $latest, 'annotations' => []])->assertConflict();
+        $editor->getJson($url)->assertOk()->assertJsonCount(2, 'annotations');
     }
 
     public function test_publish_unpublish_and_delete(): void
@@ -111,6 +145,31 @@ class AdminTest extends TestCase
         $this->actingAs($this->admin)->delete("/admin/maps/{$map->id}")->assertRedirect('/admin/maps');
         $this->assertDatabaseCount('mall_maps', 0);
         Storage::disk('local')->assertMissing($map->storage_dir.'/map_package.json');
+    }
+
+    public function test_the_maps_page_counts_what_each_map_has_now_and_warns_which_map_a_publish_replaces(): void
+    {
+        $live = $this->pilotMap('demo-mall');
+        app(MapEditService::class)->createPoint($live, ['kind' => 'checkpoint', 'name' => 'Kiosk pillar', 'floor_code' => 'G', 'x' => 12.0, 'y' => 1.0, 'checkpoint_code' => 'G-C77', 'qr_yaw' => 90]);
+        $draft = $this->pilotMap('demo-mall', publish: false);
+        $draft->update(['name' => 'Pilot mall v2']);
+        $loose = MallMap::factory()->draft()->create(['name' => 'Loose map', 'mall_ref' => null]);
+        $edges = $this->actingAs($this->admin)->getJson(route('admin.maps.graph', $live))->json('edges');
+        $walkways = count(array_filter($edges, fn (array $edge): bool => ! $edge['connector']));
+
+        $page = $this->actingAs($this->admin)->get('/admin/maps')->assertOk();
+        // QR codes are counted as they are now (2 from the package and 1 added), not as the package said.
+        $page->assertSee('<b>3</b> QR codes', false)->assertSee("<b>{$walkways}</b> walkways", false)->assertSee('<b>1</b> points', false)
+            ->assertSee('data-confirm="Publish Pilot mall v2 for mall demo-mall? Pilot mall goes back to draft."', false)
+            ->assertSee('<option value="demo-mall">', false)->assertSee('no mall');
+
+        $this->actingAs($this->admin)->patch("/admin/maps/{$draft->id}/status", ['status' => 'published'])
+            ->assertSessionHas('status', '“Pilot mall v2” is now the published map of mall demo-mall. “Pilot mall” went back to draft.');
+        $this->assertFalse($live->fresh()->isPublished());
+        $this->actingAs($this->admin)->patch("/admin/maps/{$loose->id}/status", ['status' => 'published'])
+            ->assertSessionHas('status', '“Loose map” is now visible through the API. It belongs to no mall, so the Smart Mall app cannot find it: use Set mall.');
+        $this->actingAs($this->admin)->patch("/admin/maps/{$loose->id}/status", ['status' => 'draft'])
+            ->assertSessionHas('status', '“Loose map” is hidden from the API.');
     }
 
     public function test_an_admin_creates_a_key_sees_it_once_and_revokes_it(): void

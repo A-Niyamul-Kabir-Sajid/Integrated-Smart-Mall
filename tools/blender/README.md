@@ -161,11 +161,11 @@ Timing uses scene custom properties (Scene properties > Custom Properties): `ism
 
 ## The first real scan with demonstration markers
 
-`tools/blender/work/scans/Scaniverse 2026-11-22 151619.glb` (iPhone LiDAR, Scaniverse, 275k triangles) is one L-shaped corridor, about 1.5 m wide and 16 m long, opening east at its north end into a room about 6 m deep. It is used as floor `G` of the demo mall `niagara-city-mall`, with markers placed by a script instead of by hand: [samples/pilot_ground_markers.py](samples/pilot_ground_markers.py). The places are **demonstration only** (chosen from the plan image and the scanned walls, not from the real building); the unit codes are the demo mall's `G-01` to `G-04`, so "Show on map" works in the Smart Mall app.
+`map-service/storage/app/private/scans/Scaniverse 2026-11-22 151619.glb` (iPhone LiDAR, Scaniverse, 275k triangles) is one L-shaped corridor, about 1.5 m wide and 16 m long, opening east at its north end into a room about 6 m deep. It is used as floor `G` of the demo mall `niagara-city-mall`, with markers placed by a script instead of by hand: [samples/pilot_ground_markers.py](samples/pilot_ground_markers.py). The places are **demonstration only** (chosen from the plan image and the scanned walls, not from the real building); the unit codes are the demo mall's `G-01` to `G-04`, so "Show on map" works in the Smart Mall app.
 
 ```powershell
 $work = "tools/blender/work/real-ground"
-& $blender -b --factory-startup -P tools/blender/ism_map.py -- prepare --blend $work/mall.blend --scan "tools/blender/work/scans/Scaniverse 2026-11-22 151619.glb" --floor G --elevation 0 --name "Ground floor"
+& $blender -b --factory-startup -P tools/blender/ism_map.py -- prepare --blend $work/mall.blend --scan "map-service/storage/app/private/scans/Scaniverse 2026-11-22 151619.glb" --floor G --elevation 0 --name "Ground floor"
 & $blender -b --factory-startup -P tools/blender/ism_map.py -- draft-graph --blend $work/mall.blend --floor G
 & $blender -b $work/mall.blend --factory-startup --python-exit-code 1 -P tools/blender/samples/pilot_ground_markers.py
 & $blender -b --factory-startup -P tools/blender/ism_map.py -- export --blend $work/mall.blend --out $work/package

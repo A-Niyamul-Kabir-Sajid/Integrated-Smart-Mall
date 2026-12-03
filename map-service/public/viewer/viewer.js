@@ -6,9 +6,16 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import * as A from './annotations.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import * as A from './annotations.js?v=2';
+import * as G from './graph-tools.js';
 
-const NODE_COLOURS = { junction: 0xd7263d, checkpoint: 0x1c63d9, entrance: 0x16954a, connector: 0x7e3bc4, facility: 0xe67e19 };
+/** The colours of the editor's drawing, from the indoor theme's --map-* tokens (decision D-027). */
+const COLOURS = G.sceneColours((token) => getComputedStyle(document.documentElement).getPropertyValue(token));
+const NODE_COLOURS = { junction: COLOURS.walk, checkpoint: COLOURS.qr, entrance: COLOURS.shop, connector: COLOURS.lift, facility: COLOURS.facility };
+const NODE_TYPE_NAMES = { junction: 'junction', entrance: 'shop entrance', facility: 'facility', checkpoint: 'QR code spot', connector: 'lift, escalator or stairs stop', endpoint: 'point' };
 const $ = (id) => document.getElementById(id);
 
 const params = new URLSearchParams(location.search);
@@ -20,6 +27,7 @@ const service = params.get('map')
         endPointsUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/end-points`,
         pathsUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/paths`,
         graphUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/graph`,
+        nodeNamesUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/node-names`,
     }
     : null;
 
@@ -29,7 +37,8 @@ const state = {
     graph: null,
     graphNodes: new Map(),
     overlay: { edges: [] },
-    editObjects: [],
+    markers: [],
+    labelMode: 'names',
     previewObjects: [],
     pending: null,
     pkg: null,
@@ -56,20 +65,106 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 host.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0f141c);
+scene.background = new THREE.Color(COLOURS.scene);
+scene.fog = new THREE.FogExp2(COLOURS.scene, 0.004);
 const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 2000);
 camera.position.set(10, 12, 14);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.1;
+controls.addEventListener('change', () => scheduleDeclutter());
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x445066, 1.6));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa7ba, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4);
 sun.position.set(20, 40, 10);
 scene.add(sun);
 
-const grid = new THREE.GridHelper(40, 40, 0x2f3b4d, 0x1d2532);
+const grid = new THREE.GridHelper(40, 40, COLOURS.gridMajor, COLOURS.grid);
+grid.material.transparent = true;
+grid.material.opacity = 0.9;
 scene.add(grid);
+
+// ---------------------------------------------------------------------------
+// Drawing (D-027): walkways as lines and nodes as dots in clear colours,
+// each with a white outline so they read on the light scene and on the scan.
+// ---------------------------------------------------------------------------
+
+const lineMaterials = new Set();
+
+// The scene is drawn only when something changed (the camera moved, or the
+// map, a layer or a selection changed): an idle editor costs nothing.
+let renderQueued = true;
+
+function requestRender() {
+    renderQueued = true;
+}
+
+/**
+ * Outlined line segments: a wider white casing under the coloured core, as
+ * on a printed map, drawn over the scan so the graph is never hidden behind a
+ * wall.
+ *
+ * @param {THREE.Vector3[]} points  two per segment
+ * @param {{ width?: number, casing?: number, dashed?: boolean, opacity?: number }} options  widths in pixels; casing 0 draws no outline
+ */
+function casedLines(points, colour, { width = 2.4, casing = 5, dashed = false, opacity = 1 } = {}) {
+    const group = new THREE.Group();
+    if (!points.length) {
+        return group;
+    }
+    const positions = points.flatMap((p) => [p.x, p.y, p.z]);
+    const layer = (linewidth, options, renderOrder) => {
+        const material = new LineMaterial({ color: colour, linewidth, worldUnits: false, dashed, dashSize: 0.28, gapSize: 0.18, depthTest: false, fog: false, ...options });
+        material.resolution.set(host.clientWidth || 1, host.clientHeight || 1);
+        lineMaterials.add(material);
+        const lines = new LineSegments2(new LineSegmentsGeometry().setPositions(positions), material);
+        if (dashed) {
+            lines.computeLineDistances();
+        }
+        lines.renderOrder = renderOrder;
+        return lines;
+    };
+    if (casing > 0) {
+        // The casing is solid (never dashed), so a dashed walkway still shows where it runs.
+        group.add(layer(width + casing, { color: COLOURS.casing, dashed: false, transparent: true, opacity: 0.9 * opacity, depthWrite: false }, 1));
+    }
+    // Transparent like the casing, so both are drawn in the same pass and renderOrder puts the core on top.
+    group.add(layer(width, { transparent: true, opacity }, 2));
+    return group;
+}
+
+let glowTexture = null;
+
+/** A soft round halo, shared by every dot. */
+function glowMap() {
+    if (!glowTexture) {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        gradient.addColorStop(0, 'rgba(255,255,255,1)');
+        gradient.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+        gradient.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, 64, 64);
+        glowTexture = new THREE.CanvasTexture(canvas);
+    }
+    return glowTexture;
+}
+
+/** A coloured dot on a soft white halo, drawn over the scan. */
+function haloDot(position, colour, radius = 0.09, halo = 6) {
+    const group = new THREE.Group();
+    // Transparent like the halo, so renderOrder draws the dot over it.
+    const core = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 10), new THREE.MeshBasicMaterial({ color: colour, transparent: true, depthTest: false, fog: false }));
+    core.renderOrder = 3;
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap(), color: COLOURS.casing, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false, fog: false }));
+    glow.scale.setScalar(radius * halo * 0.6);
+    glow.renderOrder = 2;
+    group.add(glow, core);
+    group.position.copy(position);
+    return group;
+}
 
 const annotationRoot = new THREE.Group();
 scene.add(annotationRoot);
@@ -79,13 +174,23 @@ function resize() {
     renderer.setSize(clientWidth, clientHeight, false);
     camera.aspect = clientWidth / Math.max(1, clientHeight);
     camera.updateProjectionMatrix();
+    for (const material of lineMaterials) {
+        material.resolution.set(clientWidth || 1, clientHeight || 1);
+    }
+    requestRender();
 }
-new ResizeObserver(resize).observe(host);
+new ResizeObserver(() => {
+    resize();
+    scheduleDeclutter();
+}).observe(host);
 resize();
 
 renderer.setAnimationLoop(() => {
-    controls.update();
-    renderer.render(scene, camera);
+    const moved = controls.update();
+    if (moved || renderQueued) {
+        renderQueued = false;
+        renderer.render(scene, camera);
+    }
 });
 
 const v3 = (mallPoint) => new THREE.Vector3(...A.mallToThree(mallPoint));
@@ -156,7 +261,18 @@ async function loadPackage(pkg, resolve, label) {
     for (const floor of pkg.floors) {
         const group = new THREE.Group();
         group.name = `floor ${floor.floor_code}`;
-        const entry = { floor, group, modelMeshes: [], graph: new THREE.Group(), checkpoints: new THREE.Group(), originalMaterials: new Map() };
+        const entry = {
+            floor,
+            group,
+            modelMeshes: [],
+            graph: new THREE.Group(),
+            checkpoints: new THREE.Group(),
+            overlay: new THREE.Group(),
+            pointMarks: new THREE.Group(),
+            qrMarks: new THREE.Group(),
+            labels: new THREE.Group(),
+            originalMaterials: new Map(),
+        };
 
         const gltf = await loader.loadAsync(resolve(floor.model.file));
         gltf.scene.traverse((object) => {
@@ -167,7 +283,7 @@ async function loadPackage(pkg, resolve, label) {
             }
         });
         group.add(gltf.scene);
-        group.add(entry.graph, entry.checkpoints);
+        group.add(entry.graph, entry.checkpoints, entry.overlay, entry.pointMarks, entry.qrMarks, entry.labels);
         scene.add(group);
         state.floors.set(floor.floor_code, entry);
     }
@@ -195,14 +311,10 @@ function clearPackage() {
 }
 
 function buildGraph(pkg, nodesByCode) {
-    const sphere = new THREE.SphereGeometry(0.09, 12, 8);
-    const materials = Object.fromEntries(Object.entries(NODE_COLOURS).map(([type, colour]) => [type, new THREE.MeshBasicMaterial({ color: colour })]));
     for (const node of pkg.nodes) {
         const entry = state.floors.get(node.floor_code);
-        const mesh = new THREE.Mesh(sphere, materials[node.node_type] ?? materials.junction);
-        mesh.position.copy(v3({ x: node.x_m, y: node.y_m, z: node.z_m + 0.05 }));
-        mesh.scale.setScalar(node.node_type === 'junction' ? 1 : 1.8);
-        entry.graph.add(mesh);
+        const colour = NODE_COLOURS[node.node_type] ?? NODE_COLOURS.junction;
+        entry.graph.add(haloDot(v3({ x: node.x_m, y: node.y_m, z: node.z_m + 0.05 }), colour, node.node_type === 'junction' ? 0.08 : 0.13));
     }
 
     const perFloor = new Map();
@@ -227,16 +339,11 @@ function buildGraph(pkg, nodesByCode) {
         }
     }
     for (const [code, points] of perFloor) {
-        const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: 0xff3b55 }));
-        lines.renderOrder = 2;
-        lines.material.depthTest = false;
-        state.floors.get(code).graph.add(lines);
+        state.floors.get(code).graph.add(casedLines(points, COLOURS.walk));
     }
     state.connectorGroup = new THREE.Group();
     if (vertical.length) {
-        const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(vertical), new THREE.LineDashedMaterial({ color: 0xb48cff, dashSize: 0.3, gapSize: 0.2 }));
-        lines.computeLineDistances();
-        state.connectorGroup.add(lines);
+        state.connectorGroup.add(casedLines(vertical, COLOURS.lift, { dashed: true, width: 2 }));
     }
     scene.add(state.connectorGroup);
 }
@@ -246,37 +353,157 @@ function buildCheckpoints(pkg) {
         const entry = state.floors.get(checkpoint.floor_code);
         const size = checkpoint.qr.physical_width_m;
         const group = new THREE.Group();
-        const face = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ color: 0x1c63d9, side: THREE.DoubleSide }));
-        const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0.01), 0.6, 0x4f8cff, 0.15, 0.08);
-        group.add(face, arrow);
+        group.add(...qrMarker(size, COLOURS.qr));
         group.position.copy(v3({ x: checkpoint.qr.x_m, y: checkpoint.qr.y_m, z: checkpoint.qr.z_m }));
         group.rotation.y = A.yawToRotationY(checkpoint.qr.yaw_deg);
-        group.add(makeLabelSprite(checkpoint.checkpoint_code));
+        const tag = makeTag(checkpoint.checkpoint_code, checkpoint.label ?? null, NODE_COLOURS.checkpoint, 0.03, 35);
+        tag.position.set(0, 0.25, 0);
+        group.add(tag);
         entry.checkpoints.add(group);
     }
 }
 
-function makeLabelSprite(text) {
+/** A QR code on a wall: a coloured square on a white halo facing the room and an arrow showing where it faces. */
+function qrMarker(size, colour) {
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide, transparent: true, fog: false }));
+    face.renderOrder = 1;
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap(), color: COLOURS.casing, transparent: true, opacity: 0.9, depthWrite: false, fog: false }));
+    glow.scale.setScalar(size * 2.6);
+    const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0.01), 0.6, colour, 0.15, 0.08);
+    return [glow, face, arrow];
+}
+
+/**
+ * A label that keeps the same size on the screen at every zoom: a title and
+ * an optional second line on a white rounded tag with a soft shadow, and a dot
+ * in the colour of what it names. It stands on the point it is placed at.
+ */
+function makeTag(title, subtitle, colour, height = 0.03, priority = 20) {
+    const titleFont = '700 29px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    const subtitleFont = '500 20px ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace';
+    const clip = (text) => (text.length > 42 ? `${text.slice(0, 41)}…` : text);
+    title = clip(String(title));
+    subtitle = subtitle ? clip(String(subtitle)) : null;
+    const measure = document.createElement('canvas').getContext('2d');
+    measure.font = titleFont;
+    let width = measure.measureText(title).width;
+    if (subtitle) {
+        measure.font = subtitleFont;
+        width = Math.max(width, measure.measureText(subtitle).width);
+    }
+    const shadow = 8;
+    const plateHeight = subtitle ? 78 : 50;
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 64;
+    canvas.width = Math.ceil(width + 62 + shadow * 2);
+    canvas.height = plateHeight + shadow * 2;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#1c63d9';
+    const hex = `#${colour.toString(16).padStart(6, '0')}`;
+    const [x0, y0, x1, y1, radius] = [shadow, shadow, canvas.width - shadow, canvas.height - shadow, 14];
     ctx.beginPath();
-    ctx.roundRect(0, 0, 256, 64, 14);
-    ctx.fill();
+    ctx.moveTo(x0 + radius, y0);
+    ctx.arcTo(x1, y0, x1, y1, radius);
+    ctx.arcTo(x1, y1, x0, y1, radius);
+    ctx.arcTo(x0, y1, x0, y0, radius);
+    ctx.arcTo(x0, y0, x1, y0, radius);
+    ctx.closePath();
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.22)';
+    ctx.shadowBlur = shadow;
+    ctx.shadowOffsetY = 2;
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 34px system-ui, sans-serif';
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#d5deea';
+    ctx.stroke();
+    const firstLine = y0 + (subtitle ? 25 : plateHeight / 2);
+    ctx.beginPath();
+    ctx.arc(x0 + 21, firstLine, 7, 0, Math.PI * 2);
+    ctx.fillStyle = hex;
+    ctx.fill();
+    const textCentre = (x0 + 34 + x1 - 14) / 2;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, 128, 34);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = titleFont;
+    ctx.fillText(title, textCentre, firstLine + 1);
+    if (subtitle) {
+        ctx.fillStyle = '#56657c';
+        ctx.font = subtitleFont;
+        ctx.fillText(subtitle, textCentre, y0 + 56);
+    }
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false }));
-    sprite.scale.set(0.6, 0.15, 1);
-    sprite.position.set(0, 0.3, 0);
-    sprite.renderOrder = 3;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, sizeAttenuation: false, transparent: true, fog: false }));
+    const scale = height * (canvas.height / 50);
+    sprite.scale.set(scale * (canvas.width / canvas.height), scale, 1);
+    sprite.center.set(0.5, 0);
+    sprite.renderOrder = 6;
+    sprite.userData.tag = { priority };
     return sprite;
+}
+
+function disposeChildren(group) {
+    for (const child of [...group.children]) {
+        group.remove(child);
+        disposeObject(child);
+    }
+}
+
+let declutterQueued = false;
+
+/** Hide labels that would cover more important ones, after the view or the layers change. */
+function scheduleDeclutter() {
+    requestRender();
+    if (declutterQueued) {
+        return;
+    }
+    declutterQueued = true;
+    requestAnimationFrame(() => {
+        declutterQueued = false;
+        declutterLabels();
+    });
+}
+
+function declutterLabels() {
+    const rect = renderer.domElement.getBoundingClientRect();
+    const pixelsPerUnit = rect.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    const selectedCode = state.pending?.graphNode?.code ?? null;
+    const shownInScene = (object) => {
+        for (let parent = object.parent; parent; parent = parent.parent) {
+            if (!parent.visible) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const tags = [];
+    for (const entry of state.floors.values()) {
+        for (const layer of [entry.labels, entry.pointMarks, entry.qrMarks, entry.checkpoints]) {
+            layer.traverse((object) => {
+                if (object.isSprite && object.userData.tag) {
+                    tags.push(object);
+                }
+            });
+        }
+    }
+    const boxes = [];
+    for (const sprite of tags) {
+        if (!shownInScene(sprite)) {
+            continue;
+        }
+        const at = sprite.getWorldPosition(new THREE.Vector3()).project(camera);
+        const x = ((at.x + 1) / 2) * rect.width;
+        const y = ((1 - at.y) / 2) * rect.height;
+        const width = sprite.scale.x * pixelsPerUnit;
+        const height = sprite.scale.y * pixelsPerUnit;
+        const priority = sprite.userData.nodeCode && sprite.userData.nodeCode === selectedCode ? 100 : sprite.userData.tag.priority;
+        boxes.push({ id: sprite, x0: x - width / 2, y0: y - height, x1: x + width / 2, y1: y, priority, depth: at.z });
+    }
+    const shown = G.declutter(boxes);
+    for (const sprite of tags) {
+        sprite.visible = shown.has(sprite);
+    }
+    requestRender();
 }
 
 function applyUnlit(unlit) {
@@ -297,6 +524,7 @@ function applyUnlit(unlit) {
             mesh.material = mesh.userData.unlitMaterial;
         }
     }
+    requestRender();
 }
 
 function fillFloorSelect() {
@@ -311,10 +539,19 @@ function fillFloorSelect() {
     applyVisibility();
 }
 
+/**
+ * The map's counts: as the package wrote them until the map service sends
+ * the graph as it is now (with every point, path and graph change).
+ */
 function showStats() {
     const s = state.pkg.stats;
     $('package-name').textContent = `${state.sourceLabel} · exported ${state.pkg.generated_at.replace('T', ' ').replace('+00:00', ' UTC')}`;
-    const items = [['floors', s.floors], ['nodes', s.nodes], ['edges', s.edges], ['QR codes', s.checkpoints], ['entrances', s.shop_entrances], ['connectors', s.connectors]];
+    let items = [['floors', s.floors], ['nodes', s.nodes], ['edges', s.edges], ['QR codes', s.checkpoints], ['entrances', s.shop_entrances], ['connectors', s.connectors]];
+    if (state.graph) {
+        const c = G.graphCounts(state.graph, state.pkg.floors.length, state.points, state.paths);
+        items = [['floors', c.floors], ['nodes', c.nodes], ['walkways', c.walkways], ['QR codes', c.qr], ['entrances', c.entrances], ['connectors', c.connectors], ['points', c.points], ['paths', c.paths]];
+    }
+    $('stats-title').textContent = state.graph ? 'Map now' : 'Map package';
     $('stats').replaceChildren(...items.map(([name, value]) => {
         const div = document.createElement('div');
         div.className = 'stat';
@@ -329,10 +566,16 @@ function showStats() {
 
 function applyVisibility() {
     const only = $('floor-select').value;
+    const showGraph = $('show-graph').checked;
+    const showCheckpoints = $('show-checkpoints').checked;
     for (const [code, entry] of state.floors) {
         entry.group.visible = !only || only === code;
-        entry.graph.visible = $('show-graph').checked;
-        entry.checkpoints.visible = $('show-checkpoints').checked;
+        entry.graph.visible = showGraph;
+        entry.overlay.visible = showGraph;
+        entry.labels.visible = showGraph && state.labelMode !== 'none';
+        entry.checkpoints.visible = showCheckpoints;
+        entry.qrMarks.visible = showCheckpoints;
+        entry.pointMarks.visible = $('show-points').checked;
     }
     if (state.connectorGroup) {
         state.connectorGroup.visible = !only && $('show-graph').checked;
@@ -342,6 +585,7 @@ function applyVisibility() {
         const annotation = state.annotations.find((a) => a.id === id);
         object.visible = !only || !annotation?.floor_code || annotation.floor_code === only;
     }
+    scheduleDeclutter();
 }
 
 // ---------------------------------------------------------------------------
@@ -545,7 +789,7 @@ function buildObject(annotation) {
     group.rotation.y = A.yawToRotationY(annotation.yaw_deg);
 
     if (annotation.id === state.selectedId) {
-        const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(width + 0.06, height + 0.06)), new THREE.LineBasicMaterial({ color: 0xffd60a, depthTest: false }));
+        const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(width + 0.06, height + 0.06)), new THREE.LineBasicMaterial({ color: COLOURS.selected, depthTest: false }));
         outline.position.z = 0.005;
         outline.renderOrder = 4;
         panel.add(outline);
@@ -569,8 +813,11 @@ function disposeObject(object) {
     object.traverse((child) => {
         child.geometry?.dispose();
         if (child.material) {
-            child.material.map?.dispose();
+            if (child.material.map && child.material.map !== glowTexture) {
+                child.material.map.dispose();
+            }
             child.material.dispose();
+            lineMaterials.delete(child.material);
         }
     });
 }
@@ -601,17 +848,91 @@ function setPointer(event) {
     raycaster.setFromCamera(pointer, camera);
 }
 
-function pickSurface() {
-    const meshes = [...state.floors.values()].filter((e) => e.group.visible).flatMap((e) => e.modelMeshes);
-    const hit = raycaster.intersectObjects(meshes, false)[0];
-    if (!hit) {
+/**
+ * Where the pointer meets the scan. With allowPlane, a click that misses the
+ * scan (a hole in it, or the floor beyond it) meets the floor's level instead,
+ * when one floor is shown: points, paths and moved nodes can go there too.
+ */
+function pickSurface(allowPlane = false) {
+    const visible = [...state.floors.values()].filter((e) => e.group.visible);
+    const hit = raycaster.intersectObjects(visible.flatMap((e) => e.modelMeshes), false)[0];
+    if (hit) {
+        const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+        if (normal.dot(raycaster.ray.direction) > 0) {
+            normal.negate();
+        }
+        return { point: hit.point.clone(), normal, floorCode: hit.object.userData.floorCode };
+    }
+    if (!allowPlane || visible.length !== 1) {
         return null;
     }
-    const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
-    if (normal.dot(raycaster.ray.direction) > 0) {
-        normal.negate();
+    const floor = visible[0].floor;
+    const point = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -floor.elevation_m), new THREE.Vector3());
+    return point ? { point, normal: new THREE.Vector3(0, 1, 0), floorCode: floor.floor_code, plane: true } : null;
+}
+
+/**
+ * Where the graph's nodes, the points' markers and the walkways are drawn on
+ * the screen now, for picking them by a click (floors and layers that are
+ * hidden are left out).
+ */
+function drawnOnScreen() {
+    const rect = renderer.domElement.getBoundingClientRect();
+    const only = $('floor-select').value;
+    const shown = (floorCode) => !only || only === floorCode;
+    const project = (x, y, z) => {
+        const v = v3({ x, y, z }).project(camera);
+        return { x: ((v.x + 1) / 2) * rect.width, y: ((1 - v.y) / 2) * rect.height, depth: v.z };
+    };
+    const nodes = [];
+    const edges = [];
+    if (state.graph && $('show-graph').checked) {
+        for (const node of state.graph.nodes) {
+            // A point's own node is picked by its marker.
+            if (shown(node.floor) && !node.point_key) {
+                nodes.push({ code: node.code, ...project(node.x, node.y, node.z + 0.05) });
+            }
+        }
+        state.graph.edges.forEach((edge, index) => {
+            const a = state.graphNodes.get(edge.from);
+            const b = state.graphNodes.get(edge.to);
+            if (a && b && shown(a.floor) && shown(b.floor)) {
+                const pa = project(a.x, a.y, a.z + 0.04);
+                const pb = project(b.x, b.y, b.z + 0.04);
+                edges.push({ index, ax: pa.x, ay: pa.y, bx: pb.x, by: pb.y, depth: Math.max(pa.depth, pb.depth) });
+            }
+        });
     }
-    return { point: hit.point.clone(), normal, floorCode: hit.object.userData.floorCode };
+    for (const marker of state.markers) {
+        if (shown(marker.floor) && $(marker.qr ? 'show-checkpoints' : 'show-points').checked) {
+            nodes.push({ code: `marker:${marker.point.key}`, ...project(marker.x, marker.y, marker.z) });
+        }
+    }
+    return { nodes, edges };
+}
+
+/**
+ * The node, walkway or point under the pointer, by where they are drawn.
+ *
+ * @returns {{ kind: 'node', node: object } | { kind: 'edge', edge: object, a: object, b: object } | { kind: 'point', point: object } | null}
+ */
+function pickGraphAt(event) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    const picked = G.pickOnScreen(drawnOnScreen(), event.clientX - rect.left, event.clientY - rect.top);
+    if (!picked) {
+        return null;
+    }
+    if (picked.kind === 'edge') {
+        const edge = state.graph.edges[picked.index];
+        return { kind: 'edge', edge, a: state.graphNodes.get(edge.from), b: state.graphNodes.get(edge.to) };
+    }
+    if (picked.code.startsWith('marker:')) {
+        const point = state.points.find((p) => p.key === picked.code.slice('marker:'.length));
+        const node = point && state.graph?.nodes.find((n) => n.point_key === point.key);
+        return node ? { kind: 'node', node } : point ? { kind: 'point', point } : null;
+    }
+    const node = state.graphNodes.get(picked.code);
+    return node ? { kind: 'node', node } : null;
 }
 
 function pickAnnotation() {
@@ -665,9 +986,24 @@ renderer.domElement.addEventListener('pointermove', (event) => {
     }
     lastHover = now;
     setPointer(event);
+    const picking = !state.tool || ['graph', 'graph-connect', 'graph-pick'].includes(state.tool);
+    const picked = picking ? pickGraphAt(event) : null;
+    if (picked) {
+        renderer.domElement.style.cursor = 'pointer';
+        if (picked.kind === 'node') {
+            const node = picked.node;
+            setStatus(`${node.label ? `${node.label} · ` : ''}${node.code} · ${node.what ?? NODE_TYPE_NAMES[node.type] ?? node.type} · click for details`);
+        } else if (picked.kind === 'edge') {
+            setStatus(`Walkway ${picked.edge.from} – ${picked.edge.to} · ${picked.edge.length_m} m · click for details`);
+        } else {
+            setStatus(`${picked.point.kind_label} “${picked.point.name}” · ${picked.point.key}`);
+        }
+        return;
+    }
+    renderer.domElement.style.cursor = state.tool ? 'crosshair' : '';
     const surface = pickSurface();
     if (!surface) {
-        setStatus('Drag to orbit · right-drag to pan · scroll to zoom');
+        setStatus('Drag to orbit · right-drag to pan · scroll to zoom · click a node, walkway or point for details');
         return;
     }
     const p = A.threeToMall(surface.point);
@@ -676,10 +1012,25 @@ renderer.domElement.addEventListener('pointermove', (event) => {
 });
 
 function handleClick(event) {
-    if (['point', 'qr', 'path', 'move-edit', 'graph', 'graph-move', 'graph-connect', 'graph-pick'].includes(state.tool)) {
-        const surface = pickSurface();
+    // Nodes and walkways are picked where they are drawn, so ones over a hole in the scan work too.
+    if (['graph', 'graph-connect', 'graph-pick'].includes(state.tool)) {
+        const picked = pickGraphAt(event);
+        if (state.tool === 'graph') {
+            graphClick(picked);
+        } else if (state.tool === 'graph-connect') {
+            graphConnect(picked);
+        } else {
+            graphPick(picked);
+        }
+        return;
+    }
+    if (['point', 'qr', 'path', 'move-edit', 'graph-move'].includes(state.tool)) {
+        const needsWall = state.tool === 'qr' || (state.tool === 'move-edit' && state.pending?.kind === 'checkpoint');
+        const surface = pickSurface(!needsWall);
         if (!surface) {
-            showEditError('That click missed the scanned floor and walls. Click on the scan itself.');
+            showEditError(needsWall
+                ? 'That click missed the scanned walls. Click on a wall or pillar face of the scan.'
+                : 'That click missed the scan. Click on the scan, or choose one floor in View to click beside it.');
             return;
         }
         if (state.tool === 'point') {
@@ -688,14 +1039,8 @@ function handleClick(event) {
             startQr(surface);
         } else if (state.tool === 'move-edit') {
             moveEdited(surface);
-        } else if (state.tool === 'graph') {
-            graphClick(surface);
         } else if (state.tool === 'graph-move') {
             graphMove(surface);
-        } else if (state.tool === 'graph-connect') {
-            graphConnect(surface);
-        } else if (state.tool === 'graph-pick') {
-            graphPick(surface);
         } else {
             addPathCorner(surface);
         }
@@ -712,8 +1057,14 @@ function handleClick(event) {
         }
         const annotation = A.createAnnotation(state.tool, where.position, { yaw_deg: where.yaw, mount: where.mount, floor_code: where.floorCode, existing: state.annotations });
         state.annotations.push(annotation);
+        const previous = selected();
         state.selectedId = annotation.id;
+        if (previous) {
+            rebuildObject(previous);
+        }
         rebuildObject(annotation);
+        renderList();
+        renderEditor();
         if (!event.shiftKey) {
             setTool(null);
         }
@@ -733,7 +1084,36 @@ function handleClick(event) {
         setTool(null);
         return;
     }
-    select(pickAnnotation());
+    // No tool: a sign or advertisement first, then a node, walkway or point.
+    const annotationId = pickAnnotation();
+    select(annotationId);
+    if (annotationId) {
+        return;
+    }
+    const picked = pickGraphAt(event);
+    if (!picked) {
+        if (state.pending?.inspector) {
+            closeEditForm();
+        }
+        return;
+    }
+    if (state.pending && !state.pending.inspector) {
+        showEditError('Save or cancel the form that is open, then click again.');
+        return;
+    }
+    inspect(picked);
+}
+
+/** Open the details of what a click picked. */
+function inspect(picked) {
+    if (picked.kind === 'node') {
+        openNodeForm(picked.node);
+    } else if (picked.kind === 'edge') {
+        openEdgeForm(picked.edge, picked.a, picked.b);
+    } else {
+        closeEditForm();
+        openPointForm(picked.point, null);
+    }
 }
 
 function setTool(tool) {
@@ -950,6 +1330,7 @@ function deleteSelected() {
     renderList();
     renderEditor();
     changed();
+    requestRender();
 }
 
 async function shrinkImage(file, maxSide) {
@@ -967,14 +1348,117 @@ async function shrinkImage(file, maxSide) {
 // ---------------------------------------------------------------------------
 
 let saveTimer = null;
-let saving = Promise.resolve();
+let saving = false;
+let editNumber = 0;
+let savedNumber = 0;
+let baseline = null;
+let conflict = null;
+let drafts = null;
+if (service) {
+    try {
+        drafts = new A.AnnotationDrafts(localStorage, service.mapId, crypto.randomUUID?.() ?? (Date.now() + '-' + Math.random()));
+    } catch { /* The server and unload warning still work when local storage is disabled. */ }
+}
+let recoveredDraft = null;
+
+function saveStatus(text) {
+    $('save-note').textContent = text;
+    $('retry-save').hidden = !text.startsWith('Not saved');
+    message(text);
+}
+
+function guardExit(event) {
+    event.preventDefault();
+    event.returnValue = '';
+}
+
+function keepDraft() {
+    if (!service || !baseline || editNumber === savedNumber) return;
+    try {
+        if (!drafts) throw new Error('Storage unavailable');
+        drafts.keep(baseline, state.annotations);
+    } catch {
+        saveStatus('Browser storage is full or unavailable. Keep this tab open or use Save annotations to export your edits.');
+    }
+}
+
+function offerDraft() {
+    try {
+        $('recover-draft').hidden = !drafts?.otherKeys().length;
+    } catch {
+        $('recover-draft').hidden = true;
+    }
+}
+
+function showMerged(items) {
+    const selectedId = state.selectedId;
+    setAnnotations(items);
+    if (items.some((item) => item.id === selectedId)) select(selectedId);
+    requestRender();
+}
+
+function reconcile(base, latest, choice = null) {
+    const result = A.mergeAnnotations(base.annotations, state.annotations, latest.annotations, choice);
+    if (result.conflicts.length && !choice) {
+        conflict = { base, latest };
+        $('save-conflict').hidden = false;
+        saveStatus('Both editors changed ' + result.conflicts.join(', ') + '. Choose which edits to keep.');
+        keepDraft();
+        return false;
+    }
+    baseline = latest;
+    conflict = null;
+    $('save-conflict').hidden = true;
+    showMerged(result.annotations);
+    return true;
+}
+
+$('retry-save').addEventListener('click', () => void saveToService());
+
+for (const [button, choice] of [['keep-local', 'local'], ['use-remote', 'remote']]) {
+    $(button).addEventListener('click', () => {
+        if (conflict && reconcile(conflict.base, conflict.latest, choice)) changed();
+    });
+}
+
+$('recover-draft').addEventListener('click', () => {
+    if (!baseline || editNumber !== savedNumber) return;
+    try {
+        const entry = drafts?.latest();
+        if (!entry) return offerDraft();
+        const { draft, key, raw } = entry;
+        const latest = baseline;
+        recoveredDraft = { key, raw };
+        baseline = draft.baseline;
+        showMerged(draft.annotations);
+        changed();
+        reconcile(draft.baseline, latest);
+    } catch (error) {
+        saveStatus('Could not restore the draft: ' + error.message);
+    }
+});
+
+if (service) {
+    window.addEventListener('pagehide', keepDraft);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden && editNumber !== savedNumber) {
+            keepDraft();
+            clearTimeout(saveTimer);
+            void saveToService();
+        }
+    });
+}
+
 function changed() {
     clearTimeout(saveTimer);
     if (service) {
-        message('Saving…');
-        saveTimer = setTimeout(() => {
-            saving = saving.then(saveToService);
-        }, 600);
+        editNumber++;
+        window.addEventListener('beforeunload', guardExit);
+        $('recover-draft').hidden = true;
+        if (!conflict) {
+            saveStatus('Unsaved edits. Saving…');
+            saveTimer = setTimeout(saveToService, 350);
+        }
         return;
     }
     saveTimer = setTimeout(() => {
@@ -992,51 +1476,83 @@ function xsrfToken() {
 }
 
 async function saveToService() {
-    const sent = state.annotations.map((a) => ({ ...a, position: { ...a.position } }));
+    if (saving || conflict || !baseline || editNumber === savedNumber) return;
+    saving = true;
+    const sending = editNumber;
+    const sent = structuredClone(state.annotations);
+    let retry = false;
     try {
         const response = await fetch(service.annotationsUrl, {
             method: 'PUT',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-XSRF-TOKEN': xsrfToken() },
-            body: JSON.stringify({ annotations: sent }),
+            body: JSON.stringify({ revision: baseline.revision, annotations: sent }),
         });
+        if (response.status === 409) {
+            const latest = await readAnnotations();
+            retry = reconcile(baseline, latest);
+            return;
+        }
         if (response.status === 422) {
             const body = await response.json();
-            message(`Not saved: ${Object.values(body.errors ?? {}).flat().join(' ') || body.message}`);
+            saveStatus(`Not saved: ${Object.values(body.errors ?? {}).flat().join(' ') || body.message}`);
             return;
         }
         if (response.status === 401 || response.status === 419) {
-            message('Not saved: your sign-in expired. Sign in again in another tab, then change anything to save.');
+            saveStatus('Not saved: your sign-in expired. Sign in again in another tab, then retry the save.');
             return;
         }
         if (!response.ok) {
-            message(`Not saved: the map service answered HTTP ${response.status}.`);
+            saveStatus(`Not saved: the map service answered HTTP ${response.status}.`);
             return;
         }
-        const saved = A.parse(await response.json()).annotations;
+        const document = await response.json();
+        const saved = A.parse(document).annotations;
+        baseline = { revision: document.revision, annotations: saved };
+        savedNumber = sending;
         const byId = new Map(saved.map((a) => [a.id, a]));
+        const sentImages = new Map(sent.map((a) => [a.id, a.image]));
         for (const annotation of state.annotations) {
             const stored = byId.get(annotation.id);
-            if (stored && annotation.image && annotation.image.startsWith('data:') && stored.image) {
+            if (stored?.image && annotation.image?.startsWith('data:') && annotation.image === sentImages.get(annotation.id)) {
                 state.images.set(stored.image, state.images.get(annotation.image));
                 annotation.image = stored.image;
             }
         }
-        message(`Saved ${saved.length} item(s) to the map service at ${new Date().toLocaleTimeString()}.`);
+        if (editNumber === savedNumber) {
+            window.removeEventListener('beforeunload', guardExit);
+            try {
+                drafts?.saved(recoveredDraft);
+                recoveredDraft = null;
+                offerDraft();
+            } catch { /* Server save succeeded even if browser storage is unavailable. */ }
+            saveStatus('Saved ' + saved.length + ' item(s) at ' + new Date().toLocaleTimeString() + '.');
+        }
     } catch (error) {
-        message(`Not saved: ${error.message}`);
+        saveStatus('Not saved: ' + error.message + '. Retry the save or export your changes.');
+    } finally {
+        saving = false;
+        if (!conflict && (retry || editNumber !== sending)) {
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(saveToService, 150);
+        }
     }
+}
+
+async function readAnnotations() {
+    const response = await fetch(service.annotationsUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) throw new Error('Could not read annotations (HTTP ' + response.status + ').');
+    const document = await response.json();
+    const { annotations, errors } = A.parse(document);
+    if (!Number.isInteger(document.revision) || errors.length) throw new Error('Could not load the complete annotation revision. Reload the editor.');
+    return { revision: document.revision, annotations };
 }
 
 async function loadInitialAnnotations() {
     if (service) {
-        const response = await fetch(service.annotationsUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-        if (!response.ok) {
-            message(`Could not read the signs and advertisements (HTTP ${response.status}).`);
-            return;
-        }
-        applyParsed(A.parse(await response.json()), '');
-        message(`Editing “${state.pkg.map?.name ?? 'map'}” on the map service: every change is saved automatically.`);
+        baseline = await readAnnotations();
+        setAnnotations(structuredClone(baseline.annotations));
+        offerDraft();
         return;
     }
     const param = new URLSearchParams(location.search).get('annotations');
@@ -1123,7 +1639,7 @@ $('add-qr').addEventListener('click', () => {
     setTool(state.tool === 'qr' ? null : 'qr');
 });
 $('edit-graph').addEventListener('click', () => {
-    const editing = ['graph', 'graph-move', 'graph-connect'].includes(state.tool);
+    const editing = ['graph', 'graph-move', 'graph-connect', 'graph-pick'].includes(state.tool);
     closeEditForm();
     setTool(editing ? null : 'graph');
 });
@@ -1139,9 +1655,14 @@ $('floor-select').addEventListener('change', () => {
     applyVisibility();
     fitView('3d');
 });
-for (const id of ['show-graph', 'show-checkpoints', 'show-annotations']) {
+for (const id of ['show-graph', 'show-checkpoints', 'show-annotations', 'show-points']) {
     $(id).addEventListener('change', applyVisibility);
 }
+$('label-mode').addEventListener('change', () => {
+    state.labelMode = $('label-mode').value;
+    buildNodeLabels();
+    applyVisibility();
+});
 $('unlit').addEventListener('change', () => applyUnlit($('unlit').checked));
 $('view-3d').addEventListener('click', () => fitView('3d'));
 $('view-top').addEventListener('click', () => fitView('top'));
@@ -1178,7 +1699,7 @@ window.addEventListener('keydown', (event) => {
 // gives each a unique key.
 // ---------------------------------------------------------------------------
 
-const KIND_COLOURS = { node: 0xd946ef, shop_entrance: 0x16954a, facility: 0xe67e19, checkpoint: 0x1c63d9 };
+const KIND_COLOURS = { node: COLOURS.point, shop_entrance: COLOURS.shop, facility: COLOURS.facility, checkpoint: COLOURS.qr };
 const FACILITY_TYPES = { toilet: 'Toilet', prayer_room: 'Prayer room', information: 'Information desk', exit: 'Exit', atm: 'ATM', lift: 'Lift', baby_care: 'Baby care', first_aid: 'First aid', other: 'Other' };
 const DEFAULT_HEIGHT = 1.5;
 const DEFAULT_QR_HEIGHT = 1.4;
@@ -1261,6 +1782,7 @@ function closeEditForm() {
         setTool(null);
     }
     clearPreview();
+    scheduleDeclutter();
 }
 
 function showForm(title, fields, actions) {
@@ -1419,10 +1941,10 @@ function moveEdited(surface) {
 function showPendingPin() {
     const pending = state.pending;
     clearPreview();
-    const pin = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), new THREE.MeshBasicMaterial({ color: KIND_COLOURS[pending.kind] ?? KIND_COLOURS.node, transparent: true, opacity: 0.75 }));
-    pin.position.copy(v3({ x: pending.x, y: pending.y, z: floorLevel(pending.floorCode) + 0.2 }));
+    const pin = haloDot(v3({ x: pending.x, y: pending.y, z: floorLevel(pending.floorCode) + 0.2 }), KIND_COLOURS[pending.kind] ?? KIND_COLOURS.node, 0.2, 5);
     scene.add(pin);
     state.previewObjects.push(pin);
+    requestRender();
 }
 
 // --- Paths: draw, redraw, edit and merge ----------------------------------
@@ -1479,32 +2001,16 @@ function startPath(path = null) {
     drawPathPreview();
 }
 
-/** The nearest node, path corner or added link end within 0.5 m on the floor, if any. */
+/**
+ * The nearest node within 0.5 m on the floor, if any: of the graph as it is
+ * now (moved and added nodes, path corners and points included), or of the
+ * package when the map service sent no graph.
+ */
 function snapTarget(floorCode, x, y) {
-    const candidates = [];
-    for (const node of state.pkg?.nodes ?? []) {
-        if (node.floor_code === floorCode) {
-            candidates.push({ x: node.x_m, y: node.y_m, what: node.node_code });
-        }
-    }
-    for (const path of state.paths) {
-        if (path.floor_code === floorCode && path.key !== state.pending?.edit?.key) {
-            path.points.forEach(([px, py], index) => candidates.push({ x: px, y: py, what: index === 0 || index === path.points.length - 1 ? `the end of path ${path.key}` : `a corner of path ${path.key}` }));
-        }
-    }
-    for (const point of state.points) {
-        if (point.floor_code === floorCode && point.kind !== 'checkpoint') {
-            candidates.push({ x: point.position.x, y: point.position.y, what: `${point.name} (${point.key})` });
-        }
-    }
-    let best = null;
-    for (const candidate of candidates) {
-        const distance = Math.hypot(candidate.x - x, candidate.y - y);
-        if (distance <= SNAP_M && (!best || distance < best.distance)) {
-            best = { ...candidate, distance };
-        }
-    }
-    return best;
+    const nodes = state.graph
+        ? state.graph.nodes
+        : (state.pkg?.nodes ?? []).map((node) => ({ code: node.node_code, floor: node.floor_code, x: node.x_m, y: node.y_m, label: null }));
+    return G.snapToNode(nodes, floorCode, x, y, SNAP_M, state.pending?.edit?.key ?? null);
 }
 
 function addPathCorner(surface) {
@@ -1531,20 +2037,22 @@ function drawPathPreview() {
     clearPreview();
     const corners = state.pending?.corners ?? [];
     let length = 0;
+    const segments = [];
     corners.forEach((corner, index) => {
-        const dot = new THREE.Mesh(new THREE.SphereGeometry(corner.snapped ? 0.18 : 0.12, 12, 8), new THREE.MeshBasicMaterial({ color: corner.snapped ? 0xfacc15 : 0x22d3ee }));
-        dot.position.copy(v3({ ...corner, z: corner.z + 0.05 }));
+        const dot = haloDot(v3({ ...corner, z: corner.z + 0.05 }), corner.snapped ? COLOURS.selected : COLOURS.walk, corner.snapped ? 0.16 : 0.11, 5);
         scene.add(dot);
         state.previewObjects.push(dot);
         if (index > 0) {
             length += Math.hypot(corner.x - corners[index - 1].x, corner.y - corners[index - 1].y);
+            segments.push(v3({ ...corners[index - 1], z: corners[index - 1].z + 0.05 }), v3({ ...corner, z: corner.z + 0.05 }));
         }
     });
-    if (corners.length > 1) {
-        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(corners.map((c) => v3({ ...c, z: c.z + 0.05 }))), new THREE.LineBasicMaterial({ color: 0x22d3ee }));
+    if (segments.length) {
+        const line = casedLines(segments, COLOURS.walk, { width: 3, casing: 5 });
         scene.add(line);
         state.previewObjects.push(line);
     }
+    requestRender();
     const counter = $('path-counter');
     if (counter) {
         const last = corners[corners.length - 1];
@@ -1610,8 +2118,10 @@ function openPathForm(path) {
 function clearPreview() {
     for (const object of state.previewObjects) {
         scene.remove(object);
+        disposeObject(object);
     }
     state.previewObjects = [];
+    requestRender();
 }
 
 async function afterSave(saved, edited) {
@@ -1638,79 +2148,66 @@ function showNewKey(point) {
     $('point-new').hidden = false;
 }
 
-function editLabel(text, colour) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 64;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = `#${colour.toString(16).padStart(6, '0')}`;
-    ctx.beginPath();
-    ctx.roundRect(0, 0, 512, 64, 14);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 30px ui-monospace, Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text.length > 30 ? text.slice(0, 29) + '…' : text, 256, 34);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false }));
-    sprite.scale.set(1.6, 0.2, 1);
-    sprite.renderOrder = 4;
-    return sprite;
-}
-
+/**
+ * The walkways points and paths added, the points' pins and the QR codes
+ * added in this editor, each in its floor's layer; the markers are kept for
+ * picking by a click.
+ */
 function buildEditObjects() {
-    for (const object of state.editObjects) {
-        object.parent?.remove(object);
+    for (const entry of state.floors.values()) {
+        disposeChildren(entry.overlay);
+        disposeChildren(entry.pointMarks);
+        disposeChildren(entry.qrMarks);
     }
-    state.editObjects = [];
-    const add = (floorCode, object) => {
-        const entry = state.floors.get(floorCode);
-        if (entry) {
-            entry.group.add(object);
-            state.editObjects.push(object);
-        }
-    };
+    state.markers = [];
+    const layer = (floorCode, name) => state.floors.get(floorCode)?.[name] ?? null;
 
+    // Walkways that points and paths added: paths solid, a point's link dashed, closed ones red.
+    const overlay = new Map();
     for (const edge of state.overlay?.edges ?? []) {
-        const colour = edge.closed ? 0xe5484d : edge.kind === 'path' ? 0x22d3ee : 0xd946ef;
-        const material = edge.kind === 'path'
-            ? new THREE.LineBasicMaterial({ color: colour })
-            : new THREE.LineDashedMaterial({ color: colour, dashSize: 0.15, gapSize: 0.1 });
-        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([v3({ ...edge.from, z: edge.from.z + 0.06 }), v3({ ...edge.to, z: edge.to.z + 0.06 })]), material);
-        line.computeLineDistances();
-        add(edge.floor_code, line);
+        const colour = edge.closed ? COLOURS.closed : edge.kind === 'path' ? COLOURS.walk : COLOURS.point;
+        const dashed = edge.kind !== 'path';
+        const key = `${edge.floor_code}|${colour}|${dashed}`;
+        if (!overlay.has(key)) {
+            overlay.set(key, { floor: edge.floor_code, colour, dashed, points: [] });
+        }
+        overlay.get(key).points.push(v3({ ...edge.from, z: edge.from.z + 0.06 }), v3({ ...edge.to, z: edge.to.z + 0.06 }));
+    }
+    for (const batch of overlay.values()) {
+        layer(batch.floor, 'overlay')?.add(casedLines(batch.points, batch.colour, { dashed: batch.dashed, width: 2, casing: 4 }));
     }
 
     for (const point of state.points) {
-        const colour = point.problem ? 0x9ca3af : KIND_COLOURS[point.kind] ?? KIND_COLOURS.node;
+        const colour = point.problem ? COLOURS.muted : KIND_COLOURS[point.kind] ?? KIND_COLOURS.node;
         if (point.kind === 'checkpoint' && point.qr) {
             const qr = new THREE.Group();
-            qr.add(
-                new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide })),
-                new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0.01), 0.6, 0x4f8cff, 0.15, 0.08),
-            );
-            const label = editLabel(`${point.key} · ${point.checkpoint_code}`, colour);
-            label.position.set(0, 0.35, 0);
-            qr.add(label);
+            qr.add(...qrMarker(0.18, colour));
+            const tag = makeTag(point.checkpoint_code, `${point.name} · ${point.key}`, colour, 0.03, 35);
+            tag.position.set(0, 0.2, 0);
+            qr.add(tag);
             qr.position.copy(v3({ x: point.qr.x_m, y: point.qr.y_m, z: point.qr.z_m }));
             qr.rotation.y = A.yawToRotationY(point.qr.yaw_deg);
-            add(point.floor_code, qr);
+            layer(point.floor_code, 'qrMarks')?.add(qr);
+            state.markers.push({ point, qr: true, floor: point.floor_code, x: point.qr.x_m, y: point.qr.y_m, z: point.qr.z_m });
             continue;
         }
         const height = Math.max(0.05, point.height_m ?? DEFAULT_HEIGHT);
         const group = new THREE.Group();
-        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, height, 12), new THREE.MeshBasicMaterial({ color: colour }));
+        // A thin light beam from the floor to a glowing head.
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.05, height, 12), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.75, fog: false }));
         pin.position.y = height / 2;
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), new THREE.MeshBasicMaterial({ color: colour }));
-        head.position.y = height;
-        const label = editLabel(`${point.key} · ${point.name}`, colour);
-        label.position.set(0, height + 0.3, 0);
-        group.add(pin, head, label);
+        const head = haloDot(new THREE.Vector3(0, height, 0), colour, 0.16, 5);
+        const base = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.24, 24), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+        base.rotation.x = -Math.PI / 2;
+        base.position.y = 0.03;
+        const tag = makeTag(point.name, `${point.kind_label} · ${point.key}`, colour, 0.03, 40);
+        tag.position.set(0, height + 0.25, 0);
+        group.add(base, pin, head, tag);
         group.position.copy(v3(point.position));
-        add(point.floor_code, group);
+        layer(point.floor_code, 'pointMarks')?.add(group);
+        state.markers.push({ point, qr: false, floor: point.floor_code, x: point.position.x, y: point.position.y, z: point.position.z + height });
     }
+    applyVisibility();
 }
 
 function listItem(keyText, metaText, metaClass, actions, onClick) {
@@ -1789,6 +2286,9 @@ function renderEdits() {
     }
     $('paths').replaceChildren(...pathItems);
     buildEditObjects();
+    if (state.pkg) {
+        showStats();
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1797,9 +2297,8 @@ function renderEdits() {
 // connects, removes or changes it. Every change can be undone.
 // ---------------------------------------------------------------------------
 
-const GRAPH_COLOURS = { walk: 0xe5484d, stairs: 0xf59e0b, closed: 0x6b7280, connector: 0x7e3bc4, selected: 0xfacc15 };
-const GRAPH_NODE_COLOURS = { junction: 0xe5484d, checkpoint: 0x1c63d9, entrance: 0x16954a, connector: 0x7e3bc4, facility: 0xe67e19, endpoint: 0xd946ef };
-const PICK_M = 0.5;
+const GRAPH_COLOURS = { walk: COLOURS.walk, stairs: COLOURS.stairs, closed: COLOURS.muted, connector: COLOURS.lift, selected: COLOURS.selected };
+const GRAPH_NODE_COLOURS = { junction: COLOURS.walk, checkpoint: COLOURS.qr, entrance: COLOURS.shop, connector: COLOURS.lift, facility: COLOURS.facility, endpoint: COLOURS.point };
 
 async function loadGraph() {
     try {
@@ -1813,11 +2312,17 @@ async function loadGraph() {
     renderGraphEdits();
 }
 
+/**
+ * The graph as the map service sends it: walkways blue, not step-free
+ * amber, closed grey, lifts and stairs violet; one-way and closed walkways
+ * dashed, one-way ones with an arrow; nodes as dots on white halos.
+ */
 function renderGraph() {
     for (const entry of state.floors.values()) {
-        entry.graph.clear();
+        disposeChildren(entry.graph);
     }
     const point = (node, lift = 0.04) => v3({ x: node.x, y: node.y, z: node.z + lift });
+    const batches = new Map();
     for (const edge of state.graph.edges) {
         const a = state.graphNodes.get(edge.from);
         const b = state.graphNodes.get(edge.to);
@@ -1826,29 +2331,62 @@ function renderGraph() {
             continue;
         }
         const colour = edge.closed ? GRAPH_COLOURS.closed : edge.connector ? GRAPH_COLOURS.connector : edge.step_free ? GRAPH_COLOURS.walk : GRAPH_COLOURS.stairs;
-        const material = edge.direction === 'both' && !edge.closed
-            ? new THREE.LineBasicMaterial({ color: colour })
-            : new THREE.LineDashedMaterial({ color: colour, dashSize: 0.25, gapSize: 0.15 });
-        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([point(a), point(b)]), material);
-        line.computeLineDistances();
-        entry.graph.add(line);
+        const dashed = edge.direction !== 'both' || edge.closed || edge.connector;
+        const key = `${a.floor}|${colour}|${dashed}`;
+        if (!batches.has(key)) {
+            batches.set(key, { entry, colour, dashed, points: [] });
+        }
+        batches.get(key).points.push(point(a), point(b));
         if (edge.direction !== 'both' && !edge.connector) {
             const [from, to] = edge.direction === 'forward' ? [a, b] : [b, a];
             const middle = v3({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, z: from.z + 0.06 });
             const arrow = new THREE.ArrowHelper(v3({ x: to.x - from.x, y: to.y - from.y, z: 0 }).normalize(), middle, 0.5, colour, 0.3, 0.18);
+            arrow.traverse((part) => {
+                if (part.material) {
+                    Object.assign(part.material, { depthTest: false, fog: false });
+                }
+            });
+            arrow.renderOrder = 3;
             entry.graph.add(arrow);
         }
+    }
+    for (const batch of batches.values()) {
+        batch.entry.graph.add(casedLines(batch.points, batch.colour, { dashed: batch.dashed, opacity: batch.colour === GRAPH_COLOURS.closed ? 0.7 : 1 }));
     }
     for (const node of state.graph.nodes) {
         const entry = state.floors.get(node.floor);
         if (!entry || node.type === 'endpoint') {
             continue;
         }
-        const dot = new THREE.Mesh(new THREE.SphereGeometry(node.type === 'junction' ? 0.09 : 0.13, 10, 8), new THREE.MeshBasicMaterial({ color: GRAPH_NODE_COLOURS[node.type] ?? GRAPH_NODE_COLOURS.junction }));
-        dot.position.copy(point(node, 0.05));
-        entry.graph.add(dot);
+        entry.graph.add(haloDot(point(node, 0.05), GRAPH_NODE_COLOURS[node.type] ?? GRAPH_NODE_COLOURS.junction, node.type === 'junction' ? 0.08 : 0.12));
     }
+    buildNodeLabels();
+    showStats();
     applyVisibility();
+}
+
+/**
+ * Labels over the graph's nodes: their names (an administrator's, or what
+ * stands on them), with "Names and codes" also the codes. A point's own node
+ * is labelled by its marker instead.
+ */
+function buildNodeLabels() {
+    for (const entry of state.floors.values()) {
+        disposeChildren(entry.labels);
+    }
+    for (const node of state.graph?.nodes ?? []) {
+        const entry = state.floors.get(node.floor);
+        const text = entry && !node.point_key ? G.nodeLabel(node, state.labelMode) : null;
+        if (!text) {
+            continue;
+        }
+        const priority = node.name ? 60 : node.label ? 30 : 10;
+        const tag = makeTag(text.title, text.subtitle, GRAPH_NODE_COLOURS[node.type] ?? GRAPH_NODE_COLOURS.junction, node.type === 'junction' && !node.label ? 0.024 : 0.028, priority);
+        tag.userData.nodeCode = node.code;
+        tag.position.copy(v3({ x: node.x, y: node.y, z: node.z + 0.3 }));
+        entry.labels.add(tag);
+    }
+    scheduleDeclutter();
 }
 
 function renderGraphEdits() {
@@ -1888,57 +2426,21 @@ async function reloadAll() {
     await loadGraph();
 }
 
-/** The node or walkway nearest to a click on a floor, within half a metre. */
-function pickGraph(surface) {
-    const at = A.threeToMall(surface.point);
-    let best = null;
-    for (const node of state.graph?.nodes ?? []) {
-        if (node.floor !== surface.floorCode) {
-            continue;
-        }
-        const distance = Math.hypot(node.x - at.x, node.y - at.y);
-        if (distance <= PICK_M && (!best || distance < best.distance)) {
-            best = { kind: 'node', node, distance };
-        }
-    }
-    if (best) {
-        return best;
-    }
-    for (const edge of state.graph?.edges ?? []) {
-        const a = state.graphNodes.get(edge.from);
-        const b = state.graphNodes.get(edge.to);
-        if (!a || !b || a.floor !== surface.floorCode || b.floor !== surface.floorCode) {
-            continue;
-        }
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const lengthSquared = dx * dx + dy * dy || 1e-9;
-        const t = Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.y - a.y) * dy) / lengthSquared));
-        const distance = Math.hypot(at.x - (a.x + t * dx), at.y - (a.y + t * dy));
-        if (distance <= PICK_M && (!best || distance < best.distance)) {
-            best = { kind: 'edge', edge, a, b, distance };
-        }
-    }
-    return best;
-}
-
 function highlight(objects) {
     clearPreview();
     for (const object of objects) {
         scene.add(object);
         state.previewObjects.push(object);
     }
+    requestRender();
 }
 
 function highlightNode(node) {
-    const ring = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), new THREE.MeshBasicMaterial({ color: GRAPH_COLOURS.selected, transparent: true, opacity: 0.8 }));
-    ring.position.copy(v3({ x: node.x, y: node.y, z: node.z + 0.08 }));
-    return ring;
+    return haloDot(v3({ x: node.x, y: node.y, z: node.z + 0.08 }), GRAPH_COLOURS.selected, 0.19, 5);
 }
 
 function highlightEdge(a, b) {
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([v3({ x: a.x, y: a.y, z: a.z + 0.1 }), v3({ x: b.x, y: b.y, z: b.z + 0.1 })]), new THREE.LineBasicMaterial({ color: GRAPH_COLOURS.selected }));
-    return line;
+    return casedLines([v3({ x: a.x, y: a.y, z: a.z + 0.1 }), v3({ x: b.x, y: b.y, z: b.z + 0.1 })], GRAPH_COLOURS.selected, { width: 4, casing: 6 });
 }
 
 async function sendGraphChange(body, done) {
@@ -1952,57 +2454,159 @@ async function sendGraphChange(body, done) {
     }
 }
 
-function graphClick(surface) {
-    const picked = pickGraph(surface);
+function graphClick(picked) {
     if (!picked) {
-        showEditError('No node or walkway within half a metre of that click. Click on a red line or dot.');
+        showEditError('Nothing there: click on a node (a dot), a walkway (a line) or a point.');
         return;
     }
     showEditError('');
-    if (picked.kind === 'node') {
-        openNodeForm(picked.node);
-    } else {
-        openEdgeForm(picked.edge, picked.a, picked.b);
-    }
+    inspect(picked);
 }
 
+/** "Name (code)" of a node, or its code alone. */
+function nodeTitle(code) {
+    const node = state.graphNodes.get(code);
+    return node?.label ? `${node.label} (${code})` : code;
+}
+
+function textBlock(className, text) {
+    return Object.assign(document.createElement('div'), { className, textContent: text });
+}
+
+/**
+ * The details of a node and what can be done with it: its name (to change
+ * here), what stands on it, where it is, its walkways (click one to go to the
+ * node at its other end), the places apps route to it with, and moving,
+ * connecting or removing it.
+ */
 function openNodeForm(node) {
-    state.pending = { graphNode: node, kind: node.type };
+    showEditError('');
+    state.pending = { graphNode: node, kind: node.type, inspector: true };
     highlight([highlightNode(node)]);
+    const isPoint = Boolean(node.point_key);
+    const fields = [
+        textBlock('node-name', node.label ?? 'No name yet'),
+        textBlock('muted', `${node.code} · ${NODE_TYPE_NAMES[node.type] ?? node.type} · floor ${node.floor}`),
+        field('What it is', textBlock('', node.what ?? NODE_TYPE_NAMES[node.type] ?? node.type)),
+        field('Where', textBlock('', `x ${node.x.toFixed(2)} · y ${node.y.toFixed(2)} · z ${node.z.toFixed(2)} m · ${node.added ? 'added in this editor' : 'from the map package'}`)),
+    ];
+
+    const name = textInput({ maxLength: 120, value: isPoint ? (node.label ?? '') : (node.name ?? ''), placeholder: !isPoint && node.label ? node.label : 'e.g. Atrium centre' });
+    const saveName = async (value) => {
+        try {
+            const saved = (await callEdits(service.nodeNamesUrl, 'POST', { node_code: node.code, name: value })).data;
+            message(saved.label ? `Node ${node.code} is now called “${saved.label}”.` : `Node ${node.code} has no name now.`);
+            await reloadAll();
+            const fresh = state.graphNodes.get(node.code);
+            if (fresh) {
+                openNodeForm(fresh);
+            }
+        } catch (error) {
+            showEditError(error.message);
+        }
+    };
+    const nameRow = document.createElement('div');
+    nameRow.className = 'row';
+    name.style.flex = '1';
+    nameRow.append(name, button(isPoint ? 'Rename point' : 'Save name', () => saveName(name.value.trim()), 'primary'));
+    if (!isPoint && node.name) {
+        nameRow.append(button('Clear', () => saveName('')));
+    }
+    name.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+            saveName(name.value.trim());
+        }
+    });
+    fields.push(field(isPoint ? 'Point name' : 'Name (shown over the node)', nameRow));
+
+    const walkways = G.walkwaysOf(node.code, state.graph?.edges ?? [], state.graphNodes);
+    const list = document.createElement('ul');
+    list.className = 'walkways';
+    for (const walkway of walkways) {
+        const item = document.createElement('li');
+        item.append(
+            button(nodeTitle(walkway.other), () => {
+                const other = state.graphNodes.get(walkway.other);
+                if (other) {
+                    openNodeForm(other);
+                    focusOn({ position: { x: other.x, y: other.y, z: other.z } });
+                }
+            }, 'link'),
+            textBlock('muted', G.describeWay(walkway)),
+        );
+        list.append(item);
+    }
+    fields.push(field(`Walkways (${walkways.length})`, walkways.length ? list : textBlock('warn', 'None: no route reaches this node.')));
+
+    const places = document.createElement('div');
+    places.className = 'places';
+    for (const place of node.places ?? [`node:${node.code}`]) {
+        const chip = button(place, () => {
+            navigator.clipboard?.writeText(place).then(() => message(`Copied ${place}.`)).catch(() => message(place));
+        }, 'chip');
+        chip.title = 'Copy';
+        places.append(chip);
+    }
+    fields.push(field('Apps route here with', places));
+
     const [stepFreeLabel, stepFree] = checkbox('New walkway is step-free', true);
     const [oneWayLabel, oneWay] = checkbox('New walkway is one way (from this node)');
+    if (node.holds) {
+        fields.push(textBlock('warn', `It ${node.holds}, so it cannot be removed here.`));
+    }
+    fields.push(stepFreeLabel, oneWayLabel);
+
+    const actions = [];
+    if (isPoint) {
+        const point = state.points.find((p) => p.key === node.point_key);
+        actions.push(button('Edit point', () => {
+            closeEditForm();
+            if (point) {
+                openPointForm(point, null);
+            }
+        }));
+    } else {
+        actions.push(button('Move (click the new place)', () => {
+            state.pending.graphAction = 'move';
+            setTool('graph-move');
+        }));
+    }
+    actions.push(button('Connect to… (click another node)', () => {
+        state.pending.graphAction = 'connect';
+        state.pending.connectOptions = () => ({ step_free: stepFree.checked, one_way: oneWay.checked });
+        setTool('graph-connect');
+    }));
     const remove = button('Remove node', () => {
-        if (window.confirm(`Remove node ${node.code} and its walkways?`)) {
+        if (window.confirm(`Remove node ${nodeTitle(node.code)} and its walkways?`)) {
             sendGraphChange({ action: 'remove_node', node_code: node.code }, `Node ${node.code} removed.`);
         }
     }, 'danger');
     remove.disabled = Boolean(node.holds);
-    const fields = [];
-    if (node.holds) {
-        fields.push(Object.assign(document.createElement('div'), { className: 'warn', textContent: `It ${node.holds}, so it cannot be removed here.` }));
-    }
-    fields.push(stepFreeLabel, oneWayLabel);
-    showForm(`Node ${node.code} · ${node.type} · floor ${node.floor} · x ${node.x.toFixed(2)} · y ${node.y.toFixed(2)}`, fields, [
-        button('Move (click the new place)', () => {
-            state.pending.graphAction = 'move';
-            setTool('graph-move');
-        }),
-        button('Connect to… (click another node)', () => {
-            state.pending.graphAction = 'connect';
-            state.pending.connectOptions = () => ({ step_free: stepFree.checked, one_way: oneWay.checked });
-            setTool('graph-connect');
-        }),
-        remove,
-        button('Close', closeEditForm),
-    ]);
+    actions.push(remove, button('Close', closeEditForm));
+    showForm('Node', fields, actions);
+    scheduleDeclutter();
 }
 
 function openEdgeForm(edge, a, b) {
-    state.pending = { graphEdge: edge };
+    showEditError('');
+    state.pending = { graphEdge: edge, inspector: true };
     highlight([highlightEdge(a, b)]);
+    const ends = document.createElement('div');
+    ends.className = 'row';
+    for (const code of [edge.from, edge.to]) {
+        ends.append(button(nodeTitle(code), () => {
+            const node = state.graphNodes.get(code);
+            if (node) {
+                openNodeForm(node);
+            }
+        }, 'link'));
+    }
+    const facts = textBlock('muted', `${edge.length_m} m · ${edge.direction === 'both' ? 'both ways' : 'one way'} · ${edge.step_free ? 'step-free' : 'not step-free'}${edge.closed ? ' · closed now (Closures page)' : ''}`);
     if (edge.connector) {
-        showForm(`Lift, escalator or stairs ${edge.from} – ${edge.to} · ${edge.length_m} m`, [
-            Object.assign(document.createElement('div'), { className: 'muted', textContent: 'Lifts, escalators and stairs come from the map package (Blender). Close one for a while on the Closures page.' }),
+        showForm('Lift, escalator or stairs', [
+            field('Between', ends),
+            facts,
+            textBlock('muted', 'Lifts, escalators and stairs come from the map package (Blender). Close one for a while on the Closures page.'),
         ], [button('Close', closeEditForm)]);
         return;
     }
@@ -2029,7 +2633,7 @@ function openEdgeForm(edge, a, b) {
             sendGraphChange({ action: 'remove_edge', from_code: edge.from, to_code: edge.to }, `Walkway ${edge.from} – ${edge.to} removed.`);
         }
     }, 'danger');
-    showForm(`Walkway ${edge.from} – ${edge.to} · ${edge.length_m} m${edge.closed ? ' · closed now' : ''}`, [stepFreeLabel, field('Direction', direction)], [save, remove, button('Close', closeEditForm)]);
+    showForm('Walkway', [field('Between', ends), facts, stepFreeLabel, field('Direction', direction)], [save, remove, button('Close', closeEditForm)]);
 }
 
 /**
@@ -2074,7 +2678,7 @@ function fillNodeCodes() {
         list = Object.assign(document.createElement('datalist'), { id: 'graph-node-codes' });
         document.body.append(list);
     }
-    list.replaceChildren(...(state.graph?.nodes ?? []).map((node) => Object.assign(document.createElement('option'), { value: node.code, label: `${node.type} · floor ${node.floor}` })));
+    list.replaceChildren(...(state.graph?.nodes ?? []).map((node) => Object.assign(document.createElement('option'), { value: node.code, label: `${node.label ? `${node.label} · ` : ''}${NODE_TYPE_NAMES[node.type] ?? node.type} · floor ${node.floor}` })));
 }
 
 /** Edit a change to the graph: its nodes, its new place, its settings. */
@@ -2143,10 +2747,9 @@ function openGraphEditForm(edit) {
 }
 
 /** "Pick": the next click on a node puts its code in the box. */
-function graphPick(surface) {
+function graphPick(picked) {
     const input = state.pending?.pickTarget;
     setTool(null);
-    const picked = pickGraph(surface);
     if (!input || !picked || picked.kind !== 'node') {
         showEditError('Click on a node (a dot) to pick it.');
         return;
@@ -2187,16 +2790,15 @@ function graphMove(surface) {
     sendGraphChange({ action: 'move_node', node_code: node.code, x: at.x, y: at.y }, `Node ${node.code} moved.`);
 }
 
-function graphConnect(surface) {
+function graphConnect(picked) {
     const node = state.pending?.graphNode;
     const options = state.pending?.connectOptions?.() ?? {};
     setTool(null);
-    const picked = pickGraph(surface);
     if (!node || !picked || picked.kind !== 'node') {
-        showEditError('Click on another node (a dot) to connect to.');
+        showEditError('Click on another node (a dot or a point) to connect to.');
         return;
     }
-    sendGraphChange({ action: 'connect', from_code: node.code, to_code: picked.node.code, ...options }, `Walkway ${node.code} – ${picked.node.code} added.`);
+    sendGraphChange({ action: 'connect', from_code: node.code, to_code: picked.node.code, ...options }, `Walkway ${nodeTitle(node.code)} – ${nodeTitle(picked.node.code)} added.`);
 }
 
 function setStatus(text) {
@@ -2214,6 +2816,7 @@ function showOverlay(text) {
 
 function hideOverlay() {
     $('overlay').style.display = 'none';
+    requestRender();
 }
 
 function fail(error) {
@@ -2229,6 +2832,7 @@ renderList();
 const packageParam = params.get('package');
 if (service) {
     $('open-folder').hidden = true;
+    $('package-name').after($('save-feedback'));
     $('save-note').textContent = 'Every change is saved to the map service automatically.';
     const back = Object.assign(document.createElement('a'), { href: '/admin/maps', textContent: '← Back to maps', className: 'muted' });
     $('package-name').before(back);
