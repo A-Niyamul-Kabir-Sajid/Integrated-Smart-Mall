@@ -88,6 +88,10 @@ Nothing beyond the seed.
 
 **Expect:** `I couldn’t find a match in the mall’s current listings.` with a link to the Information Desk. A charger, screen protector or repair service must not be presented as a phone for sale. Covered by `ProductFinderTest.php`.
 
+7. As G at <http://127.0.0.1:8000/malls/niagara-city-mall/assistant>, ask `Can I buy charger under 1400?` and `Can I buy charger under 100?`.
+
+**Expect:** the BDT 1,400 reply starts `Yes. Here’s an option.` and shows the BDT 1,350 charger card. The BDT 100 reply keeps the over-budget explanation and must not say `Yes`. `CustomerAssistantTest.php` also checks plural wording and an unavailable offer.
+
 ### 4. Directions where a shop or facility is named (G)
 
 1. In the cold-drink answer click `Directions to Cafe Brew`.
