@@ -47,7 +47,43 @@ svg .label { font-size: .9px; fill: var(--text); paint-order: stroke; stroke: #f
 svg .marker-start { fill: #16a34a; stroke: #fff; stroke-width: .2; }
 svg .marker-end { fill: #dc2626; stroke: #fff; stroke-width: .2; }
 svg .hop { fill: var(--lift); font-size: .9px; font-weight: 700; cursor: pointer; paint-order: stroke; stroke: #fff; stroke-width: .3px; }
+.app { background: #102848; padding: 0 10px 10px; }
+.mast { display: flex; align-items: center; justify-content: space-between; gap: 18px; color: white; padding: 10px 5px; }
+.mast h1 { margin: 0; font-size: clamp(17px, 2vw, 24px); line-height: 1.15; }
+.mast span { font-size: 12px; color: #d4e7fb; }
+.search { display: flex; align-items: center; gap: 8px; }
+.search input { width: min(26vw, 280px); padding: 8px 10px; border-radius: 8px; border: 1px solid #bfd1df; font: inherit; }
+.workspace { display: grid; grid-template-columns: clamp(190px, 24%, 282px) minmax(0, 1fr); flex: 1; min-height: 0; gap: 10px; }
+.sidebar, .canvas-panel { background: #f6f9fc; border-radius: 12px; min-height: 0; }
+.sidebar { overflow: auto; padding: 12px; }
+.sidebar summary { font-size: 17px; font-weight: 650; cursor: pointer; }
+#directory { display: grid; gap: 4px; max-height: 28vh; overflow: auto; margin: 9px 0 14px; }
+#directory button { text-align: left; background: #fff; border: 1px solid #d5e1eb; color: #183551; border-radius: 7px; padding: 8px; font: inherit; cursor: pointer; }
+#directory button[aria-pressed=true], .modes button[aria-pressed=true] { background: #e0efff; color: #085295; border-color: #83b5e3; }
+.sidebar .ask { padding: 10px 0; border: 0; border-top: 1px solid var(--line); }
+.sidebar .field { width: 100%; min-width: 0; }
+.canvas-panel { display: flex; flex-direction: column; overflow: hidden; }
+.canvas-panel .body { display: flex; flex-direction: column; }
+.mapbox { flex: 1; }
+.steps { border-left: 0; border-top: 1px solid var(--line); max-height: 25%; }
+.mapbox .floors { right: 95px; pointer-events: none; }
+.floors button { pointer-events: auto; }
+.modes { position: absolute; right: 8px; top: 8px; z-index: 2; display: flex; }
+.modes button { background: white; border: 1px solid var(--line); padding: 6px 8px; font: inherit; cursor: pointer; }
+.modes button:disabled { opacity: .5; }
+#scene { position: absolute; inset: 0; z-index: 1; }
+#scene canvas { display: block; width: 100%; height: 100%; }
+#scene:not([hidden]) ~ .zoom, #scene:not([hidden]) ~ #map { visibility: hidden; }
+.mapbox .floors { z-index: 2; }
+#model-status:not(:empty) { position: absolute; bottom: 8px; left: 8px; background: white; padding: 6px 9px; border-radius: 6px; z-index: 2; max-width: 75%; }
 @media (max-width: 640px) {
+    .app { height: auto; min-height: 100%; }
+    .workspace { display: flex; flex-direction: column; }
+    .mast { flex-wrap: wrap; gap: 5px; }
+    .search { flex: 1; min-width: 160px; flex-wrap: wrap; }
+    .search input { width: 100%; }
+    .canvas-panel .mapbox { min-height: 330px; }
+    .canvas-panel .steps { max-height: 170px; }
     .ask { display: grid; grid-template-columns: 1fr auto; }
     .field, .field.grow { min-width: 0; grid-column: 1 / -1; }
     .check { padding-bottom: 0; }

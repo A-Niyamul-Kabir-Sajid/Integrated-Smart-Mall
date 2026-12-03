@@ -455,3 +455,7 @@ ISM-185 checks annotation revisions on save. The editor reconciles edits to diff
 ISM-191 puts authoring and save feedback near the top of the editor, separates tool hints from camera controls, and adds phone section links to Points and paths. See manual check 48 and the browser layout regression.
 
 ISM-114 also refuses to move either end of a physically closed segment during a redraw with the same corner count. MapEditTest checks that a one-direction closure and the reverse route survive the refused save.
+
+The visitor map now has a searchable destination directory and switchable 2D plans and 3D floor models. The 3D view reads signed GLB assets and overlays the selected route. Guide 43 covers the visitor workflow. EmbedTest and ArDirectionsTest passed (20 tests), and visitor-map.test.mjs passed in headless Edge. A local browser check loaded Niagara City Mall, returned three directions for a checkpoint-to-shop route and displayed the first-floor model.
+
+The customer map iframe now reserves 640 px of height before responsive styles load. After rebuilding the customer assets, a live check of the mall page at 1440 × 900 and 390 × 844 measured floor plans and 3D canvases of 612 × 525 and 282 × 503 CSS pixels. Guide 43 and MallMapPageTest cover the host-page regression.

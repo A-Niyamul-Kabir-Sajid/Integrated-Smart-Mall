@@ -60,6 +60,8 @@ Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` and open <http://12
 
 ### 1. The Map page
 
+**Check the size inside the mall page.** As a signed-out visitor, open <http://127.0.0.1:8000/malls/niagara-city-mall/map> at a desktop width and again at 390 px. Scroll to the embedded map. The frame should be at least 560 CSS pixels tall and show the floor plan. Choose **First floor**, then **3D** on a WebGL-capable browser. Both views should have room for the floor and controls. A strip showing only the header and floor buttons fails this check. The automatic fallback-height regression is in `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php`.
+
 1. Open <http://127.0.0.1:8000/malls/niagara-city-mall> signed out.
 
 **Expect:** the mall menu shows **Map** between Products and Facilities.
@@ -73,6 +75,8 @@ Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` and open <http://12
 **Expect:** not found. The frame address starts `http://127.0.0.1:8100/embed/maps/` and ends with `signature=...`.
 
 ### 2. A route across floors
+
+**Directory and floor views.** As a signed-out visitor on <http://127.0.0.1:8000/malls/niagara-city-mall/map>, enter `1-105` in **Find a destination**. Select the matching directory button. **To** should now contain that shop. Type `zz-no-such-place` and expect **No matching destinations** and no selectable result. Clear the search. On a floor with an exported model, press **3D**, then drag to orbit and scroll or pinch to zoom. Switch floors and check the model changes. Press **2D** to return to the plan. If WebGL or the model is unavailable the plan must stay usable. A floor without a model must refuse 3D selection. After displaying the route below, switch to **3D** again and check the blue route on each floor. Repeat at a phone width, where **Directory** initially collapses and searching opens it. Server coverage is in `map-service/tests/Feature/EmbedTest.php`; the directory and fallback regression is in `map-service/tests/js/visitor-map.test.mjs`.
 
 1. In the frame choose From "Pillar P3 north row, south face (G)", To "Shop 1-105", click **Show route**.
 

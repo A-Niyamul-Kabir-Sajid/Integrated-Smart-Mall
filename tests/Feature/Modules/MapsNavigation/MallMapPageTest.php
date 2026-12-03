@@ -40,12 +40,16 @@ class MallMapPageTest extends TestCase
     {
         $this->fakeEmbed();
 
-        $this->get(route('maps.show', ['publicMall' => 'demo-mall', 'to' => 'unit:G-101', 'step_free' => 1]))
+        $page = $this->get(route('maps.show', ['publicMall' => 'demo-mall', 'to' => 'unit:G-101', 'step_free' => 1]))
             ->assertOk()
             ->assertSee('<iframe id="mall-map" src="'.e(self::EMBED).'"', false)
             ->assertSee('allow="fullscreen; xr-spatial-tracking"', false)
             ->assertSee('"http:\/\/map-service.test"', false)
             ->assertDontSee(self::KEY);
+
+        // The map needs room even before the host's responsive stylesheet is available.
+        preg_match('/<iframe id="mall-map"[^>]*\bheight="(\d+)"/', $page->getContent(), $frame);
+        $this->assertGreaterThanOrEqual(560, (int) ($frame[1] ?? 0));
 
         Http::assertSent(fn (Request $request): bool => $request->url() === 'http://map-service.test/api/v1/embed-links'
             && $request->method() === 'POST'
