@@ -264,8 +264,11 @@ class MapEditService
         $fields = $this->pathFields($map, array_merge($current, $changes));
 
         return DB::transaction(function () use ($path, $map, $fields): MapPath {
-            $path->forceFill($fields)->save();
+            $closed = $this->closedEdges($map);
+            $codes = $this->redrawnCornerCodes($path, $fields['floor_code'], $fields['points']);
+            $path->forceFill($fields + ['corner_codes' => $codes])->save();
             $this->applyAll($map);
+            $this->restoreClosures($map, $closed, requireAll: true);
             $path->refresh();
             if ($path->problem !== null) {
                 throw new InvalidArgumentException($path->problem);
@@ -273,6 +276,34 @@ class MapEditService
 
             return $path;
         });
+    }
+
+    /**
+     * @param  list<array{0: float, 1: float}>  $corners
+     * @return list<string>
+     */
+    private function redrawnCornerCodes(MapPath $path, string $floor, array $corners): array
+    {
+        $old = $path->floor_code === $floor ? $path->points : [];
+        $remaining = $old;
+        $previous = $path->cornerCodes();
+        $codes = [];
+        foreach ($corners as $i => $corner) {
+            $match = array_search($corner, $remaining);
+            if ($match !== false) {
+                $codes[$i] = $previous[$match];
+                unset($remaining[$match]);
+            }
+        }
+        foreach ($corners as $i => $corner) {
+            // Moving a corner in place keeps its identity. Insertions get fresh codes.
+            $codes[$i] ??= count($old) === count($corners) && isset($remaining[$i])
+                ? $previous[$i]
+                : "W-{$path->key}-".Str::lower(Str::random(12));
+        }
+        ksort($codes);
+
+        return $codes;
     }
 
     /**
@@ -294,19 +325,29 @@ class MapEditService
             throw new InvalidArgumentException('Merge two one-way paths or two two-way paths, not one of each.');
         }
 
-        $a = array_values($first->points);
-        $b = array_values($second->points);
+        $withCodes = fn (MapPath $path): array => array_map(fn (array $xy, string $code): array => [...$xy, $code], $path->points, $path->cornerCodes());
+        $a = $withCodes($first);
+        $b = $withCodes($second);
         $meet = fn (array $p, array $q): bool => hypot($p[0] - $q[0], $p[1] - $q[1]) <= self::PATH_SNAP_M;
+        $earlierCodes = array_flip($first->sequence < $second->sequence ? $first->cornerCodes() : $second->cornerCodes());
+        $join = function (array $left, array $right) use ($earlierCodes): array {
+            // Both end corners snapped to the node created by the earlier path.
+            if (isset($earlierCodes[$right[0][2]])) {
+                $left[array_key_last($left)] = $right[0];
+            }
+
+            return array_merge($left, array_slice($right, 1));
+        };
         $reversed = false;
         if ($meet(end($a), $b[0])) {
-            $corners = array_merge($a, array_slice($b, 1));
+            $corners = $join($a, $b);
         } elseif ($meet($a[0], end($b))) {
-            $corners = array_merge($b, array_slice($a, 1));
+            $corners = $join($b, $a);
         } elseif ($meet(end($a), end($b))) {
-            $corners = array_merge($a, array_slice(array_reverse($b), 1));
+            $corners = $join($a, array_reverse($b));
             $reversed = true;
         } elseif ($meet($a[0], $b[0])) {
-            $corners = array_merge(array_reverse($b), array_slice($a, 1));
+            $corners = $join(array_reverse($b), $a);
             $reversed = true;
         } else {
             throw new InvalidArgumentException('These paths do not meet at an end: their ends are more than 0.5 m apart.');
@@ -320,13 +361,16 @@ class MapEditService
 
         return DB::transaction(function () use ($first, $second, $corners): MapPath {
             $map = $first->mallMap;
+            $closed = $this->closedEdges($map);
             $first->forceFill([
-                'points' => $corners,
+                'points' => array_map(fn (array $corner): array => array_slice($corner, 0, 2), $corners),
+                'corner_codes' => array_column($corners, 2),
                 'is_accessible' => $first->is_accessible && $second->is_accessible,
                 'name' => $first->name ?? $second->name,
             ])->save();
             $second->delete();
             $this->applyAll($map);
+            $this->restoreClosures($map, $closed, requireAll: true);
             $first->refresh();
             if ($first->problem !== null) {
                 throw new InvalidArgumentException($first->problem);
@@ -845,6 +889,7 @@ class MapEditService
                 'name' => $path->name,
                 'floor_code' => $path->floor_code,
                 'points' => $path->points,
+                'corner_codes' => $path->corner_codes,
                 'is_accessible' => $path->is_accessible,
                 'one_way' => $path->one_way,
             ]);
@@ -927,8 +972,9 @@ class MapEditService
 
         $owner = ['mall_map_id' => $map->id, 'map_path_id' => $path->id];
         $nodeIds = [];
+        $codes = $path->cornerCodes();
         foreach (array_values($path->points) as $index => [$x, $y]) {
-            $nodeIds[] = $this->cornerNode($map, $path, (float) $x, (float) $y, (float) $elevation, $owner, 'W-'.$path->key.'-'.($index + 1));
+            $nodeIds[] = $this->cornerNode($map, $path, (float) $x, (float) $y, (float) $elevation, $owner, $codes[$index]);
         }
 
         $positions = DB::table('map_nodes')->whereIn('id', array_unique($nodeIds))->get()->keyBy('id');
@@ -1143,7 +1189,7 @@ class MapEditService
     /**
      * @param  array<string, array{status: string, reason: string|null, changed_at: string|null}>  $closed
      */
-    private function restoreClosures(MallMap $map, array $closed): void
+    private function restoreClosures(MallMap $map, array $closed, bool $requireAll = false): void
     {
         if ($closed === []) {
             return;
@@ -1151,9 +1197,13 @@ class MapEditService
         $codes = DB::table('map_nodes')->where('mall_map_id', $map->id)->pluck('id', 'node_code');
         foreach ($closed as $pair => $status) {
             [$from, $to] = explode('|', $pair, 2);
+            $restored = 0;
             if (isset($codes[$from], $codes[$to])) {
-                DB::table('map_edges')->where('mall_map_id', $map->id)->where('from_node_id', $codes[$from])->where('to_node_id', $codes[$to])
+                $restored = DB::table('map_edges')->where('mall_map_id', $map->id)->where('from_node_id', $codes[$from])->where('to_node_id', $codes[$to])
                     ->update(['status' => 'closed', 'closed_reason' => $status['reason'], 'status_changed_at' => $status['changed_at']]);
+            }
+            if ($requireAll && $restored === 0) {
+                throw new InvalidArgumentException("This edit would remove the closed walkway from {$from} to {$to}. Reopen it before changing that segment.");
             }
         }
     }

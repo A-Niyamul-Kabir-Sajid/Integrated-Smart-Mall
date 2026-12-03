@@ -1,7 +1,7 @@
 # 45 Map editor: points, QR codes, paths and the navigation graph
 
 **Covers:** EPIC-11 / EPIC-05, Jira ISM-114 and ISM-115, the separate app `map-service/` and the Smart Mall app's Map page (decisions D-022 and D-025)
-**Automated tests:** `map-service/tests/Feature/MapEditTest.php` (23), `map-service/tests/Feature/GraphEditTest.php` (16), `map-service/tests/Feature/NodeNameTest.php` (7), `map-service/tests/Feature/AdminTest.php` (the Maps page counts and publish warning), `map-service/tests/js/graph-tools.test.mjs` (7: picking, labels, walkways, counts), `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php` (`point:` destination)
+**Automated tests:** `map-service/tests/Feature/MapEditTest.php`, `map-service/tests/Feature/GraphEditTest.php` (16), `map-service/tests/Feature/NodeNameTest.php` (7), `map-service/tests/Feature/AdminTest.php` (the Maps page counts and publish warning), `map-service/tests/js/graph-tools.test.mjs` (7: picking, labels, walkways, counts), `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php` (`point:` destination)
 **Needs:** nothing else; this file is self-contained
 **Time:** about 60 minutes
 
@@ -189,3 +189,13 @@ With the signed-in map administrator, compare the **walkways** count on <http://
 ## Result
 
 Date: ____  Tester: ____  Pass / Fail: ____  Notes: ____
+
+### Redraw a used walkway and import after a deletion
+
+1. As the map administrator, open <http://127.0.0.1:8100/admin/maps>, select **Points and paths** for Test mall, and add a ground-floor path with corners `70, 30`, `80, 30`, `90, 30`. Use its displayed key in the following node codes. Name `W-<key>-2` **East lobby**. From **Closures**, close that node to `W-<key>-3` in both directions for **Repairs**.
+2. Edit the path to insert `75, 30` before `80, 30`. Expect East lobby to stay at 80 m and both directions from 80 m to 90 m to stay closed. Try inserting `85, 30` inside the closure. Expect a refusal, the previous corners, and the same closure.
+3. For a fresh mall slug `version-check`, import and publish the setup package from **Maps**. Add just one point named **Seasonal kiosk**, import and publish the same package again under that slug, then delete its copied kiosk. Import and publish a third version. Expect zero custom points in the third version. The old kiosk must stay deleted.
+
+Automatic coverage: `map-service/tests/Feature/MapEditTest.php`.
+
+As the same administrator on **Points and paths**, select each point kind and graph action. Shop entrance shows unit and main door, facility shows its type, and QR shows its code and facing. Move node shows node and coordinates, remove node shows node, and the three walkway actions show both ends. Edit a saved point, enter **Landing sign** and x **10001**, and save. Expect validation to refuse x, reopen that point with the attempted values, and leave the Add point, Add path and Node names forms clear. Correct x and save. Covered by MapEditTest.

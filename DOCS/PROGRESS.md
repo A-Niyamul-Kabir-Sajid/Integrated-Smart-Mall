@@ -443,3 +443,7 @@ Verification: 164 map-service PHP tests, 28 JavaScript tests, 27 Smart Mall gate
 Select a requested vertical slice using [build order](10_BUILD_ORDER.md), resolve its relevant [open questions](CONFLICTS.md), and complete [the checklist](IMPLEMENTATION_CHECKLIST.md). No feature is automatically authorized by its presence in the catalogue.
 
 Future entries should record date, module, requirement/task, changed files/contracts, exact checks/results, evidence, limitations and next work.
+
+## 2026-12-03 Map editor corrections
+
+ISM-114 gives redrawn path corners persistent codes, refuses a redraw that would discard a closure, and uses the published map as the source even after its final edit was deleted. Point and graph fields follow the selected action. A failed point edit returns to its own form with the attempted values. See manual check 45 and MapEditTest.

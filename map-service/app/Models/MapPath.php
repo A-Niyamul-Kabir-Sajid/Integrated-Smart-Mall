@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $floor_code
  * @property list<array{0: float, 1: float}> $points
  * @property bool $is_accessible
+ * @property list<string>|null $corner_codes
  * @property bool $one_way
  * @property string|null $problem
  */
@@ -28,14 +29,20 @@ class MapPath extends Model
     /** @use HasFactory<MapPathFactory> */
     use HasFactory;
 
-    protected $fillable = ['mall_map_id', 'key', 'sequence', 'name', 'floor_code', 'points', 'is_accessible', 'one_way', 'problem'];
+    protected $fillable = ['mall_map_id', 'key', 'sequence', 'name', 'floor_code', 'points', 'corner_codes', 'is_accessible', 'one_way', 'problem'];
 
     /**
      * @return array<string, string>
      */
     protected function casts(): array
     {
-        return ['points' => 'array', 'is_accessible' => 'boolean', 'one_way' => 'boolean', 'sequence' => 'integer'];
+        return ['points' => 'array', 'corner_codes' => 'array', 'is_accessible' => 'boolean', 'one_way' => 'boolean', 'sequence' => 'integer'];
+    }
+
+    /** @return list<string> Generated node codes, including the original codes on older paths. */
+    public function cornerCodes(): array
+    {
+        return $this->corner_codes ?? array_map(fn (int $index): string => "W-{$this->key}-".($index + 1), array_keys($this->points));
     }
 
     /**

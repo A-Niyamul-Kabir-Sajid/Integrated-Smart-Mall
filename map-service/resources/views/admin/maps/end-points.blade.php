@@ -11,7 +11,7 @@
     details.edit { margin-top:8px; }
     details.edit summary { cursor:pointer; color:var(--accent); }
     details.edit form { margin-top:8px; }
-    [data-kind-field], [data-graph-field] { display:none; }
+    [data-kind-field][hidden], [data-graph-field][hidden] { display: none !important; }
 </style>
 <h1>Points and paths: {{ $map->name }}</h1>
 <p class="lead">Add what the scan and the Blender export missed. A <b>point</b> is a node, a shop entrance, a facility or a QR code; it is joined to the nearest walkway of its floor (at most {{ (int) config('mapservice.end_point_link_max_m', 6) }} m away) and gets a unique <b>key</b>, so apps can route to it with <code>point:&lt;key&gt;</code>. Points have a height above the floor for their marker: {{ \App\Models\MapEndPoint::DEFAULT_HEIGHT_M }} m unless you change it ({{ \App\Models\MapEndPoint::DEFAULT_QR_HEIGHT_M }} m for QR codes). A <b>path</b> is a walkway you draw corner by corner; a corner within 0.5 m of a node, a path end or a walkway joins it, and two paths that meet at an end can be merged. Everything can be edited, and is kept when a new version of this mall's map is imported. The same tools are in the <a href="{{ route('admin.maps.show', $map) }}">3D editor</a>. <a href="{{ route('admin.maps.index') }}">Back to maps</a></p>
@@ -28,6 +28,7 @@
     <h2>Add a path</h2>
     <form method="post" action="{{ route('admin.maps.paths.store', $map) }}" class="grid">
         @csrf
+        <input type="hidden" name="_editor_form" value="path">
         <label>Floor
             <select name="floor_code" required>
                 @foreach ($floors as $floor)
@@ -35,8 +36,8 @@
                 @endforeach
             </select>
         </label>
-        <label>Corners, one per line as x, y <textarea name="corners" rows="4" placeholder="2.0, 1.0&#10;2.0, 8.5&#10;5.5, 8.5" required>{{ old('corners') }}</textarea></label>
-        <label>Name (optional) <input type="text" name="name" value="{{ old('name') }}" maxlength="120" placeholder="e.g. Shortcut through the atrium"></label>
+        <label>Corners, one per line as x, y <textarea name="corners" rows="4" placeholder="2.0, 1.0&#10;2.0, 8.5&#10;5.5, 8.5" required>{{ old('_editor_form') === 'path' ? old('corners') : '' }}</textarea></label>
+        <label>Name (optional) <input type="text" name="name" value="{{ old('_editor_form') === 'path' ? old('name') : '' }}" maxlength="120" placeholder="e.g. Shortcut through the atrium"></label>
         <div>
             <label class="check"><input type="hidden" name="step_free" value="0"><input type="checkbox" name="step_free" value="1" checked> Step-free (no stairs)</label>
             <label class="check"><input type="hidden" name="one_way" value="0"><input type="checkbox" name="one_way" value="1"> One way (first corner to last)</label>
@@ -157,8 +158,9 @@
     <p class="muted">Give any node of the graph a name, such as <i>Atrium centre</i> for a junction. The 3D editor shows it over the node; click a node there to see what it is and rename it. Doors, facilities, QR codes and lifts show their own name until you give another. A name changes no route, and stays when the graph is rebuilt or a new version of this mall's map is imported. Naming a point's node renames the point.</p>
     <form method="post" action="{{ route('admin.maps.node-names', $map) }}" class="grid">
         @csrf
-        <label>Node <input type="text" name="node_code" list="node-codes" maxlength="80" required value="{{ old('node_code') }}"></label>
-        <label>Name (empty takes the name away) <input type="text" name="name" maxlength="{{ \App\Services\NodeCatalog::NAME_MAX }}" value="{{ old('name') }}" placeholder="e.g. Atrium centre"></label>
+        <input type="hidden" name="_editor_form" value="node-name">
+        <label>Node <input type="text" name="node_code" list="node-codes" maxlength="80" required value="{{ old('_editor_form') === 'node-name' ? old('node_code') : '' }}"></label>
+        <label>Name (empty takes the name away) <input type="text" name="name" maxlength="{{ \App\Services\NodeCatalog::NAME_MAX }}" value="{{ old('_editor_form') === 'node-name' ? old('name') : '' }}" placeholder="e.g. Atrium centre"></label>
         <div><button class="primary" type="submit">Save name</button></div>
     </form>
     @if ($nodeNames->isEmpty())
@@ -228,7 +230,7 @@
                             @if ($point['app_url']) · <a href="{{ $point['app_url'] }}" target="_blank" rel="noopener">open in the Smart Mall app</a>@endif
                             @if ($point['qr_url']) · QR address <code>{{ $point['qr_url'] }}</code> (print it on <a href="{{ route('admin.checkpoints.index') }}">QR codes</a>)@endif
                         </div>
-                        <details class="edit">
+                        <details class="edit" @if (old('_point_form') === $point['key']) open @endif>
                             <summary>Edit</summary>
                             @include('admin.maps.partials.point-form', ['point' => $point])
                         </details>
@@ -323,12 +325,19 @@
 </div>
 <script>
     (function () {
+        function toggleField(element, visible) {
+            element.hidden = !visible;
+            element.querySelectorAll('input, select').forEach(function (control) {
+                control.disabled = !visible;
+            });
+        }
+
         document.querySelectorAll('form[data-point-form]').forEach(function (form) {
             var kind = form.querySelector('[name=kind]');
             var height = form.querySelector('[name=height]');
             function show() {
                 form.querySelectorAll('[data-kind-field]').forEach(function (element) {
-                    element.style.display = element.dataset.kindField.split(' ').indexOf(kind.value) >= 0 ? '' : 'none';
+                    toggleField(element, element.dataset.kindField.split(' ').includes(kind.value));
                 });
                 if (form.dataset.new === '1' && height && !height.dataset.touched) {
                     height.value = kind.value === 'checkpoint' ? '{{ \App\Models\MapEndPoint::DEFAULT_QR_HEIGHT_M }}' : '{{ \App\Models\MapEndPoint::DEFAULT_HEIGHT_M }}';
@@ -343,7 +352,7 @@
         var graphAction = document.getElementById('graph-action');
         function showGraphFields() {
             document.querySelectorAll('[data-graph-field]').forEach(function (element) {
-                element.style.display = element.dataset.graphField.split(' ').indexOf(graphAction.value) >= 0 ? '' : 'none';
+                toggleField(element, element.dataset.graphField.split(' ').includes(graphAction.value));
             });
         }
         graphAction.addEventListener('change', showGraphFields);
