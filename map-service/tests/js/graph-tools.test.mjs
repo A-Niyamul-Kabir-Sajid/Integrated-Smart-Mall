@@ -98,3 +98,27 @@ test('a path corner snaps to the nearest node of its floor, but not to the old c
     assert.equal(G.snapToNode(nodes, 'G', 3, 3, 0.5), null);
     assert.equal(G.snapToNode(nodes, 'B1', 0, 0, 0.5), null);
 });
+
+test('the scene colours come from the theme tokens, and a missing or malformed token keeps its fallback', () => {
+    const tokens = { '--map-scene': ' #EEF3F9 ', '--map-walk': '#08c', '--map-shop': 'rgb(1, 2, 3)', '--map-qr': '#12345', '--map-casing': '' };
+
+    const colours = G.sceneColours((token) => tokens[token]);
+
+    assert.equal(colours.scene, 0xeef3f9);
+    assert.equal(colours.walk, 0x0088cc);
+    assert.equal(colours.shop, 0x16a34a);
+    assert.equal(colours.qr, 0x1d4ed8);
+    assert.equal(colours.casing, 0xffffff);
+    assert.equal(colours.selected, 0x0f172a);
+    assert.deepEqual(Object.keys(colours), Object.keys(G.SCENE_COLOURS));
+});
+
+test('the indoor theme defines every scene colour token as a #rrggbb colour', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const css = await readFile(new URL('../../public/theme/indoor.css', import.meta.url), 'utf8');
+
+    const missing = Object.values(G.SCENE_COLOURS).map(([token]) => token)
+        .filter((token) => !new RegExp(`${token}:\\s*#[0-9a-f]{6};`, 'i').test(css));
+
+    assert.deepEqual(missing, []);
+});

@@ -28,7 +28,7 @@ async function exercise() {
     while (get('model-status').textContent.startsWith('Loading')) await new Promise(resolve => setTimeout(resolve, 20));
     const fallback = get('model-status').textContent;
     get('floors').lastElementChild.click();
-    document.querySelector('output').textContent = JSON.stringify({ chosen, empty, fallback, disabled: get('model').disabled, plan: get('scene').hidden });
+    document.querySelector('output').textContent = JSON.stringify({ chosen, empty, fallback, disabled: get('model').disabled, plan: get('scene').hidden, placeholder: get('search').placeholder });
 }
 
 test('a visitor can find a destination and keep using the plan after a failed 3D load', { skip: !browser && 'Set CHROME_BIN' }, async () => {
@@ -39,16 +39,18 @@ test('a visitor can find a destination and keep using the plan after a failed 3D
         .replace('@json($config)', JSON.stringify(config))
         .replaceAll("{{ asset('embed/embed.js') }}", '/embed.js')
         .replaceAll("{{ asset('embed/embed.css') }}", '/embed.css')
+        .replaceAll("{{ asset('theme/indoor.css') }}", '/indoor.css')
         .replace('</body>', '<output></output><script>window.onload=' + exercise.toString() + '</script></body>');
     const data = { map: { name: 'Demo' }, nodes: [], edges: [], floors: [
         { floor_code: 'G', name: 'Ground', model_url: '/floor.glb' }, { floor_code: 'F1', name: 'First' }],
     places: { units: [{ unit_code: 'G-101', place: 'unit:G-101' }], checkpoints: [], facility_types: [], facilities: [] } };
     const js = await readFile(new URL('public/embed/embed.js', root));
     const css = await readFile(new URL('public/embed/embed.css', root));
+    const theme = await readFile(new URL('public/theme/indoor.css', root));
     const server = createServer((req, res) => {
         const path = req.url.split('?')[0];
         const files = { '/': ['text/html', markup], '/data': ['application/json', JSON.stringify({ data })],
-            '/embed.js': ['text/javascript', js], '/embed.css': ['text/css', css] };
+            '/embed.js': ['text/javascript', js], '/embed.css': ['text/css', css], '/indoor.css': ['text/css', theme] };
         const file = files[path];
         res.writeHead(file ? 200 : 404, { 'Content-Type': file?.[0] || 'text/plain' });
         res.end(file?.[1]);
@@ -60,7 +62,7 @@ test('a visitor can find a destination and keep using the plan after a failed 3D
             '--disable-extensions', '--user-data-dir=' + profile, '--virtual-time-budget=10000', '--dump-dom',
             'http://127.0.0.1:' + server.address().port], { timeout: 45000, windowsHide: true });
         assert.deepEqual(JSON.parse(stdout.match(/<output>([^<]+)<\/output>/)?.[1] ?? '{}'), {
-            chosen: 'unit:G-101', empty: 'No matching destinations', fallback: '3D unavailable. Showing the floor plan.', disabled: true, plan: true,
+            chosen: 'unit:G-101', empty: 'No matching destinations', fallback: '3D unavailable. Showing the floor plan.', disabled: true, plan: true, placeholder: 'Find a destination',
         });
     } finally {
         server.close();

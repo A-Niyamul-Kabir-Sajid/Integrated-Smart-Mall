@@ -141,6 +141,7 @@
     function translateChrome() {
         document.querySelectorAll('[data-t]').forEach((element) => { element.textContent = t(element.dataset.t); });
         $('steps').dataset.empty = t('pick');
+        $('search').placeholder = t('search');
     }
 
     function renderDirectory() {

@@ -5,18 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>ISM Map Viewer</title>
     <style>
-        :root {
-            --bg: #0f141c;
-            --panel: #161d29;
-            --panel-2: #1d2635;
-            --line: #2a3546;
-            --text: #e6ebf2;
-            --muted: #93a0b4;
-            --accent: #4f8cff;
-            --accent-2: #2f6fe8;
-            --danger: #e5484d;
-            --ok: #30a46c;
-        }
         * { box-sizing: border-box; }
         [hidden] { display: none !important; }
         html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -39,7 +27,7 @@
         button.primary { background: var(--accent-2); border-color: var(--accent-2); }
         button.primary:hover { background: var(--accent); }
         button.active { background: var(--accent); border-color: var(--accent); }
-        button.danger { color: #ffb4b6; border-color: #5a2a2d; }
+        button.danger { color: var(--danger); }
         button.danger:hover { border-color: var(--danger); }
         button:disabled { opacity: .45; cursor: default; }
         .muted { color: var(--muted); font-size: 12px; }
@@ -59,16 +47,16 @@
         #list li.selected { border-color: var(--accent); }
         #list .swatch { width: 14px; height: 14px; border-radius: 3px; flex: none; border: 1px solid #0006; }
         #list .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        #status { position: absolute; left: 12px; bottom: 12px; background: #0f141ccc; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); pointer-events: none; max-width: calc(100% - 24px); }
+        #status { position: absolute; left: 12px; bottom: 12px; background: rgba(255, 255, 255, .9); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); pointer-events: none; max-width: calc(100% - 24px); }
         #points, #paths, #graph-edits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
         #points li, #paths li, #graph-edits li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 6px 8px; border-radius: 6px; background: var(--bg); cursor: pointer; }
-        #points .key, #paths .key, #graph-edits .key, .point-new .key { font: 600 14px ui-monospace, SFMono-Regular, Consolas, monospace; color: #f0abfc; letter-spacing: .04em; user-select: all; }
+        #points .key, #paths .key, #graph-edits .key, .point-new .key { font: 600 14px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--in-point); letter-spacing: .04em; user-select: all; }
         #points .actions, #paths .actions, #graph-edits .actions { grid-row: span 2; display: flex; gap: 4px; align-items: center; }
         #points .actions button, #paths .actions button, #graph-edits .actions button { padding: 3px 7px; font-size: 12px; }
-        .warn { color: #ffcf8a; }
+        .warn { color: var(--warn); }
         .edit-form { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--accent); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
         .edit-form [hidden] { display: none; }
-        .edit-error { background: #3a1719; border: 1px solid #5a2a2d; color: #ffd0d1; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+        .edit-error { background: var(--in-red-soft); border: 1px solid var(--line); color: var(--danger); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
         .point-new { display: flex; flex-direction: column; gap: 2px; }
         h3.sub { font-size: 12px; margin: 10px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
         .point-new { border: 1px dashed #d946ef; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
@@ -82,7 +70,7 @@
         #overlay .card { max-width: 560px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
         #overlay code { background: var(--bg); padding: 2px 6px; border-radius: 4px; font-size: 12px; word-break: break-all; }
         #messages:empty { display: none; }
-        #messages { color: #ffcf8a; font-size: 12px; white-space: pre-wrap; }
+        #messages { color: var(--warn); font-size: 12px; white-space: pre-wrap; }
         @media (max-width: 800px) {
             #app { grid-template-columns: 1fr; grid-template-rows: 55% 45%; }
             #map-controls { grid-template-columns: minmax(0, 1fr); }
@@ -91,8 +79,8 @@
             aside { order: 2; border-right: 0; border-top: 1px solid var(--line); }
         }
     </style>
-    <meta name="color-scheme" content="dark">
-    <link rel="stylesheet" href="../theme/cyberpunk.css?v=3">
+    <meta name="color-scheme" content="light">
+    <link rel="stylesheet" href="../theme/indoor.css?v=1">
     <script>
         if (location.protocol === 'file:') {
             document.addEventListener('DOMContentLoaded', () => {
@@ -110,11 +98,11 @@
         }
     </script>
 </head>
-<body class="cyber">
+<body class="indoor">
 <div id="app">
     <aside>
         <div>
-            <h1>ISM Map Viewer</h1>
+            <h1><span class="brand-mark"><svg class="icon" aria-hidden="true" focusable="false"><use href="../theme/icons.svg?v=1#pin"></use></svg></span>ISM Map Viewer</h1>
             <div class="muted" id="package-name">No map package loaded</div>
         </div>
 
@@ -244,7 +232,6 @@
 
     <main>
         <div id="canvas-host"></div>
-        <div id="crt" aria-hidden="true"></div>
         <div id="map-controls">
             <div id="views">
                 <button id="view-3d">3D</button>
