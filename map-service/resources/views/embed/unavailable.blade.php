@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Map unavailable</title>
-    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=2">
+    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=3">
     <link rel="stylesheet" href="{{ asset('embed/embed.css') }}?v=8">
 </head>
 <body>

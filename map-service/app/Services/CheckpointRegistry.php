@@ -39,6 +39,28 @@ class CheckpointRegistry
     }
 
     /**
+     * Give every QR code placed in $map an address in its mall, so it can be
+     * printed before the map is published. Codes that have one keep it and
+     * their label. A map without a mall gives none.
+     */
+    public function ensureFor(MallMap $map): void
+    {
+        if ($map->mall_ref === null) {
+            return;
+        }
+        $known = Checkpoint::query()->where('mall_ref', $map->mall_ref)->pluck('checkpoint_code')->all();
+        foreach ($map->checkpointAnchors()->whereNotIn('checkpoint_code', $known)->get() as $anchor) {
+            Checkpoint::query()->create([
+                'mall_ref' => $map->mall_ref,
+                'checkpoint_code' => $anchor->checkpoint_code,
+                'public_slug' => $this->newSlug(),
+                'label' => $anchor->label,
+                'status' => 'active',
+            ]);
+        }
+    }
+
+    /**
      * Where a scanned code puts the visitor on the mall's published map.
      *
      * @return array{checkpoint: Checkpoint, map: MallMap, anchor: MapCheckpointAnchor}

@@ -51,7 +51,7 @@ Account (map service): `admin@map.test`, password `password`, at <http://127.0.0
 
 ### Create the data this file needs
 
-Sign in at <http://127.0.0.1:8100/login>, open <http://127.0.0.1:8100/admin/maps>, click **Points and paths** on "Hours mall" and, in **Add a point**, add two points on floor `G` (each time **Add point**; each answers "… added. Its key is …"):
+Sign in at <http://127.0.0.1:8100/login>, open <http://127.0.0.1:8100/admin/maps>, click **Open 3D editor** on "Hours mall", copy the map id after `map=` in the address bar and open `http://127.0.0.1:8100/admin/maps/<map id>/end-points` (the **Points and paths** page; the Maps page no longer links it) and, in **Add a point**, add two points on floor `G` (each time **Add point**; each answers "… added. Its key is …"):
 
 | What is it | Name | Other fields | x | y |
 |---|---|---|---|---|

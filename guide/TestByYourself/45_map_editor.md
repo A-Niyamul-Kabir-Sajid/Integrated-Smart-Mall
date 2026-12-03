@@ -58,7 +58,7 @@ As the signed-in map administrator, open <http://127.0.0.1:8100/admin/maps> and 
 
 ### 1. Points on the page, with keys and heights
 
-1. Sign in at <http://127.0.0.1:8100/login>, open <http://127.0.0.1:8100/admin/maps>, click **Points and paths** on "Test mall".
+1. Sign in at <http://127.0.0.1:8100/login>, open <http://127.0.0.1:8100/admin/maps>, click **Open 3D editor** on "Test mall", copy the map id after `map=` in the address bar and open `http://127.0.0.1:8100/admin/maps/<map id>/end-points` (the **Points and paths** page; the Maps page no longer links it).
 2. **Add a point**: What is it `Node`, Name `Kiosk`, Floor `G`, x `20`, y `16`, leave Height `1.5`, **Add point**.
 
 **Expect:** "Node “Kiosk” added. Its key is <10 letters and digits>." The Points table shows the key in a dashed box with **Copy**, `point:<key>`, "open in the Smart Mall app", "floor G · x 20.00 · y 16.00 · 1.50 m high", **on the map** 4.9 m from the walkway.
@@ -66,7 +66,7 @@ As the signed-in map administrator, open <http://127.0.0.1:8100/admin/maps> and 
 3. Add a **Shop entrance**: Name `Phone Fix door`, unit `G-07`, tick **Main door**, x `40`, y `15.5`. **Expect:** on the map, 3.1 m from the walkway; "unit G-07 · main door".
 4. Add a **QR code**: Name `Pillar P5 north row, south face`, QR code `G-C10`, x `38`, y `18.7`, Facing `270`; the Height field changes to **1.4** by itself. **Add point**.
 
-**Expect:** the row shows "facing 270°", "1.40 m high" and "QR address http://127.0.0.1:8000/malls/niagara-city-mall/map/qr/<slug>". <http://127.0.0.1:8100/admin/checkpoints> lists `G-C10` as active and on the published map.
+**Expect:** the row shows "facing 270°", "1.40 m high" and "QR address http://127.0.0.1:8000/malls/niagara-city-mall/map/qr/<slug>". On <http://127.0.0.1:8100/admin/maps>, **QR codes** on "Test mall" lists `G-C10` as active.
 
 5. Add a **Facility**: Name `Washroom East`, type `Toilet`, x `50`, y `19`. **Expect:** "not connected — no walkway within 6 m: draw a path to it" (the next step joins it).
 
@@ -164,7 +164,7 @@ As the signed-in map administrator, open <http://127.0.0.1:8100/admin/maps> and 
    - Click the globe, then press the arrow keys: each press turns the view by 15°.
 8g. Zoom out until labels would cover each other. **Expect:** they never cover each other: the less important ones hide, and come back as you zoom in. The label of the node whose panel is open always shows.
 9. Choose floor **G** in View, click **＋ Path** and click the dark area just beside the scan. **Expect:** a corner is added there (on the floor's level), no "missed the scan" message. **Cancel**.
-10. Open **Points and paths** for "Test mall". **Expect:** a **Node names** card lists `G-N0004` "Atrium centre" (Junction) with **Rename** and **Clear**. In the card's form type Node `G-N0003` (the list suggests codes with their names), Name `Fountain`, **Save name**: "Node G-N0003 is now called “Fountain”." Click **Clear** on `G-N0004`: "Node G-N0004 has no name now."
+10. Open the **Points and paths** page of "Test mall" again (`http://127.0.0.1:8100/admin/maps/<map id>/end-points`). **Expect:** a **Node names** card lists `G-N0004` "Atrium centre" (Junction) with **Rename** and **Clear**. In the card's form type Node `G-N0003` (the list suggests codes with their names), Name `Fountain`, **Save name**: "Node G-N0003 is now called “Fountain”." Click **Clear** on `G-N0004`: "Node G-N0004 has no name now."
 11. Open <http://127.0.0.1:8100/admin/maps>. **Expect:** "Test mall" reads "… nodes · … walkways · … QR codes", then "… points · … paths · … graph changes · 1 named nodes", and under its status "mall niagara-city-mall". Typing in a **Set mall** box suggests `niagara-city-mall`.
 
 ### 7. Visitors and new versions
@@ -178,7 +178,7 @@ php artisan map:import ../tools/blender/work/manual45/package --name="Test mall 
 cd ..
 ```
 
-**Expect:** on "Test mall v2" → **Points and paths**: the same points (same keys), paths, graph changes and node names (`G-N0003` "Fountain"). The Smart Mall link of step 7.1 still works.
+**Expect:** on the **Points and paths** page of "Test mall v2" (its id from **Open 3D editor**, then `http://127.0.0.1:8100/admin/maps/<id>/end-points`): the same points (same keys), paths, graph changes and node names (`G-N0003` "Fountain"). The Smart Mall link of step 7.1 still works.
 
 3. On <http://127.0.0.1:8100/admin/maps> click **Publish** on "Test mall" (now a draft). **Expect:** a question "Publish Test mall for mall niagara-city-mall? Test mall v2 goes back to draft." **Cancel** changes nothing. Click **Publish** again and **OK**: "“Test mall” is now the published map of mall niagara-city-mall. “Test mall v2” went back to draft." Publish "Test mall v2" again the same way.
 
@@ -224,7 +224,7 @@ Date: ____  Tester: ____  Pass / Fail: ____  Notes: ____
 
 ### Redraw a used walkway and import after a deletion
 
-1. As the map administrator, open <http://127.0.0.1:8100/admin/maps>, select **Points and paths** for Test mall, and add a ground-floor path with corners `70, 30`, `80, 30`, `90, 30`. Use its displayed key in the following node codes. Name `W-<key>-2` **East lobby**. From **Closures**, close that node to `W-<key>-3` in both directions for **Repairs**.
+1. As the map administrator, open <http://127.0.0.1:8100/admin/maps>, click **Open 3D editor** on "Test mall", copy the map id after `map=` in the address bar and open `http://127.0.0.1:8100/admin/maps/<map id>/end-points` (the **Points and paths** page; the Maps page no longer links it), and add a ground-floor path with corners `70, 30`, `80, 30`, `90, 30`. Use its displayed key in the following node codes. Name `W-<key>-2` **East lobby**. From **Closures**, close that node to `W-<key>-3` in both directions for **Repairs**.
 2. Edit the path to insert `75, 30` before `80, 30`. Expect East lobby to stay at 80 m and both directions from 80 m to 90 m to stay closed. Try inserting `85, 30` inside the closure. Expect a refusal, the previous corners, and the same closure. Also try moving the 80 m and 90 m corners sideways without changing the corner count. The editor must refuse to relocate the closed stretch. Reopen the stretch in Closures, then repeat the redraw and expect it to save.
 3. For a fresh mall slug `version-check`, import and publish the setup package from **Maps**. Add just one point named **Seasonal kiosk**, import and publish the same package again under that slug, then delete its copied kiosk. Import and publish a third version. Expect zero custom points in the third version. The old kiosk must stay deleted.
 

@@ -7,7 +7,7 @@
     <meta name="color-scheme" content="dark">
     <title>{{ $map->name }}</title>
     {{-- The indoor theme's colour tokens (decisions D-027, D-028); the visitor map's own look is in embed.css. --}}
-    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=2">
+    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=3">
     <link rel="stylesheet" href="{{ asset('embed/embed.css') }}?v=8">
     <script type="importmap" nonce="{{ $nonce }}">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
