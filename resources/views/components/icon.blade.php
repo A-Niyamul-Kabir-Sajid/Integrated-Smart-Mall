@@ -1,6 +1,6 @@
 @props(['name'])
 
-<svg {{ $attributes->merge(['class' => 'size-5']) }} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<svg {{ $attributes->has('class') ? $attributes : $attributes->merge(['class' => 'size-5']) }} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     @switch($name)
         @case('home')
             <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />
@@ -106,6 +106,69 @@
             @break
         @case('inbox')
             <path d="M4 5h16l2 10v4H2v-4L4 5ZM3 14h5l1 2h6l1-2h5" />
+            @break
+        @case('chevron-right')
+            <path d="m9 6 6 6-6 6" />
+            @break
+        @case('chevron-down')
+            <path d="m6 9 6 6 6-6" />
+            @break
+        @case('selector')
+            <path d="m8 9 4-4 4 4M16 15l-4 4-4-4" />
+            @break
+        @case('external')
+            <path d="M7 17 17 7M8 7h9v9" />
+            @break
+        @case('menu')
+            <path d="M3 6h18M3 12h18M3 18h18" />
+            @break
+        @case('close')
+            <path d="M18 6 6 18M6 6l12 12" />
+            @break
+        @case('user')
+            <path d="M20 21a8 8 0 0 0-16 0M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0" />
+            @break
+        @case('cup')
+            <path d="M17 8h1a4 4 0 0 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8zM6 2v3M10 2v3M14 2v3" />
+            @break
+        @case('shirt')
+            <path d="M20.4 6.6 16 4a4 4 0 0 1-8 0L3.6 6.6l1.9 4 2.5-1V20h8V9.6l2.5 1 1.9-4z" />
+            @break
+        @case('cart')
+            <path d="M3 3h2l2.4 12.2a2 2 0 0 0 2 1.8h8.2a2 2 0 0 0 2-1.6L21 8H6M10 21h.01M18 21h.01" />
+            @break
+        @case('drop')
+            <path d="m12 2.7 5.7 5.6a8 8 0 1 1-11.4 0L12 2.7z" />
+            @break
+        @case('briefcase')
+            <path d="M4 7h16v13H4zM9 7V4h6v3M4 13h16" />
+            @break
+        @case('device')
+            <path d="M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM11 18h2" />
+            @break
+        @case('parking')
+            <path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 17V7h4a3 3 0 0 1 0 6H9" />
+            @break
+        @case('scan')
+            <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8" />
+            @break
+        @case('moon')
+            <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />
+            @break
+        @case('person')
+            <path d="M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9 21v-6H7.5l1.2-5.4A2 2 0 0 1 10.7 8h2.6a2 2 0 0 1 2 1.6l1.2 5.4H15v6" />
+            @break
+        @case('lift')
+            <path d="M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM10 9l2-2 2 2M10 15l2 2 2-2" />
+            @break
+        @case('megaphone')
+            <path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1zM16 8a5 5 0 0 1 0 8M19 5a9 9 0 0 1 0 14" />
+            @break
+        @case('percent')
+            <path d="M19 5 5 19M9 7.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0M18 16.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0" />
+            @break
+        @case('check')
+            <path d="M20 6 9 17l-5-5" />
             @break
         @default
             <circle cx="12" cy="12" r="9" />

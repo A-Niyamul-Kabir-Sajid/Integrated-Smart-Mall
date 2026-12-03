@@ -1,4 +1,4 @@
-<x-layouts.customer :title="__('Facilities').' · '.$mall->name" :mall="$mall">
+<x-layouts.staff :title="__('Facilities')" :mall="$mall">
     <div class="mx-auto max-w-5xl px-4 py-8">
         <p class="text-sm text-slate-500">{{ __('Mall administration') }}</p>
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -62,4 +62,4 @@
             @endif
         </section>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

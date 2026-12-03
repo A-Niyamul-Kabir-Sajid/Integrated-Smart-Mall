@@ -1,6 +1,6 @@
 @php($isNew = ! $document->exists)
 
-<x-layouts.customer :title="($isNew ? __('Add document') : $document->title).' · '.$mall->name" :mall="$mall">
+<x-layouts.staff :title="($isNew ? __('Add document') : $document->title)" :mall="$mall">
     <div class="mx-auto max-w-3xl px-4 py-8">
         <a href="{{ $isNew ? route('assistant.admin.knowledge.index', $mall) : route('assistant.admin.knowledge.show', [$mall, $document]) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ $isNew ? __('Assistant knowledge') : $document->title }}</a>
         <h1 class="mt-2 text-2xl font-semibold">{{ $isNew ? __('Add document') : __('Edit :name', ['name' => $document->title]) }}</h1>
@@ -58,4 +58,4 @@
             <button type="submit" class="rounded-lg bg-brand-600 px-5 py-2.5 font-medium text-white hover:bg-brand-700">{{ $isNew ? __('Add document') : __('Save document') }}</button>
         </form>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

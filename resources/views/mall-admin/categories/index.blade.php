@@ -1,4 +1,4 @@
-<x-layouts.customer :title="__('Shop categories')">
+<x-layouts.staff :title="__('Shop categories')">
     <div class="mx-auto max-w-3xl px-4 py-8">
         <p class="text-sm text-slate-500">{{ __('Platform administration') }}</p>
         <h1 class="text-2xl font-semibold">{{ __('Shop categories') }}</h1>
@@ -50,4 +50,4 @@
             <button type="submit" class="rounded-lg bg-brand-600 px-5 py-2.5 font-medium text-white hover:bg-brand-700 sm:col-span-2 sm:w-fit">{{ __('Add category') }}</button>
         </form>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

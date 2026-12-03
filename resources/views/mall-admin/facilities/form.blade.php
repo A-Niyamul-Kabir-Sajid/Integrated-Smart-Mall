@@ -1,6 +1,6 @@
 @php($isNew = ! $facility->exists)
 
-<x-layouts.customer :title="($isNew ? __('Add facility') : $facility->name).' · '.$mall->name" :mall="$mall">
+<x-layouts.staff :title="($isNew ? __('Add facility') : $facility->name)" :mall="$mall">
     <div class="mx-auto max-w-2xl px-4 py-8">
         <a href="{{ route('facilities.admin.index', $mall) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ __('Facilities') }}</a>
         <h1 class="mt-2 text-2xl font-semibold">{{ $isNew ? __('Add facility') : __('Edit :name', ['name' => $facility->name]) }}</h1>
@@ -59,4 +59,4 @@
             <button type="submit" class="rounded-lg bg-brand-600 px-5 py-2.5 font-medium text-white hover:bg-brand-700">{{ $isNew ? __('Add facility') : __('Save facility') }}</button>
         </form>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

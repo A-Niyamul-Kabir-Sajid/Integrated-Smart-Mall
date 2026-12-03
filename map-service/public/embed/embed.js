@@ -1,6 +1,6 @@
 // The embedded map of the ISM map service (ISM-64). Opened in an iframe from a
 // signed link; talks only to this service with the page's session token.
-// Messages to the host page: ism-map:ready, ism-map:route, ism-map:error, ism-map:floor.
+// Messages to the host page: ism-map:ready, ism-map:route (with its steps), ism-map:error, ism-map:floor.
 // Messages from the host page (allowed origins only): ism-map:navigate, ism-map:floor.
 (() => {
     'use strict';
@@ -160,7 +160,7 @@
             render();
             showRoute(changed);
             showArButton();
-            post('route', { total: route.total, floors: route.floors, from: route.from, to: route.to, step_free: route.step_free });
+            post('route', { total: route.total, floors: route.floors, from: route.from, to: route.to, step_free: route.step_free, steps: route.steps.map((step) => ({ type: step.type, instruction: step.instruction, floor_code: step.floor_code, length_m: step.length_m })) });
             scheduleRefresh();
         } catch (error) {
             if (options.quiet && error.reason !== 'unreachable' && error.reason !== 'session') return;

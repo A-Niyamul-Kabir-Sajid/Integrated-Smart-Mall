@@ -1,4 +1,4 @@
-<x-layouts.customer :title="__('Reviews').' · '.$shop->name">
+<x-layouts.staff :title="__('Reviews')">
     <div class="mx-auto max-w-4xl px-4 py-8">
         <div class="flex flex-wrap items-end justify-between gap-4">
             <div>
@@ -72,4 +72,4 @@
             <div class="mt-4">{{ $reviews->links() }}</div>
         @endif
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

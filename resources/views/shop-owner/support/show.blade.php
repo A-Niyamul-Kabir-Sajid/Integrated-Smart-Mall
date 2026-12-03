@@ -1,4 +1,4 @@
-<x-layouts.customer :title="$thread->subject.' · '.$shop->name">
+<x-layouts.staff :title="$thread->subject">
     <div class="mx-auto max-w-3xl px-4 py-8">
         <a href="{{ route('workspace.support.index', $shop) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ __('Customer support') }}</a>
         <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
@@ -36,4 +36,4 @@
             <p class="mt-6 text-sm text-slate-600">{{ __('This conversation is closed.') }}</p>
         @endif
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

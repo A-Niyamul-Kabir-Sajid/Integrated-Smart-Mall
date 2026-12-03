@@ -1,4 +1,4 @@
-<x-layouts.customer :title="__('Import CSV').' · '.$shop->name">
+<x-layouts.staff :title="__('Import CSV')">
     <div class="mx-auto max-w-5xl space-y-6 px-4 py-8">
         <a href="{{ route('workspace.catalogue.index', $shop) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ __('Catalogue') }}</a>
         <h1 class="text-2xl font-semibold">{{ __('Import products from a CSV file') }}</h1>
@@ -47,4 +47,4 @@
             @endif
         @endisset
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

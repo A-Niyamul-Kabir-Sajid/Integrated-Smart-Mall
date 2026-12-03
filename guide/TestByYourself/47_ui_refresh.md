@@ -1,86 +1,186 @@
-# 47 UI refresh: public, shop and admin screens
+# 47 UI refresh: public, map, shop workspace and mall admin screens
 
-**Covers:** the Smart Mall visual refresh, responsive customer shell, shop workspace overview and mall-admin overview
-**Automated tests:** `tests/Feature/Modules/MallShopDirectory/Http/CustomerDirectoryTest.php`, `tests/Feature/Modules/ShopOwnerOperations/ShopProfileTest.php`, `tests/Feature/Modules/MallOwnerAdmin/MallAdminScreensTest.php`
+**Covers:** the Smart Mall UI refresh (ISM-192): logo and fonts, customer header, phone tab bar and footer, mall home, map page, the shop workspace shell on every workspace page, the mall admin shell on every admin page, both overview pages, the workspace product search, and the Bangla labels of these screens
+**Automated tests:** `tests/Feature/Modules/MallShopDirectory/Http/MallHomeTest.php`, `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php`, `tests/Feature/Modules/ShopOwnerOperations/WorkspaceShellTest.php`, `tests/Feature/Modules/MallOwnerAdmin/AdminShellTest.php`, `tests/Feature/Modules/MallShopDirectory/Services/OpeningStatusServiceTest.php`, `tests/Feature/Modules/ShopOwnerOperations/StockWorkspaceTest.php`, `tests/Feature/Modules/MallOwnerAdmin/MallAdminScreensTest.php`
 **Needs:** nothing else; this file is self-contained
-**Time:** about 10 minutes
+**Time:** about 20 minutes
 
 ## What you are proving
 
-The public mall home follows the Smart Mall visual system on desktop and phone widths. Staff members get the new Shop workspace or Mall admin shell, with their existing links, live counts and access boundaries intact.
+Every screen of the mockup ("Smart Mall UI Refresh" canvas, exported in the `ui/` folder) is built in the app with live data: the customer pages, the map page and the two staff areas. Every shop and admin page now has the side menu, not only the overview pages. The menu shows a staff member only the areas their work function opens, and only platform administrators see the shared category tree. No figure on these pages is invented.
 
 ## Setup
 
-1. Start Docker Desktop and run `docker compose up -d` in the project folder.
-2. Run `php artisan migrate:fresh --seed` to reset the local demo database.
-3. Run `npm run build`.
-4. Start the app with `php artisan serve` and open <http://127.0.0.1:8000>.
-5. Demo accounts use the password `password`. Use the seeded customer, shop-owner and mall-admin accounts printed by `php artisan tinker guide/TestByYourself/scripts/show-links.php`; copy the full URLs for the `CAFE_WORKSPACE` and `MALL_ADMIN` entries from that output.
+1. Start Docker Desktop and run `docker compose up -d` in the project folder (PostgreSQL on 127.0.0.1:5432).
+2. Run `php artisan migrate:fresh --seed`. **It deletes all local data** and creates the demo mall "Niagara City Mall" with 14 shops and these accounts, all with the password `password`:
+
+| Account | Role |
+|---|---|
+| `customer@demo.test` | Customer |
+| `owner@demo.test` | Owner of Cafe Brew |
+| `staff@demo.test` | Cafe Brew staff, function Cashier |
+| `manager@demo.test` | Cafe Brew staff, function Manager |
+| `mall.admin@demo.test` | Mall administrator of Niagara City Mall |
+| `platform@demo.test` | Platform administrator |
+
+3. Run `npm run build` (it also downloads the Instrument Sans and Noto Sans Bengali fonts).
+4. Run `php artisan serve`. If it says "require a PHP version >= 8.4.1", call PHP 8.5 explicitly, for example `C:\Users\<you>\.php\8.5\php.exe artisan serve`.
+5. Run `php artisan tinker guide/TestByYourself/scripts/show-links.php` and keep the output open. Ids change after every `migrate:fresh`, so copy these full URLs from it:
+   - **Cafe Brew workspace:** the `workspace` line under Cafe Brew, without the `/catalogue` at its end, so it looks like `http://127.0.0.1:8000/workspace/shops/<id>`.
+   - **Admin home:** the `Admin home` line, which starts with `http://127.0.0.1:8000/admin/malls/`.
+   - **Admin floors:** the `Admin floors` line.
+6. Optional, for step 4: start the map service in a second window (`cd map-service`, then `php artisan serve --port=8100`) as described in guide 41. Without it, the map page shows its "unavailable" state, and step 4 says what to expect then.
 
 ## Steps
 
-### 1. Check the public mall home on desktop
+### 1. Fonts, logo and header (any page)
 
-1. As a visitor who is not signed in, open <http://127.0.0.1:8000/malls/niagara-city-mall>.
-2. Confirm the header shows the mall mark, mall name, language switch, Sign in and Create account.
-3. Confirm the dark hero contains “Welcome to Niagara City Mall”, the shop search, open-shop status, and Ask the assistant when that feature is enabled.
-4. Select Shops, Compare prices, Map and directions, and Facilities from the four quick-link cards.
-5. Return to <http://127.0.0.1:8000/malls/niagara-city-mall> and scroll through Browse by category, Open now, Floors, News & events and the assistant callout.
+1. Signed out, open <http://127.0.0.1:8000/malls/niagara-city-mall> in a desktop-wide window.
 
-**Expect:** cards use rounded borders, teal brand actions and saffron accents; every card opens the existing route. No link should expose a staff-only page without first requiring sign-in and the proper role.
+**Expect:** the logo is the teal mall-in-a-shopping-bag mark (not a "32" tile and not a plain house). Text is set in Instrument Sans (rounded "a", narrow figures), not the system font. The header shows Shops, Products, Map, Facilities, News & events and Assistant, then EN / বাং, a heart (Saved), **Sign in** and a filled **Create account** button.
 
-### 2. Check the public mall home on a phone viewport
+2. Click the heart.
 
-1. In browser developer tools, switch to a 390px-wide phone viewport.
-2. Open <http://127.0.0.1:8000/malls/niagara-city-mall>.
-3. Confirm the bottom navigation shows Home, Shops, Map, Saved and Account.
-4. Tap Shops and Map, then use the browser back button to return home.
+**Expect:** you are sent to <http://127.0.0.1:8000/login>, because saving needs an account.
 
-**Expect:** the page has no horizontal page scroll, the bottom navigation remains available, and the active item has the teal selected treatment.
+### 2. Mall home on a desktop
 
-### 3. Check the map shell
+1. Open <http://127.0.0.1:8000/malls/niagara-city-mall>.
 
-1. Open <http://127.0.0.1:8000/malls/niagara-city-mall/map> as a visitor.
-2. Confirm the page shows Mall map, the open-shop status, Find on the map, Directions and the embedded map when the map service is running.
-3. Select a destination in the embedded map and confirm the route summary can update above the map.
-4. Switch to a 390px-wide viewport and reload the same URL.
+**Expect, top to bottom:**
+- A dark teal hero with "Welcome to Niagara City Mall", the address chip "Demo Road 32, Sonadanga, Khulna", a search box with a **Shops / Products** switch, a green chip "N of 13 shops open now" and "Ask the assistant".
+- On the right, a "Ground Floor" preview: the ground-floor shops (Cafe Brew G-01 to Phone Fix G-07) as tiles in two rows, one open shop in saffron, a white **Checkpoint** dot with a dotted route to it, and **Start directions** under it.
+- Four white cards overlapping the hero: Find a shop ("13 shops on 2 floors"), Compare prices, Map and directions, Facilities.
+- Browse by category: seven tiles, each with its own icon (cup, shirt, phone, cart, drop, book, briefcase) and its shop count.
+- Open now: up to four shop cards with a heart button, "Floor · unit" and a green "Open until HH:MM" (Pharma Care says "Open 24 hours").
+- Floors on the right: First Floor "6 shops", Ground Floor "7 shops", Basement Parking "2 zones · 140 spaces", then a saffron **Save my parking spot** card.
+- News & events, the dark "Not sure where to go?" panel with three questions, and the footer with Visit, My account and For businesses.
 
-**Expect:** the map remains usable inside the responsive frame, the start-point message is visible, and the page does not claim a route when the map service is unavailable.
+2. Switch the search to **Products**, type `charger` and press **Search**.
 
-### 4. Check the Shop workspace overview
+**Expect:** <http://127.0.0.1:8000/malls/niagara-city-mall/products?q=charger> opens with the USB-C charger.
 
-1. Sign in at <http://127.0.0.1:8000/login> as the seeded shop owner.
-2. Open the full `CAFE_WORKSPACE` URL printed by `show-links.php` (it starts with `http://127.0.0.1:8000/workspace/shops/`).
-3. Confirm the light Shop workspace sidebar contains Overview, Sell, Products, Customers, Insights and Shop groups.
-4. Confirm the page heading is Overview, the shop status and role are visible, and the metric cards show live stock/rating/sales information or an explicit empty state rather than invented data.
-5. Select New product, Record a sale, Open Performance and Open Stock where those actions are available.
+3. Go back, keep **Shops**, type `coffee`, press **Search**.
 
-**Expect:** the existing shop routes open with the correct shop id, low-stock counts are live, and unavailable sales history is described as unavailable instead of being presented as a real number.
+**Expect:** the shop directory lists Cafe Brew.
 
-### 5. Check the Mall admin overview
+4. Go back and click **Start directions** under the floor preview.
 
-1. Sign out, then sign in at <http://127.0.0.1:8000/login> as the seeded mall administrator.
-2. Open the full `MALL_ADMIN` URL printed by `show-links.php` (it starts with `http://127.0.0.1:8000/admin/malls/`).
-3. Confirm the dark Mall admin sidebar contains Tenants, Operations, Customer care, Insights, Assistant and Settings groups.
-4. Confirm Overview shows Needs attention, Tenants & floors, Quick links and Recent changes.
-5. Open Shops, Shop applications, Work orders and Audit log from the overview or sidebar.
+**Expect:** the map page opens with `to=unit:G-0…` in the address bar.
 
-**Expect:** queue counts and tenant/floor counts match the seeded mall. Empty queues remain neutral; queues with waiting records use the amber treatment.
+5. Go back and click "Where is the prayer room?".
+
+**Expect:** the assistant page opens and answers that question (no need to type it).
+
+6. Sign in at <http://127.0.0.1:8000/login> as `customer@demo.test`, open <http://127.0.0.1:8000/malls/niagara-city-mall> and click the heart on an Open now card.
+
+**Expect:** "… was saved." appears and the heart turns filled teal. Clicking it again removes the shop from <http://127.0.0.1:8000/account/saved>.
+
+### 3. Mall home and tab bar on a phone
+
+1. In the browser's developer tools, switch to a 390 px wide phone and reload <http://127.0.0.1:8000/malls/niagara-city-mall>.
+
+**Expect:** no sideways page scroll; the header shows the logo, "Niagara City Mall" and EN / বাং; the four quick links are a 2×2 grid; Open now is a row you can swipe sideways; a fixed bottom bar shows Home (highlighted), Shops, Map, Saved and Account.
+
+2. Make the window 800 px wide (a tablet).
+
+**Expect:** the bottom bar is still there. Before this change, widths between 640 and 1023 px had no navigation at all.
+
+3. Tap **Map** in the bottom bar.
+
+**Expect:** the map page opens and Map is highlighted in the bar.
+
+### 4. Map page
+
+1. On a desktop width, open <http://127.0.0.1:8000/malls/niagara-city-mall/map?to=unit:G-03>.
+
+**Expect:** "Home / Map", the title **Mall map**, the chips "N of 13 shops open now" and "3 floors · B1, G, F1", and **Ask the assistant** on the right. Left column: **Find on the map** (search box and category chips), the chosen shop **Gadget Hub** (Electronics, "Ground Floor · G-03", "Open until 21:00", **Start directions** and **View shop**), **Directions** with the "Scan a checkpoint" box, and **Floors** with Ground Floor highlighted. Right column: the dark map panel and, below it, **Facilities** (Exits, Lifts, ATM, Information desk, Washrooms, Prayer room, Parking "Basement Parking · 2 zones · 140 spaces").
+
+- With the map service running: the map panel has B1 / G / F1 buttons above the embedded map, and the route to Gadget Hub is drawn. Click **F1** above the map: the map switches to the first floor and First Floor is highlighted in the Floors list. The Directions box replaces its three general steps with the route's own numbered steps and shows "N m · N min".
+- Without the map service: a yellow notice says "The map is not available right now…", the dark panel says "The map is unavailable", and every other panel is still shown.
+
+2. Type `prayer` in Find on the map and press the search button.
+
+**Expect:** "Nearest: Prayer room" is offered and opens the map with `to=facility-type:prayer_room`.
+
+3. Click the **Electronics** chip.
+
+**Expect:** Gadget Hub is listed (with "Ground Floor · G-03") and links to `to=unit:G-03`.
+
+4. Type `helicopter` and search.
+
+**Expect:** "Nothing on the map matches “helicopter”."
+
+5. Switch to a 390 px phone width and reload <http://127.0.0.1:8000/malls/niagara-city-mall/map?to=unit:G-03>.
+
+**Expect:** one column in this order: Find on the map, the map, Gadget Hub, Directions, Floors, Facilities.
+
+### 5. Shop workspace as the owner
+
+1. Sign in at <http://127.0.0.1:8000/login> as `owner@demo.test` and open the **Cafe Brew workspace** URL.
+
+**Expect:** a white side menu with the logo and "Shop workspace", a Cafe Brew card ("Niagara City Mall · G-01"), **Overview** highlighted, and the groups Sell (Orders, Sales, Returns & exchanges, Promotions & coupons), Products (Catalogue, Stock), Customers (Reviews, Customer messages), Insights (Performance, Page views, Reports) and Shop (Shop profile, Staff, Maintenance requests). Orders has an amber number badge equal to the orders waiting for confirmation. The top bar reads "Shop workspace / Overview" and has a search box, a bell, EN / বাং and your name.
+
+The page shows **Overview**, "Active", "Your role: Owner", **New product** and **Record a sale**; four tiles (Sales today in BDT, Orders to confirm, Low on stock, Average rating with a star); **Needs attention** with four rows and their counts; **Sales, last 14 days** as bars (today dark); and **Stock watch** with Cold Coffee, Espresso and Butter Croissant, their prices in BDT, on-hand counts and status badges.
+
+2. Click **Stock** in the side menu.
+
+**Expect:** the stock page opens inside the same shell, with Stock highlighted and "Shop workspace / Stock" in the top bar. The browser tab reads "Stock · Cafe Brew · Smart Mall".
+
+3. Type `espresso` in the top search box and press Enter.
+
+**Expect:** the Catalogue opens with only the Espresso listing and "1 listing matches “espresso”", plus **Clear search**. Searching `DEMO-0013` (a SKU) finds the same listing; searching `%` finds nothing.
+
+4. Click the bell.
+
+**Expect:** you return to the overview, scrolled to Needs attention.
+
+### 6. Shop workspace as the cashier
+
+1. Sign out (your name, top right, then **Sign out**), sign in as `staff@demo.test` and open the **Cafe Brew workspace** URL.
+
+**Expect:** "Your role: Cashier". The menu offers only Overview, Orders, Sales, Returns & exchanges, Catalogue, Reviews and Customer messages. There is no Stock, Promotions & coupons, Performance, Page views, Reports, Shop profile, Staff or Maintenance requests. The page has no Sales today, Low on stock, Average rating, sales chart or Stock watch.
+
+### 7. Mall admin as the mall administrator
+
+1. Sign out, sign in as `mall.admin@demo.test` and open the **Admin home** URL.
+
+**Expect:** a dark teal side menu with "Mall admin", a saffron "NC" card for Niagara City Mall, and the groups Tenants, Operations, Customer care, Insights, Assistant and Settings. There is **no Categories** entry. Complaints shows the number of open complaints. The page shows "Niagara City Mall", **Overview**, an "Active" badge and **New shop**; five Needs attention cards (amber when the count is above 0); Tenants & floors with Active 12, Waiting for approval 1, Suspended 1, Archived 0; Shops by floor with First Floor "6 shops", Ground Floor "7 shops" and Basement Parking "2 parking zones · 140 spaces"; five Quick links; and **Recent changes** with the latest audit entries.
+
+2. Open the **Admin floors** URL.
+
+**Expect:** the floors page inside the same shell, with Floors highlighted and "Mall admin / Floors" in the top bar.
+
+3. Type `cafe` in the top search box and press Enter.
+
+**Expect:** the Shops page opens with Cafe Brew.
+
+4. Switch to a 390 px phone width.
+
+**Expect:** the side menu is replaced by a teal bar with **Menu**; tapping it opens the same groups; tapping it again closes them.
+
+### 8. Bangla
+
+1. Click **বাং** in the top bar of any page from steps 2, 5 or 7.
+
+**Expect:** the menus, buttons and headings of these screens are in Bangla (for example দোকানের কর্মক্ষেত্র, মল প্রশাসন, মনোযোগ দরকার, মানচিত্রে খুঁজুন), set in Noto Sans Bengali. **বাং** stays highlighted. Click **EN** to switch back.
 
 ## Things that must be refused
 
 | Account | Try | Expect |
 |---|---|---|
-| Guest | Open the full `CAFE_WORKSPACE` URL | Redirect to <http://127.0.0.1:8000/login>; no shop data is shown. |
-| Customer account | Open the full `MALL_ADMIN` URL | HTTP 403; no admin data is shown. |
-| Shop owner | Open the full `MALL_ADMIN` URL | HTTP 403; no mall-admin data is shown. |
-| Mall administrator of another mall | Replace the mall slug in the admin URL with another mall’s slug | HTTP 403 or not found according to the existing authorization/binding rules; no other mall’s counts are shown. |
+| Guest | Open the **Cafe Brew workspace** URL | Redirect to <http://127.0.0.1:8000/login>; no shop data is shown. |
+| `staff@demo.test` (Cashier) | Add `/stock` to the end of the **Cafe Brew workspace** URL | HTTP 403. Stock is also missing from this account's menu. |
+| `customer@demo.test` | Open the **Admin home** URL | HTTP 403; no admin data is shown. |
+| `owner@demo.test` | Open the **Admin home** URL | HTTP 403. |
+| `mall.admin@demo.test` | Open <http://127.0.0.1:8000/admin/categories> | HTTP 403. Only `platform@demo.test` sees Categories in the menu and can open this page. |
+| `owner@demo.test` | Type `a` repeated 101 times into the workspace search box (paste it) | The catalogue refuses the search with a validation message; nothing is listed. |
 
 ## If something looks wrong
 
-- If the Vite manifest is missing, run `npm run build` again.
-- If the map says it is unavailable, start the separate map service on port 8100 and reload <http://127.0.0.1:8000/malls/niagara-city-mall/map>.
-- If the seeded slug differs, use the mall URL printed by `show-links.php` rather than guessing an id.
+- The page looks unstyled, or the old layout shows: run `npm run build` again and reload.
+- Text is in the system font: the fonts are bundled by `npm run build`; reload with Ctrl+F5.
+- The map page says the map is unavailable: start the map service (setup step 6) and reload.
 
 ## Result
 

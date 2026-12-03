@@ -65,6 +65,17 @@ class FavouritesPreferencesServiceProvider extends ModuleServiceProvider
             }
         });
 
+        View::composer('customer.malls.show', function (ViewInstance $view): void {
+            $shops = $view->getData()['openShops'] ?? null;
+            $user = auth()->user();
+
+            if ($shops !== null) {
+                $view->with('favouritesEnabled', true)
+                    ->with('savedShopIds', $user === null ? [] : app(FavouriteService::class)->savedShops($user->getKey())
+                        ->pluck('shop_id')->intersect($shops->modelKeys())->values()->all());
+            }
+        });
+
         View::composer('customer.products.show', function (ViewInstance $view): void {
             $offers = $view->getData()['offers'] ?? null;
             $user = auth()->user();

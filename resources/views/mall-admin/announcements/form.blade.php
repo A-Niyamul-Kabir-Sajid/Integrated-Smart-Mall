@@ -1,7 +1,7 @@
 @php($isNew = ! $announcement->exists)
 @php($local = fn ($moment) => $moment?->timezone($mall->timezone)->format('Y-m-d\TH:i'))
 
-<x-layouts.customer :title="$isNew ? __('Write an announcement') : $announcement->title" :mall="$mall">
+<x-layouts.staff :title="$isNew ? __('Write an announcement') : $announcement->title" :mall="$mall">
     <div class="mx-auto max-w-2xl px-4 py-8">
         <a href="{{ route('mall-admin.announcements.index', $mall) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ __('Announcements and events') }}</a>
         <h1 class="mt-2 text-2xl font-semibold">{{ $isNew ? __('Write an announcement') : __('Edit announcement') }}</h1>
@@ -42,4 +42,4 @@
             </div>
         </form>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

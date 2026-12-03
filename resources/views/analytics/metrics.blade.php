@@ -1,4 +1,4 @@
-<x-layouts.customer :title="__('How each figure is calculated').' · '.$title">
+<x-layouts.staff :title="__('How each figure is calculated')">
     <div class="mx-auto max-w-5xl px-4 py-8">
         <a href="{{ $back }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ __('Back') }}</a>
         <h1 class="mt-2 text-2xl font-semibold">{{ __('How each figure is calculated') }}</h1>
@@ -25,4 +25,4 @@
         </div>
         <p class="mt-6 text-sm text-slate-600">{{ __('Days are calendar days in the mall\'s time zone. Money is in BDT. Real visitor activity and demonstration data are kept apart.') }}</p>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

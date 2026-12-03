@@ -1,4 +1,4 @@
-<x-layouts.customer :title="__('Monthly reports').' · '.$title">
+<x-layouts.staff :title="__('Monthly reports')">
     <div class="mx-auto max-w-3xl px-4 py-8">
         <a href="{{ $back }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ __('Back') }}</a>
         <h1 class="mt-2 text-2xl font-semibold">{{ __('Monthly reports') }}</h1>
@@ -34,4 +34,4 @@
             </ul>
         @endif
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

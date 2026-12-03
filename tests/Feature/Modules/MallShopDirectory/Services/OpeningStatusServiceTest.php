@@ -63,6 +63,38 @@ class OpeningStatusServiceTest extends TestCase
         $this->assertSame($expected, (new OpeningStatusService)->isOpenAt($this->hours($rows), $moment, 'Asia/Dhaka'));
     }
 
+    /**
+     * @return array<string, array{0: list<array{0: int, 1: int, 2: string, 3: string, 4: bool}>, 1: string, 2: string|null}>
+     */
+    public static function closingTimes(): array
+    {
+        $split = [[1, 1, '11:00', '15:00', false], [1, 2, '17:00', '23:30', false]];
+        $lateNight = [[1, 1, '18:00', '02:00', true]];
+
+        return [
+            'inside a daily interval' => [[[1, 1, '10:00', '21:00', false]], '2026-11-02 12:00', '21:00'],
+            'closed after closing time' => [[[1, 1, '10:00', '21:00', false]], '2026-11-02 21:00', null],
+            'first split interval' => [$split, '2026-11-02 12:00', '15:00'],
+            'second split interval' => [$split, '2026-11-02 18:00', '23:30'],
+            'gap between split intervals' => [$split, '2026-11-02 16:00', null],
+            'overnight, before midnight' => [$lateNight, '2026-11-02 23:00', '02:00'],
+            'overnight, after midnight next day' => [$lateNight, '2026-11-03 01:30', '02:00'],
+            'round the clock' => [[[1, 1, '00:00', '00:00', true]], '2026-11-02 04:00', '24h'],
+            'round the clock ends at the next midnight' => [[[1, 1, '00:00', '00:00', true]], '2026-11-03 00:30', null],
+        ];
+    }
+
+    /**
+     * @param  list<array{0: int, 1: int, 2: string, 3: string, 4: bool}>  $rows
+     */
+    #[DataProvider('closingTimes')]
+    public function test_tells_when_an_open_shop_closes_in_the_mall_timezone(array $rows, string $localMoment, ?string $expected): void
+    {
+        $moment = CarbonImmutable::parse($localMoment, 'Asia/Dhaka')->utc();
+
+        $this->assertSame($expected, (new OpeningStatusService)->closesAt($this->hours($rows), $moment, 'Asia/Dhaka'));
+    }
+
     public function test_weekly_schedule_formats_split_overnight_and_all_day_intervals(): void
     {
         $schedule = (new OpeningStatusService)->weeklySchedule($this->hours([
