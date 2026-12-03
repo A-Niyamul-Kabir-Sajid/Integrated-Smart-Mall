@@ -51,6 +51,25 @@ class AdminThemeTest extends TestCase
         }
     }
 
+    public function test_mobile_editor_shortcuts_lead_to_each_authoring_section(): void
+    {
+        Storage::fake('local');
+        $map = $this->pilotMap();
+        $html = $this->actingAs(User::factory()->create())->get(route('admin.maps.end-points', $map))->assertOk()->getContent();
+        $document = new \DOMDocument;
+        $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($document);
+        $links = $xpath->query('//nav[@aria-label="Map editor sections"]/a');
+        $headings = [];
+        foreach ($links as $link) {
+            $id = substr($link->getAttribute('href'), 1);
+            $targets = $xpath->query("//*[@id='{$id}']");
+            $this->assertSame(1, $targets->length);
+            $headings[] = $xpath->query('self::h2 | h2', $targets->item(0))->item(0)?->textContent;
+        }
+        $this->assertSame(['Add a point', 'Add a path', 'Navigation graph', 'Node names'], $headings);
+    }
+
     public function test_the_3d_editor_and_the_stylesheet_are_served(): void
     {
         $editor = (string) file_get_contents(public_path('viewer/index.html'));

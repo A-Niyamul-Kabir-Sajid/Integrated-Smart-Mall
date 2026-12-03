@@ -162,7 +162,7 @@
 </div>
 
 <div class="card" id="node-names">
-    <h2 id="node-names">Node names</h2>
+    <h2>Node names</h2>
     <p class="muted">Give any node of the graph a name, such as <i>Atrium centre</i> for a junction. The 3D editor shows it over the node; click a node there to see what it is and rename it. Doors, facilities, QR codes and lifts show their own name until you give another. A name changes no route, and stays when the graph is rebuilt or a new version of this mall's map is imported. Naming a point's node renames the point.</p>
     <form method="post" action="{{ route('admin.maps.node-names', $map) }}" class="grid">
         @csrf

@@ -52,4 +52,3 @@ test('tool instructions clear the camera controls and Add point is reachable on 
         if (dirname(work) === tmpdir()) rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
     }
 });
-
