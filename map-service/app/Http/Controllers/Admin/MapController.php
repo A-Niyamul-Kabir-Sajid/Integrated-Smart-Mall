@@ -58,6 +58,7 @@ class MapController extends Controller
                 $map->id => $map->mall_ref !== null && ! $map->isPublished() ? $published->get($map->mall_ref)?->name : null,
             ]),
             'mallRefs' => $all->pluck('mall_ref')->filter()->unique()->sort()->values(),
+            'recipients' => $this->recipients(),
             'maxUploadMb' => intdiv(self::MAX_UPLOAD_KB, 1024),
         ]);
     }
@@ -219,6 +220,25 @@ class MapController extends Controller
         $mallMap->delete();
 
         return redirect()->route('admin.maps.index')->with('status', "Deleted “{$mallMap->name}”.");
+    }
+
+    /**
+     * The mall names of the active keys given each map, in the order they
+     * were given it (ISM-194, D-030).
+     *
+     * @return array<string, list<string>>
+     */
+    private function recipients(): array
+    {
+        return DB::table('api_key_map')
+            ->join('api_keys', 'api_keys.id', '=', 'api_key_map.api_key_id')
+            ->whereNull('api_keys.revoked_at')
+            ->where(fn ($query) => $query->whereNull('api_keys.expires_at')->orWhere('api_keys.expires_at', '>', now()))
+            ->orderBy('api_key_map.created_at')->orderBy('api_keys.id')
+            ->get(['api_key_map.mall_map_id', 'api_keys.name'])
+            ->groupBy('mall_map_id')
+            ->map(fn ($rows): array => $rows->pluck('name')->all())
+            ->all();
     }
 
     /**

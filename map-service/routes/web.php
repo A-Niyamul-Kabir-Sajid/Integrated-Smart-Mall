@@ -61,8 +61,13 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
 
     Route::get('/api-keys', [ApiKeyController::class, 'index'])->name('api-keys.index');
     Route::post('/api-keys', [ApiKeyController::class, 'store'])->name('api-keys.store');
+    Route::patch('/api-keys/{apiKey}/name', [ApiKeyController::class, 'rename'])->name('api-keys.rename');
+    Route::patch('/api-keys/{apiKey}/maps', [ApiKeyController::class, 'maps'])->name('api-keys.maps');
+    Route::patch('/api-keys/{apiKey}/abilities', [ApiKeyController::class, 'abilities'])->name('api-keys.abilities');
+    Route::patch('/api-keys/{apiKey}/expiry', [ApiKeyController::class, 'extend'])->name('api-keys.extend');
     Route::patch('/api-keys/{apiKey}/origins', [ApiKeyController::class, 'origins'])->name('api-keys.origins');
     Route::post('/api-keys/{apiKey}/revoke', [ApiKeyController::class, 'revoke'])->name('api-keys.revoke');
+    Route::post('/api-keys/{apiKey}/reissue', [ApiKeyController::class, 'reissue'])->name('api-keys.reissue');
 });
 
 Route::get('/files/maps/{mallMap}/{path}', [FileController::class, 'show'])

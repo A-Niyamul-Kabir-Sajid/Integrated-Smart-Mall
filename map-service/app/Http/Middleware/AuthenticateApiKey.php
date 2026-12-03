@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\MallMap;
 use App\Services\ApiKeyIssuer;
 use Closure;
 use Illuminate\Http\Request;
@@ -10,7 +11,8 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Authenticates /api/v1 requests by API key, sent as
  * "Authorization: Bearer ism_..." or "X-Api-Key: ism_...", and checks the
- * ability named in the route (api.key:maps:read).
+ * ability named in the route (api.key:maps:read), and that the key was
+ * granted the map named in the address.
  */
 class AuthenticateApiKey
 {
@@ -29,6 +31,14 @@ class AuthenticateApiKey
         }
         if (! $key->can($ability)) {
             return response()->json(['message' => "This API key may not do this (needs {$ability})."], 403);
+        }
+
+        // A key reaches only the maps granted to it (ISM-194, D-030); another map does not exist for it.
+        // This runs before route binding, so the map is still its id here.
+        $map = $request->route('mallMap');
+        $mapId = $map instanceof MallMap ? $map->id : (is_string($map) ? $map : null);
+        if ($mapId !== null && ! $key->allowsId($mapId)) {
+            return response()->json(['message' => 'Map not found.'], 404);
         }
 
         if ($key->last_used_at === null || $key->last_used_at->lt(now()->subMinute())) {
