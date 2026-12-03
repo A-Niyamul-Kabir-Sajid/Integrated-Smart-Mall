@@ -111,20 +111,20 @@ The ground floor of the test mall has a long corridor along y ≈ 11 with nodes 
 
 1. On <http://127.0.0.1:8100/admin/maps> click **Open 3D editor**, then **Top**.
 
-**Expect:** the graph drawn as it is now: blue walkways with a white outline, dashed amber for the path that is not step-free, a dashed line with an arrow for the one-way walkway, purple pins for nodes, green for doors, orange for facilities and blue squares for QR codes. Pins are labelled with their name and, below it, their kind and key; doors, facilities, QR codes and lifts with their own names. The box at the top left is titled **Map now** and counts walkways, QR codes, points and paths as they are now.
+**Expect:** the graph drawn as it is now: orange walkways with a dark outline, dashed pale yellow for the path that is not step-free, a dashed line with an arrow for the one-way walkway, pink-violet pins for nodes, green for doors, yellow for facilities and light blue squares for QR codes. Pins are labelled with their name and, below it, their kind and key; doors, facilities, QR codes and lifts with their own names. The box at the top left is titled **Map now** and counts walkways, QR codes, points and paths as they are now.
 
-2. Click **✎ Graph**, click a blue dot in the corridor. **Expect:** a **Node** panel with the node's name (or "No name yet"), "G-N00… · junction · floor G", What it is, Where, a Name box, its Walkways, "Apps route here with" and **Move**, **Connect to…**, **Remove node**. For a door or QR node the panel says why it cannot be removed.
+2. Click **✎ Graph**, click an orange dot in the corridor. **Expect:** a **Node** panel with the node's name (or "No name yet"), "G-N00… · junction · floor G", What it is, Where, a Name box, its Walkways, "Apps route here with" and **Move**, **Connect to…**, **Remove node**. For a door or QR node the panel says why it cannot be removed.
 3. Click **Move (click the new place)** and click half a metre away. **Expect:** "Node … moved." and the change in **Graph changes** with **Edit** and **Undo**.
 4. In **Graph changes**, click **Edit** on that move.
 
-**Expect:** a form "Edit change <key> · Move node …" with Node (and a **Pick** button), New x, New y, **Save change**, **Pick the new place (click the floor)** and **Cancel**; the node is ringed in dark navy.
+**Expect:** a form "Edit change <key> · Move node …" with Node (and a **Pick** button), New x, New y, **Save change**, **Pick the new place (click the floor)** and **Cancel**; the node is ringed in white.
 
 5. Click **Pick the new place (click the floor)**, click the floor a little further on. **Expect:** New x and New y change and "click Save change to keep it". Click **Save change**. **Expect:** "Change <same key> saved: Move node … to x …, y …." and the dot at the new place.
 6. Click **Edit** on the same change again, type `NOPE-1` in Node, **Save change**. **Expect:** red "Node NOPE-1 is not on this map."; **Cancel**: the change is as it was.
-7. Click **✎ Graph** and click a blue line. **Expect:** "Walkway A – B · … m" with Step-free, Direction and **Remove walkway**.
-8. Click **＋ Point**, click the floor; choose `Facility`, type `Prayer room`, Name `Prayer room G`; the Marker height shows **1.5**; **Save point**. **Expect:** the key shown in large purple letters and an orange pin at 1.5 m.
+7. Click **✎ Graph** and click an orange line. **Expect:** "Walkway A – B · … m" with Step-free, Direction and **Remove walkway**.
+8. Click **＋ Point**, click the floor; choose `Facility`, type `Prayer room`, Name `Prayer room G`; the Marker height shows **1.5**; **Save point**. **Expect:** the key shown in large pink-violet letters and a yellow pin at 1.5 m.
 9. Click **＋ QR code** and click a pillar face. **Expect:** the form says "facing …°" and Height **1.4**; enter code `G-C11` and a label, **Save QR code**: the key and the QR address are shown.
-10. Click **＋ Path**, click once on the end of the washroom path (the dot turns **dark navy**: "last corner joins the end of path …"), click two more corners, **Finish path**.
+10. Click **＋ Path**, click once on the end of the washroom path (the dot turns **white**: "last corner joins the end of path …"), click two more corners, **Finish path**.
 11. In **Points**, click **Edit** on `Kiosk`, then **Move (click the floor)**, click a new place, **Save changes**. **Expect:** the pin moves; the key stays.
 12. Click **＋ Shop sign** and click a wall. **Expect:** the **Selected** panel opens at once with the Text box selected and the sign listed under "Signs and advertisements"; type `Phone Fix`: the sign shows it.
 
