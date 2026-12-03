@@ -8,7 +8,7 @@
     <title>{{ $map->name }}</title>
     {{-- The indoor theme's colour tokens (decision D-027); the visitor map's own look is in embed.css. --}}
     <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=1">
-    <link rel="stylesheet" href="{{ asset('embed/embed.css') }}?v=6">
+    <link rel="stylesheet" href="{{ asset('embed/embed.css') }}?v=7">
     <script type="importmap" nonce="{{ $nonce }}">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
 <body>
@@ -61,6 +61,6 @@
     </div>
 </div>
 <script type="application/json" id="embed-config">@json($config)</script>
-<script src="{{ asset('embed/embed.js') }}?v=8" defer></script>
+<script src="{{ asset('embed/embed.js') }}?v=9" defer></script>
 </body>
 </html>
