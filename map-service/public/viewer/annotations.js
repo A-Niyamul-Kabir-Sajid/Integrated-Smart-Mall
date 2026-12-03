@@ -10,6 +10,8 @@
  * exported glTF are Y-up: three = (x, z, -y).
  */
 
+import * as S from './schedule.js';
+
 export const FORMAT = 'ism-map-annotations';
 export const FORMAT_VERSION = 1;
 
@@ -68,6 +70,43 @@ export function panelHeight(annotation) {
 }
 
 /**
+ * The centre of the panel in the mall frame: on a wall it is lifted from the
+ * clicked point, on the floor it stands on its pole above the foot.
+ */
+export function panelCentre(annotation) {
+    const p = annotation.position;
+    const z = annotation.mount === 'wall' ? p.z + annotation.lift_m : p.z + annotation.lift_m + panelHeight(annotation) / 2;
+    return { x: p.x, y: p.y, z };
+}
+
+/** The kinds the sign list can show, in the order of its buttons. */
+export const SIGN_FILTERS = [
+    { value: 'all', label: 'All' },
+    { value: 'shop_sign', label: 'Shop signs' },
+    { value: 'advertisement', label: 'Advertisements' },
+];
+
+/**
+ * The signs and advertisements of a kind ('all' for both) on a floor ('' for
+ * every floor) whose text, second line, unit code, tied node, id, floor or
+ * kind holds every word of the query, case ignored. Order is kept.
+ */
+export function filterSigns(annotations, { kind = 'all', floor = '', query = '' } = {}) {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return annotations.filter((annotation) => {
+        if (kind !== 'all' && annotation.kind !== kind) {
+            return false;
+        }
+        if (floor && annotation.floor_code !== floor) {
+            return false;
+        }
+        const text = [annotation.text, annotation.subtitle, annotation.unit_code, annotation.node_code, annotation.id,
+            `floor ${annotation.floor_code ?? ''}`, KINDS[annotation.kind]?.label].filter(Boolean).join(' ').toLowerCase();
+        return words.every((word) => text.includes(word));
+    });
+}
+
+/**
  * Default height for a mount: on a wall the panel centre sits on the clicked
  * point (0); on the floor a shop sign hangs on a 2.2 m pole and an
  * advertisement stands 0.1 m above the floor.
@@ -110,6 +149,7 @@ export function createAnnotation(kind, position, options = {}) {
         kind,
         floor_code: options.floor_code ?? null,
         unit_code: null,
+        node_code: null,
         text: options.text ?? (kind === 'shop_sign' ? 'Shop name' : 'Advertisement'),
         subtitle: kind === 'advertisement' ? 'Your offer here' : '',
         background: defaults.background,
@@ -120,6 +160,9 @@ export function createAnnotation(kind, position, options = {}) {
         lift_m: defaultLift(kind, MOUNTS.includes(options.mount) ? options.mount : 'wall'),
         position: { x: round(position.x), y: round(position.y), z: round(position.z) },
         yaw_deg: round(normaliseDegrees(options.yaw_deg ?? 0), 2) % 360,
+        hidden: false,
+        when_closed: 'hide',
+        schedule: null,
         created_at: now,
         updated_at: now,
     };
@@ -166,6 +209,19 @@ export function validateAnnotation(annotation) {
     }
     if (annotation.unit_code !== null && (typeof annotation.unit_code !== 'string' || annotation.unit_code.length > 40)) {
         errors.push(`${label}: unit code must be empty or up to 40 characters`);
+    }
+    if (annotation.node_code != null && (typeof annotation.node_code !== 'string' || annotation.node_code.length > 80)) {
+        errors.push(`${label}: node code must be empty or up to 80 characters`);
+    }
+    if (annotation.hidden != null && typeof annotation.hidden !== 'boolean') {
+        errors.push(`${label}: hidden must be true or false`);
+    }
+    if (annotation.when_closed != null && !S.WHEN_CLOSED.some((option) => option.value === annotation.when_closed)) {
+        errors.push(`${label}: when closed must be hide or show_closed`);
+    }
+    const scheduleProblem = S.problem(annotation.schedule ?? null);
+    if (scheduleProblem) {
+        errors.push(`${label}: ${scheduleProblem}`);
     }
     if (annotation.image !== null && !isImageReference(annotation.image)) {
         errors.push(`${label}: image must be a PNG, JPEG or WebP data URL under about 1 MB, or a link from the map service`);
@@ -272,7 +328,7 @@ function round(value, digits = 4) {
 function content(item) {
     if (!item) return null;
     const image = item.image && !item.image.startsWith('data:') ? item.image.split('?')[0] : item.image;
-    return JSON.stringify([item.kind, item.floor_code, item.unit_code || null, item.text, item.subtitle || '',
+    return JSON.stringify([item.kind, item.floor_code, item.unit_code || null, item.node_code || null, item.text, item.subtitle || '',
         item.background.toLowerCase(), item.color.toLowerCase(), image, item.width_m, item.lift_m, item.mount,
         item.position.x, item.position.y, item.position.z, item.yaw_deg]);
 }

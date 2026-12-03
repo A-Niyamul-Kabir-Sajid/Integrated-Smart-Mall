@@ -67,7 +67,7 @@ Account (map service only): `admin@map.test`, password `password`, sign in at <h
 
 1. Click **Open 3D editor** for Test corridor.
 
-**Expect:** the address becomes <http://127.0.0.1:8100/viewer/index.html?map=...>. A grey 3D corridor with pillars and a red navigation line appears. On the left: "← Back to maps", "Every change is saved to the map service automatically".
+**Expect:** the address becomes <http://127.0.0.1:8100/viewer/index.html?map=...>. A grey 3D corridor with pillars and a red navigation line appears. On the left, at the top: a back arrow (**‹**) and the title **ISM Map Viewer**, which is a link to the maps list (hover it: "Back to the maps list"); under them "Every change is saved to the map service automatically".
 
 2. Click **＋ Shop sign**, then click a pillar face or a corridor wall.
 
@@ -95,7 +95,7 @@ Account (map service only): `admin@map.test`, password `password`, sign in at <h
 
 ### 4. Publish and create a key
 
-1. Click **← Back to maps**, then **Publish** on Test corridor.
+1. Click the title **ISM Map Viewer** (or the back arrow **‹**, which returns to the page before, here the maps list), then **Publish** on Test corridor.
 
 **Expect:** "“Test corridor” is now visible through the API." The status is **published**.
 
@@ -180,6 +180,8 @@ MAP_SERVICE_KEY=ism_PASTE_YOUR_KEY
 Date: ____  Tester: ____  Pass / Fail: ____  Notes: ____
 
 ### Concurrent edits and leaving with unsaved work
+
+As the map administrator on <http://127.0.0.1:8100/admin/maps>, open the imported map’s 3D editor and select a shop sign. Change its second line to “Lobby entrance” and immediately click **Done**. The Selected panel should close and the item count should stay the same. After **Saved**, reload, select the same sign, and check that “Lobby entrance” remains. Repeat with an advertisement. If **Move** is active when you click **Done**, clicking the floor afterward must not move the item. Browser layout coverage: `map-service/tests/js/editor-layout.test.mjs`.
 
 1. As the map administrator at <http://127.0.0.1:8100/admin/maps>, open the imported map, add two signs named **Lobby** and **Cafe**, and wait for **Saved**. Open the same map in another tab. In the first tab rename Lobby to **East lobby**. Once saved, use the second tab to rename Cafe to **Garden cafe**. Reopen the editor and expect both changes.
 2. Open two fresh tabs of the same map and edit the same sign differently. Wait for the first save before editing in the second tab. Expect the second tab to identify the conflict and keep both choices available. Choose **Use saved edits for conflicts** and reload. The first edit must still appear. Repeat and choose **Keep my conflicting edits** to deliberately keep the second edit.

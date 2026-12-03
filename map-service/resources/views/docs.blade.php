@@ -65,7 +65,7 @@
         <tr><td><span class="method">GET POST</span><code>/maps/{id}/routes</code></td><td><code>maps:read</code></td><td>A route on one map</td></tr>
         <tr><td><span class="method">GET</span><code>/maps/{id}/closures</code></td><td><code>maps:read</code></td><td>Walkways closed now</td></tr>
         <tr><td><span class="method">PATCH</span><code>/maps/{id}/edges</code></td><td><code>graph:write</code></td><td>Close or reopen a walkway (<a href="#closures">closures</a>)</td></tr>
-        <tr><td><span class="method">GET</span><code>/maps/{id}/annotations</code></td><td><code>maps:read</code></td><td>Shop signs and advertisements placed in 3D; filters <code>floor</code>, <code>unit_code</code>, <code>kind</code></td></tr>
+        <tr><td><span class="method">GET</span><code>/maps/{id}/annotations</code></td><td><code>maps:read</code></td><td>Shop signs and advertisements placed in 3D, each with <code>node_code</code>, the node of its floor it is tied to (route to it with <code>node:&lt;code&gt;</code>), and <code>hidden</code>, <code>schedule</code>, <code>when_closed</code> and <code>availability</code> (what visitors see now); filters <code>floor</code>, <code>unit_code</code>, <code>kind</code>; only what visitors see now unless <code>all=1</code></td></tr>
         <tr><td><span class="method">POST PUT DELETE</span><code>/maps/{id}/annotations[/{code}]</code></td><td><code>annotations:write</code></td><td>Create, change or delete a sign or advertisement</td></tr>
     </tbody>
 </x-scroll-table>
@@ -149,7 +149,7 @@ Authorization: Bearer ism_...
         <tr><td><code>ism-map:ready</code></td><td>The map has loaded</td><td><code>floors</code>, <code>name</code></td></tr>
         <tr><td><code>ism-map:route</code></td><td>A route is shown (also when it changes after a closure; the map asks again every minute)</td><td><code>total</code>, <code>floors</code>, <code>from</code>, <code>to</code>, <code>step_free</code></td></tr>
         <tr><td><code>ism-map:floor</code></td><td>Another floor is shown</td><td><code>floor</code></td></tr>
-        <tr><td><code>ism-map:error</code></td><td>A route or the map could not be loaded</td><td><code>reason</code> (<code>unknown_place</code>, <code>unreachable</code>, <code>session</code>, ...), <code>message</code></td></tr>
+        <tr><td><code>ism-map:error</code></td><td>A route or the map could not be loaded</td><td><code>reason</code> (<code>unknown_place</code>, <code>unreachable</code>, <code>closed</code>, <code>session</code>, ...), <code>message</code></td></tr>
     </tbody>
 </x-scroll-table>
 <p>Your page can steer the map (messages from other origins are ignored):</p>
@@ -186,7 +186,7 @@ window.addEventListener('message', (event) => {
         <tr><td>403</td><td>The key lacks the ability; or a tampered or expired embed link</td></tr>
         <tr><td>404</td><td>Unknown or unpublished map, a mall without a published map, an unknown QR code</td></tr>
         <tr><td>409, 410</td><td>A QR code not on the current map, or retired</td></tr>
-        <tr><td>422</td><td>Validation failed (<code>errors</code> per field), with <code>reason</code> <code>unknown_place</code>, <code>unreachable</code> or <code>no_origins</code> where it applies</td></tr>
+        <tr><td>422</td><td>Validation failed (<code>errors</code> per field), with <code>reason</code> <code>unknown_place</code>, <code>unreachable</code>, <code>closed</code> (the destination is hidden, or closed now and hidden when closed) or <code>no_origins</code> where it applies</td></tr>
         <tr><td>429</td><td>Too many requests: {{ $perMinute }} per minute per key</td></tr>
     </tbody>
 </x-scroll-table>

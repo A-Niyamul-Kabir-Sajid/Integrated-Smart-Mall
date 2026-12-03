@@ -18,6 +18,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $kind
  * @property string|null $floor_code
  * @property string|null $unit_code
+ * @property bool $hidden Taken away from visitors
+ * @property string $when_closed hide or show_closed, outside its schedule
+ * @property array<string, mixed>|null $schedule Its hours (null: always on), see Availability
+ * @property string|null $node_code The node of its floor it is tied to (see AnnotationNodeTie)
  * @property string $text
  * @property string $subtitle
  * @property string $background
@@ -41,8 +45,8 @@ class Annotation extends Model
     public const MOUNTS = ['wall', 'floor'];
 
     protected $fillable = [
-        'code', 'kind', 'floor_code', 'unit_code', 'text', 'subtitle', 'background', 'color', 'image_path',
-        'width_m', 'lift_m', 'mount', 'x_m', 'y_m', 'z_m', 'yaw_deg',
+        'code', 'kind', 'floor_code', 'unit_code', 'node_code', 'text', 'subtitle', 'background', 'color', 'image_path',
+        'width_m', 'lift_m', 'mount', 'x_m', 'y_m', 'z_m', 'yaw_deg', 'hidden', 'when_closed', 'schedule',
     ];
 
     /**
@@ -51,6 +55,8 @@ class Annotation extends Model
     protected function casts(): array
     {
         return [
+            'hidden' => 'boolean',
+            'schedule' => 'array',
             'width_m' => 'float',
             'lift_m' => 'float',
             'x_m' => 'float',

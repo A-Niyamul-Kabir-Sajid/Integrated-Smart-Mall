@@ -5,6 +5,7 @@ namespace App\Services\Routing;
 use App\Exceptions\RouteNotPossible;
 use App\Models\Checkpoint;
 use App\Models\MallMap;
+use App\Services\Availability;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -20,6 +21,8 @@ use Illuminate\Support\Facades\DB;
  */
 class PlaceResolver
 {
+    public function __construct(private Availability $availability) {}
+
     public const KINDS = ['checkpoint', 'node', 'unit', 'facility', 'facility-type', 'point'];
 
     /**
@@ -45,6 +48,14 @@ class PlaceResolver
 
         if ($nodeIds === []) {
             throw new RouteNotPossible('unknown_place', "{$place} is not on this map.", $field);
+        }
+        if ($field !== 'from' && $kind !== 'checkpoint') {
+            // A hidden door or facility, or one closed now and hidden when closed, is no destination.
+            $open = array_values(array_diff($nodeIds, $this->availability->unavailableNodeIds($map)));
+            if ($open === []) {
+                throw new RouteNotPossible('closed', "{$place} is closed or hidden now.", $field);
+            }
+            $nodeIds = $open;
         }
 
         return ['place' => $place, 'kind' => $kind, 'value' => $value, 'label' => $label, 'node_ids' => $nodeIds];

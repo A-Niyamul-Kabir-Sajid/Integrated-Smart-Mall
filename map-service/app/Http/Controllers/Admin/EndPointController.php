@@ -183,6 +183,8 @@ class EndPointController extends Controller
             'place' => $point->place(),
             'app_url' => $this->appUrl($map, $point),
             'joined_at' => $this->junction($point),
+            'created_at' => $point->created_at?->toIso8601String(),
+            'edited_at' => $point->edited_at?->toIso8601String(),
             'update_url' => route('admin.maps.end-points.update', [$map, $point]),
         ];
     }

@@ -107,6 +107,24 @@ class NodeNameTest extends TestCase
         $catalog->rename($this->map, 'P-'.$point->key, '');
     }
 
+    public function test_the_graph_inspector_can_resolve_and_delete_the_owning_point(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $point = app(MapEditService::class)->createPoint($this->map, [
+            'kind' => 'facility', 'name' => 'East prayer room', 'facility_type' => 'prayer_room',
+            'floor_code' => 'G', 'x' => 15.0, 'y' => 1.5,
+        ]);
+        $code = 'P-'.$point->key;
+        $graph = $this->getJson(route('admin.maps.graph', $this->map))->assertOk();
+        $key = collect($graph->json('nodes'))->firstWhere('code', $code)['point_key'];
+        $points = $this->getJson(route('admin.maps.end-points', $this->map))->assertOk();
+        $target = collect($points->json('data'))->firstWhere('key', $key);
+        $this->assertSame('facility', $target['kind']);
+        $this->deleteJson($target['update_url'])->assertNoContent();
+        $this->getJson(route('admin.maps.graph', $this->map))->assertOk()->assertJsonMissing(['code' => $code])
+            ->assertJsonFragment(['code' => 'G-N0001']);
+    }
+
     public function test_unknown_nodes_and_long_names_are_refused_and_nothing_is_saved(): void
     {
         $this->actingAs(User::factory()->create());

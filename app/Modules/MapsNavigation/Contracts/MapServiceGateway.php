@@ -67,7 +67,7 @@ interface MapServiceGateway
      * @param  'time'|'distance'  $cost
      * @return array<string, mixed>
      *
-     * @throws MapServiceUnavailable reason unknown_place or unreachable
+     * @throws MapServiceUnavailable reason unknown_place, unreachable or closed (the destination is hidden or closed now)
      */
     public function route(string $mallSlug, string $from, array $to, bool $stepFree = false, string $cost = 'time'): array;
 

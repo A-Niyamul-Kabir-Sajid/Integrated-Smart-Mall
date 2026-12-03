@@ -18,6 +18,8 @@ use Illuminate\Support\Str;
  */
 class PackagePresenter
 {
+    public function __construct(private AnnotationNodeTie $tie, private Availability $availability) {}
+
     /** Width in metres of a printed QR code (the code itself, without its white margin) when the package names none. */
     public const QR_PRINT_WIDTH_M = 0.18;
 
@@ -78,6 +80,7 @@ class PackagePresenter
             'kind' => $annotation->kind,
             'floor_code' => $annotation->floor_code,
             'unit_code' => $annotation->unit_code,
+            'node_code' => $this->tie->nodeFor($annotation->mallMap, $annotation->floor_code, $annotation->unit_code, ['x' => $annotation->x_m, 'y' => $annotation->y_m], $annotation->node_code),
             'text' => $annotation->text,
             'subtitle' => $annotation->subtitle,
             'background' => $annotation->background,
@@ -88,6 +91,10 @@ class PackagePresenter
             'mount' => $annotation->mount,
             'position' => ['x' => $annotation->x_m, 'y' => $annotation->y_m, 'z' => $annotation->z_m],
             'yaw_deg' => $annotation->yaw_deg,
+            'hidden' => $annotation->hidden,
+            'when_closed' => $annotation->when_closed,
+            'schedule' => $annotation->schedule,
+            'availability' => $this->availability->state($annotation->mallMap, $annotation->hidden, $annotation->when_closed, $annotation->schedule),
             'created_at' => $annotation->created_at?->toIso8601String(),
             'updated_at' => $annotation->updated_at?->toIso8601String(),
         ];
@@ -122,33 +129,42 @@ class PackagePresenter
     public function places(MallMap $map): array
     {
         $map->loadMissing(['floors', 'shopEntrances.node', 'facilityAnchors.node']);
+        $states = $this->availability->nodeStates($map);
+        $visible = fn ($anchor): bool => $states[$anchor->node->node_code]['visible'] ?? true;
+        $openNow = fn ($anchor): bool => $states[$anchor->node->node_code]['open_now'] ?? true;
+        $entrances = $map->shopEntrances->filter($visible);
+        $facilities = $map->facilityAnchors->filter($visible);
         $checkpoints = $map->mall_ref === null ? collect() : Checkpoint::query()->where('mall_ref', $map->mall_ref)->where('status', 'active')->pluck('public_slug', 'checkpoint_code');
 
         return [
             'floors' => $map->floors->map(fn ($floor): array => ['floor_code' => $floor->floor_code, 'name' => $floor->name, 'elevation_m' => $floor->elevation_m])->values()->all(),
-            'units' => $map->shopEntrances->groupBy('unit_code')->map(fn ($entrances, $unit): array => [
+            'units' => $entrances->groupBy('unit_code')->map(fn ($doors, $unit): array => [
                 'unit_code' => $unit,
-                'floor_code' => $entrances->first()->node->floor_code,
-                'entrances' => $entrances->count(),
+                'floor_code' => $doors->first()->node->floor_code,
+                'entrances' => $doors->count(),
+                'open_now' => $doors->contains($openNow),
                 'place' => 'unit:'.$unit,
             ])->sortKeys()->values()->all(),
-            'facilities' => $map->facilityAnchors->sortBy('facility_name')->map(fn ($facility): array => [
+            'facilities' => $facilities->sortBy('facility_name')->map(fn ($facility): array => [
                 'name' => $facility->facility_name,
                 'type' => $facility->facility_type,
                 'floor_code' => $facility->node->floor_code,
+                'open_now' => $openNow($facility),
                 'place' => 'facility:'.$facility->facility_name,
             ])->values()->all(),
-            'facility_types' => $map->facilityAnchors->groupBy('facility_type')->map(fn ($group, $type): array => [
+            'facility_types' => $facilities->groupBy('facility_type')->map(fn ($group, $type): array => [
                 'type' => $type,
                 'count' => $group->count(),
                 'place' => 'facility-type:'.$type,
             ])->sortKeys()->values()->all(),
-            'end_points' => $map->endPoints()->whereNotNull('map_node_id')->whereNull('problem')->get()
+            'end_points' => $map->endPoints()->with('node')->whereNotNull('map_node_id')->whereNull('problem')->get()
+                ->filter(fn (MapEndPoint $point): bool => $point->node === null || $visible($point))
                 ->map(fn (MapEndPoint $point): array => [
                     'key' => $point->key,
                     'kind' => $point->kind,
                     'name' => $point->name,
                     'floor_code' => $point->floor_code,
+                    'open_now' => $point->node === null || $openNow($point),
                     'place' => $point->place(),
                 ])->values()->all(),
             'checkpoints' => $map->checkpointAnchors()->with('node')->orderBy('checkpoint_code')->get()

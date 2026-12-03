@@ -7,6 +7,7 @@ use App\Http\Requests\RouteRequest;
 use App\Models\Annotation;
 use App\Models\ApiKey;
 use App\Models\MallMap;
+use App\Services\Availability;
 use App\Services\EmbedService;
 use App\Services\PackagePresenter;
 use App\Services\Routing\RoutePlanner;
@@ -26,6 +27,7 @@ class EmbedController extends Controller
         private EmbedService $embeds,
         private PackagePresenter $presenter,
         private RoutePlanner $planner,
+        private Availability $availability,
     ) {}
 
     public function show(Request $request, MallMap $mallMap): Response
@@ -79,18 +81,29 @@ class EmbedController extends Controller
             }
         }
 
-        $signs = $mallMap->annotations()->where('kind', 'shop_sign')->whereNotNull('unit_code')->get()
+        // Visitors see only what is shown now: hidden signs and doors, and closed ones hidden when closed, are left out.
+        $signs = $mallMap->annotations()->with('mallMap')->where('kind', 'shop_sign')->whereNotNull('unit_code')->get()
+            ->filter(fn (Annotation $sign): bool => $this->availability->state($mallMap, $sign->hidden, $sign->when_closed, $sign->schedule)['visible'])
             ->mapWithKeys(fn (Annotation $sign): array => [$sign->unit_code => $sign->text]);
+        $states = $this->availability->nodeStates($mallMap);
         $labels = [];
+        $label = function (int $nodeId, string $text) use ($nodeCodes, $states, &$labels): void {
+            $code = $nodeCodes[$nodeId];
+            if ($states[$code]['visible'] ?? true) {
+                $labels[$code] = $text;
+            }
+        };
         foreach (DB::table('map_shop_entrances')->where('mall_map_id', $mallMap->id)->get() as $entrance) {
-            $labels[$nodeCodes[$entrance->map_node_id]] = $signs[$entrance->unit_code] ?? $entrance->unit_code;
+            $label($entrance->map_node_id, $signs[$entrance->unit_code] ?? $entrance->unit_code);
         }
         foreach (DB::table('map_facility_anchors')->where('mall_map_id', $mallMap->id)->get() as $facility) {
-            $labels[$nodeCodes[$facility->map_node_id]] = $facility->facility_name;
+            $label($facility->map_node_id, $facility->facility_name);
         }
         foreach (DB::table('map_end_points')->where('mall_map_id', $mallMap->id)->where('kind', 'node')->whereNotNull('map_node_id')->get() as $point) {
-            $labels[$nodeCodes[$point->map_node_id]] = $point->name;
+            $label($point->map_node_id, $point->name);
         }
+        // Shown, but closed now (when closed: show as closed).
+        $closed = array_keys(array_filter($states, fn (array $state): bool => $state['visible'] && ! $state['open_now']));
 
         return response()->json(['data' => [
             'map' => ['id' => $mallMap->id, 'name' => $mallMap->name, 'mall_ref' => $mallMap->mall_ref],
@@ -108,6 +121,7 @@ class EmbedController extends Controller
             'qr_codes' => $this->presenter->qrCodes($mallMap),
             'signs' => (object) $signs->all(),
             'labels' => (object) $labels,
+            'closed' => array_values(array_intersect($closed, array_keys($labels))),
         ]]);
     }
 

@@ -32,6 +32,7 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::put('/maps/{mallMap}/annotations', [MapController::class, 'saveAnnotations'])->name('maps.annotations.save');
     Route::patch('/maps/{mallMap}/status', [MapController::class, 'status'])->name('maps.status');
     Route::patch('/maps/{mallMap}/mall', [MapController::class, 'mall'])->name('maps.mall');
+    Route::patch('/maps/{mallMap}/timezone', [MapController::class, 'timezone'])->name('maps.timezone');
     Route::delete('/maps/{mallMap}', [MapController::class, 'destroy'])->name('maps.destroy');
     Route::get('/maps/{mallMap}/closures', [ClosureController::class, 'index'])->name('maps.closures');
     Route::post('/maps/{mallMap}/closures', [ClosureController::class, 'update'])->name('maps.closures.update');
@@ -48,6 +49,7 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::patch('/maps/{mallMap}/graph/{graphEdit}', [GraphController::class, 'update'])->name('maps.graph.update');
     Route::delete('/maps/{mallMap}/graph/{graphEdit}', [GraphController::class, 'destroy'])->name('maps.graph.destroy');
     Route::post('/maps/{mallMap}/node-names', [GraphController::class, 'name'])->name('maps.node-names');
+    Route::post('/maps/{mallMap}/node-settings', [GraphController::class, 'setting'])->name('maps.node-settings');
 
     Route::get('/checkpoints', [CheckpointController::class, 'index'])->name('checkpoints.index');
     Route::post('/checkpoints/{checkpoint}/retire', [CheckpointController::class, 'retire'])->name('checkpoints.retire');

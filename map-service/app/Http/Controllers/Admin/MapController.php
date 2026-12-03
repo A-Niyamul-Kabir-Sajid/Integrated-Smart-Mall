@@ -159,6 +159,25 @@ class MapController extends Controller
         return back()->with('status', $mallMap->mall_ref === null ? "“{$mallMap->name}” belongs to no mall." : "“{$mallMap->name}” belongs to mall {$mallMap->mall_ref}.");
     }
 
+    /**
+     * The time zone opening hours are read in. It is the mall's: every map of
+     * the same mall gets it (a map without a mall only itself). Empty: the
+     * service's default (config mapservice.timezone).
+     */
+    public function timezone(Request $request, MallMap $mallMap): RedirectResponse
+    {
+        $data = $request->validate(['timezone' => ['nullable', 'string', 'timezone:all']]);
+        $timezone = $data['timezone'] ?? null;
+        MallMap::query()
+            ->when($mallMap->mall_ref !== null, fn ($query) => $query->where('mall_ref', $mallMap->mall_ref), fn ($query) => $query->whereKey($mallMap->id))
+            ->update(['timezone' => $timezone]);
+        $shown = $timezone ?? config('mapservice.timezone').' (default)';
+
+        return back()->with('status', $mallMap->mall_ref === null
+            ? "Opening hours of “{$mallMap->name}” are read in {$shown}."
+            : "Opening hours of mall {$mallMap->mall_ref} are read in {$shown}.");
+    }
+
     public function destroy(MallMap $mallMap): RedirectResponse
     {
         Storage::disk('local')->deleteDirectory($mallMap->storage_dir);
@@ -192,6 +211,7 @@ class MapController extends Controller
             'coordinate_frame' => 'ism-mall-local-v1 (same as map_package.json)',
             'map_id' => $mallMap->id,
             'revision' => $mallMap->annotation_revision,
+            'timezone' => $mallMap->timezone ?: config('mapservice.timezone'),
             'annotations' => $mallMap->annotations()->with('mallMap')->get()
                 ->map(fn (Annotation $annotation): array => $this->presenter->annotation($annotation))->values(),
         ];

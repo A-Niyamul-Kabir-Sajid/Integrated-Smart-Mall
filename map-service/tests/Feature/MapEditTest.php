@@ -6,11 +6,14 @@ use App\Exceptions\RouteNotPossible;
 use App\Models\Checkpoint;
 use App\Models\MallMap;
 use App\Models\MapEndPoint;
+use App\Models\MapGraphEdit;
+use App\Models\MapNodeName;
 use App\Models\MapPath;
 use App\Models\User;
 use App\Services\ApiKeyIssuer;
 use App\Services\EdgeStatusService;
 use App\Services\MapEditService;
+use App\Services\NodeCatalog;
 use App\Services\Routing\RoutePlanner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -267,6 +270,41 @@ class MapEditTest extends TestCase
         $this->assertSame("P-{$qr->key}", $this->route("checkpoint:{$slug}", 'unit:G-101', map: $version)['from']['node_code']);
     }
 
+    public function test_the_editor_gets_edit_times_that_rebuilds_leave_and_new_map_versions_keep(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->travelTo('2026-11-01 09:30:00');
+        $point = $this->point(['x' => 30.0, 'y' => 5.0]);
+        $path = $this->edits()->createPath($this->map, 'G', [[20.0, 3.0], [30.0, 3.0], [30.0, 5.0]]);
+        $graphEdit = $this->edits()->createGraphEdit($this->map, ['action' => 'connect', 'from_code' => 'G-C01', 'to_code' => 'G-N0003']);
+        $this->travelTo('2026-11-02 10:00:00');
+        $this->edits()->updatePoint($point, ['name' => 'Kiosk east']);
+        app(NodeCatalog::class)->rename($this->map, 'G-N0002', 'Stairs landing');
+        $this->travelTo('2026-11-03 11:00:00');
+        $this->artisan('map:rebuild-graph', ['map' => $this->map->id])->assertSuccessful();
+        $this->edits()->createGraphEdit($this->map, ['action' => 'move_node', 'node_code' => 'G-N0001', 'x' => 10.0, 'y' => 0.5]);
+        $this->travelBack();
+
+        $index = $this->getJson(route('admin.maps.end-points', $this->map))->assertOk();
+        $this->assertSame('2026-11-01T09:30:00+00:00', $index->json('data.0.created_at'));
+        $this->assertSame('2026-11-02T10:00:00+00:00', $index->json('data.0.edited_at'), 'the rename, not the rebuild or later edits');
+        $this->assertSame('2026-11-01T09:30:00+00:00', $index->json('paths.0.edited_at'));
+        $graph = $this->getJson(route('admin.maps.graph', $this->map))->assertOk();
+        $this->assertSame('2026-11-01T09:30:00+00:00', $graph->json('edits.0.edited_at'));
+        $nodes = collect($graph->json('nodes'))->keyBy('code');
+        $this->assertSame('2026-11-01T09:30:00+00:00', $nodes['G-C01']['edited_at'], 'an end of the connection');
+        $this->assertSame('2026-11-02T10:00:00+00:00', $nodes['G-N0002']['edited_at'], 'named');
+        $this->assertSame('2026-11-03T11:00:00+00:00', $nodes['G-N0001']['edited_at'], 'moved');
+        $this->assertNull($nodes['E-G-101']['edited_at'], 'never edited');
+
+        $version = $this->pilotMap('demo-mall');
+        $times = fn ($model): array => [$model->created_at->toDateTimeString(), $model->edited_at->toDateTimeString()];
+        $this->assertSame(['2026-11-01 09:30:00', '2026-11-02 10:00:00'], $times(MapEndPoint::query()->where('mall_map_id', $version->id)->where('key', $point->key)->sole()));
+        $this->assertSame(['2026-11-01 09:30:00', '2026-11-01 09:30:00'], $times(MapPath::query()->where('mall_map_id', $version->id)->where('key', $path->key)->sole()));
+        $this->assertSame(['2026-11-01 09:30:00', '2026-11-01 09:30:00'], $times(MapGraphEdit::query()->where('mall_map_id', $version->id)->where('key', $graphEdit->key)->sole()));
+        $this->assertSame('2026-11-02 10:00:00', MapNodeName::query()->where('mall_map_id', $version->id)->where('node_code', 'G-N0002')->sole()->updated_at->toDateTimeString());
+    }
+
     public function test_administrators_add_points_and_paths_through_json_and_see_keys_and_drawn_walkways(): void
     {
         $this->actingAs(User::factory()->create());
@@ -339,7 +377,7 @@ class MapEditTest extends TestCase
         $this->withToken($key)->getJson('/api/v1/malls/demo-mall')
             ->assertOk()
             ->assertJsonPath('data.places.end_points.0.kind', 'shop_entrance')
-            ->assertJsonPath('data.places.end_points.1', ['key' => $point->key, 'kind' => 'node', 'name' => 'Kiosk', 'floor_code' => 'G', 'place' => $point->place()])
+            ->assertJsonPath('data.places.end_points.1', ['key' => $point->key, 'kind' => 'node', 'name' => 'Kiosk', 'floor_code' => 'G', 'open_now' => true, 'place' => $point->place()])
             ->assertJsonFragment(['unit_code' => 'G-05', 'floor_code' => 'G', 'entrances' => 1, 'place' => 'unit:G-05']);
 
         $url = $this->withToken($key)->postJson('/api/v1/embed-links', ['mall_ref' => 'demo-mall', 'to' => $point->place()])->assertCreated()->json('data.url');

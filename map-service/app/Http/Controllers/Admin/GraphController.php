@@ -6,6 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\MallMap;
 use App\Models\MapEndPoint;
 use App\Models\MapGraphEdit;
+use App\Models\MapNodeName;
+use App\Models\MapNodeSetting;
+use App\Services\Availability;
 use App\Services\MapEditService;
 use App\Services\NodeCatalog;
 use Illuminate\Http\JsonResponse;
@@ -19,11 +22,12 @@ use InvalidArgumentException;
 /**
  * Editing the navigation graph itself (ISM-114): the current graph for the 3D
  * editor, changes to it (move or remove a node, connect two nodes, change or
- * remove a walkway), editing a change and undoing it, and naming nodes.
+ * remove a walkway), editing a change and undoing it, naming nodes, and
+ * hiding doors, facilities and points or giving them opening hours.
  */
 class GraphController extends Controller
 {
-    public function __construct(private MapEditService $edits, private NodeCatalog $catalog) {}
+    public function __construct(private MapEditService $edits, private NodeCatalog $catalog, private Availability $availability) {}
 
     /**
      * The graph as it is now: every node (with its name and what it is), every
@@ -35,6 +39,9 @@ class GraphController extends Controller
         $codes = $nodes->pluck('node_code', 'id');
         $holds = $this->holds($mallMap);
         $catalog = $this->catalog->describe($mallMap);
+        $edited = $this->editedAt($mallMap);
+        $settings = $this->availability->nodeSettings($mallMap);
+        $settable = $this->settableNodeIds($mallMap);
 
         $pairs = [];
         foreach (DB::table('map_edges')->where('mall_map_id', $mallMap->id)->whereNull('parent_edge_id')->orderBy('id')->get() as $edge) {
@@ -62,7 +69,10 @@ class GraphController extends Controller
                 'what' => $catalog[$node->node_code]['what'] ?? 'Junction',
                 'places' => $catalog[$node->node_code]['places'] ?? ["node:{$node->node_code}"],
                 'point_key' => $catalog[$node->node_code]['point_key'] ?? null,
+                'edited_at' => $edited[$node->node_code] ?? null,
+                'visibility' => isset($settable[$node->id]) ? $this->visibility($mallMap, $settings[$node->node_code] ?? null) : null,
             ])->values(),
+            'timezone' => $this->availability->timezone($mallMap),
             'edges' => collect($pairs)->map(fn (array $pair): array => [
                 'from' => $pair['from'],
                 'to' => $pair['to'],
@@ -88,8 +98,9 @@ class GraphController extends Controller
             'step_free' => ['nullable', 'boolean'],
             'one_way' => ['nullable', 'boolean'],
             'direction' => ['nullable', Rule::in(['both', 'forward', 'backward'])],
+            'force' => ['nullable', 'boolean'],
         ]);
-        foreach (['step_free', 'one_way'] as $flag) {
+        foreach (['step_free', 'one_way', 'force'] as $flag) {
             if (array_key_exists($flag, $data) && $data[$flag] !== null) {
                 $data[$flag] = $request->boolean($flag);
             } else {
@@ -182,6 +193,84 @@ class GraphController extends Controller
     }
 
     /**
+     * Hide a shop door, facility or point, or give it opening hours (see
+     * Availability). Hidden off with always on and hide when closed takes
+     * the setting away.
+     */
+    public function setting(Request $request, MallMap $mallMap): RedirectResponse|JsonResponse
+    {
+        $data = $request->validate([
+            'node_code' => ['required', 'string', 'max:80'],
+            'hidden' => ['nullable', 'boolean'],
+            'when_closed' => ['nullable', Rule::in(Availability::WHEN_CLOSED)],
+            'schedule' => ['nullable', 'array'],
+        ]);
+        $nodeId = DB::table('map_nodes')->where('mall_map_id', $mallMap->id)->where('node_code', $data['node_code'])->value('id');
+        if ($nodeId === null) {
+            throw ValidationException::withMessages(['node_code' => "Node {$data['node_code']} is not on this map."]);
+        }
+        if (! isset($this->settableNodeIds($mallMap)[$nodeId])) {
+            throw ValidationException::withMessages(['node_code' => 'Only a shop door, a facility or a point can be hidden or given opening hours.']);
+        }
+        try {
+            $schedule = Availability::normaliseSchedule($data['schedule'] ?? null);
+        } catch (InvalidArgumentException $error) {
+            throw ValidationException::withMessages(['schedule' => $error->getMessage()]);
+        }
+        $hidden = (bool) ($data['hidden'] ?? false);
+        $whenClosed = $data['when_closed'] ?? 'hide';
+
+        $setting = null;
+        if (! $hidden && $schedule === null && $whenClosed === 'hide') {
+            MapNodeSetting::query()->where('mall_map_id', $mallMap->id)->where('node_code', $data['node_code'])->delete();
+        } else {
+            $setting = MapNodeSetting::query()->updateOrCreate(
+                ['mall_map_id' => $mallMap->id, 'node_code' => $data['node_code']],
+                ['hidden' => $hidden, 'when_closed' => $whenClosed, 'schedule' => $schedule],
+            );
+            $setting->touch();
+        }
+        $visibility = $this->visibility($mallMap, $setting);
+
+        if ($request->wantsJson()) {
+            return response()->json(['data' => ['node_code' => $data['node_code']] + $visibility]);
+        }
+
+        return back()->with('status', "Node {$data['node_code']}: {$visibility['state']}, {$visibility['hours']}.");
+    }
+
+    /**
+     * A node's hide and hours, and what visitors see now.
+     *
+     * @return array{hidden: bool, when_closed: string, schedule: array<string, mixed>|null, state: string, visible: bool, open_now: bool, hours: string, updated_at: string|null}
+     */
+    private function visibility(MallMap $map, ?MapNodeSetting $setting): array
+    {
+        $hidden = $setting?->hidden ?? false;
+        $whenClosed = $setting?->when_closed ?? 'hide';
+        $schedule = $setting?->schedule;
+
+        return ['hidden' => $hidden, 'when_closed' => $whenClosed, 'schedule' => $schedule]
+            + $this->availability->state($map, $hidden, $whenClosed, $schedule)
+            + ['updated_at' => $setting?->updated_at?->toIso8601String()];
+    }
+
+    /**
+     * Ids of the nodes that can be hidden or given hours: shop doors,
+     * facilities and points.
+     *
+     * @return array<int, true>
+     */
+    private function settableNodeIds(MallMap $map): array
+    {
+        $ids = DB::table('map_shop_entrances')->where('mall_map_id', $map->id)->pluck('map_node_id')
+            ->merge(DB::table('map_facility_anchors')->where('mall_map_id', $map->id)->pluck('map_node_id'))
+            ->merge(DB::table('map_end_points')->where('mall_map_id', $map->id)->whereNotNull('map_node_id')->pluck('map_node_id'));
+
+        return $ids->mapWithKeys(fn ($id): array => [(int) $id => true])->all();
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function present(MallMap $map, MapGraphEdit $edit): array
@@ -195,9 +284,40 @@ class GraphController extends Controller
             'to_code' => $edit->to_code,
             'data' => (object) ($edit->data ?? []),
             'problem' => $edit->problem,
+            'created_at' => $edit->created_at?->toIso8601String(),
+            'edited_at' => $edit->edited_at?->toIso8601String(),
             'update_url' => route('admin.maps.graph.update', [$map, $edit]),
             'undo_url' => route('admin.maps.graph.destroy', [$map, $edit]),
         ];
+    }
+
+    /**
+     * When an administrator last named a node or changed the graph at it
+     * (moved it, connected it, changed a walkway of it), by node code; nodes
+     * nobody touched are missing.
+     *
+     * @return array<string, string>
+     */
+    private function editedAt(MallMap $map): array
+    {
+        $times = collect();
+        foreach (MapNodeName::query()->where('mall_map_id', $map->id)->get(['node_code', 'updated_at']) as $name) {
+            $times->push(['code' => $name->node_code, 'time' => $name->updated_at]);
+        }
+        foreach (MapNodeSetting::query()->where('mall_map_id', $map->id)->get(['node_code', 'updated_at']) as $setting) {
+            $times->push(['code' => $setting->node_code, 'time' => $setting->updated_at]);
+        }
+        foreach ($map->graphEdits()->get() as $edit) {
+            foreach ([$edit->node_code, $edit->from_code, $edit->to_code] as $code) {
+                $times->push(['code' => $code, 'time' => $edit->edited_at]);
+            }
+        }
+
+        return $times
+            ->filter(fn (array $entry): bool => $entry['code'] !== null && $entry['time'] !== null)
+            ->groupBy('code')
+            ->map(fn ($entries): string => $entries->max('time')->toIso8601String())
+            ->all();
     }
 
     /**
