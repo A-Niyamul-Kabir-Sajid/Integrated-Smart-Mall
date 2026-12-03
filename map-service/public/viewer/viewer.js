@@ -2824,6 +2824,7 @@ renderList();
 const packageParam = params.get('package');
 if (service) {
     $('open-folder').hidden = true;
+    $('package-name').after($('save-feedback'));
     $('save-note').textContent = 'Every change is saved to the map service automatically.';
     const back = Object.assign(document.createElement('a'), { href: '/admin/maps', textContent: '← Back to maps', className: 'muted' });
     $('package-name').before(back);

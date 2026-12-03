@@ -79,3 +79,5 @@ The numbers are the files in `guide/TestByYourself/` (for example `10_verified_r
 ## Result
 
 Date: ____  Tester: ____  Command: ____  Passed / failed / skipped: ____
+
+Manual check 48 also runs the browser layout regression with Node from the map-service directory: `node --test tests/js/editor-layout.test.mjs`. It measures hint and button bounds at 320, 390 and 1360 pixels in Chrome or Edge.

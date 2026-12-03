@@ -12,20 +12,28 @@
     details.edit summary { cursor:pointer; color:var(--accent); }
     details.edit form { margin-top:8px; }
     [data-kind-field][hidden], [data-graph-field][hidden] { display: none !important; }
+    .editor-sections { display: none; }
+    @media (max-width: 640px) {
+        .editor-sections { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0 0 12px; }
+        .editor-sections a { padding: 4px 0; }
+    }
 </style>
 <h1>Points and paths: {{ $map->name }}</h1>
+<nav class="editor-sections" aria-label="Map editor sections">
+    <a href="#add-point">Add point</a><a href="#add-path">Add path</a><a href="#navigation-graph">Graph</a><a href="#node-names">Node names</a>
+</nav>
 <p class="lead">Add what the scan and the Blender export missed. A <b>point</b> is a node, a shop entrance, a facility or a QR code; it is joined to the nearest walkway of its floor (at most {{ (int) config('mapservice.end_point_link_max_m', 6) }} m away) and gets a unique <b>key</b>, so apps can route to it with <code>point:&lt;key&gt;</code>. Points have a height above the floor for their marker: {{ \App\Models\MapEndPoint::DEFAULT_HEIGHT_M }} m unless you change it ({{ \App\Models\MapEndPoint::DEFAULT_QR_HEIGHT_M }} m for QR codes). A <b>path</b> is a walkway you draw corner by corner; a corner within 0.5 m of a node, a path end or a walkway joins it, and two paths that meet at an end can be merged. Everything can be edited, and is kept when a new version of this mall's map is imported. The same tools are in the <a href="{{ route('admin.maps.show', $map) }}">3D editor</a>. <a href="{{ route('admin.maps.index') }}">Back to maps</a></p>
 
 
 
 <div class="card">
-    <h2>Add a point</h2>
+    <h2 id="add-point">Add a point</h2>
     @include('admin.maps.partials.point-form', ['point' => null])
     <p class="muted" style="margin-bottom:0">x and y are metres in the map's frame; the 3D editor shows them under the mouse pointer. For a QR code, x and y are where it hangs on the wall; visitors stand 0.8 m in front of it.</p>
 </div>
 
 <div class="card">
-    <h2>Add a path</h2>
+    <h2 id="add-path">Add a path</h2>
     <form method="post" action="{{ route('admin.maps.paths.store', $map) }}" class="grid">
         @csrf
         <input type="hidden" name="_editor_form" value="path">
@@ -48,7 +56,7 @@
 
 
 <div class="card">
-    <h2>Navigation graph</h2>
+    <h2 id="navigation-graph">Navigation graph</h2>
     <p class="muted">Change the graph from the map package itself: move or remove a node, connect two nodes, make a walkway one way or not step-free, or remove it. In the 3D editor use <b>✎ Graph</b> and click a node or a walkway. Each change is kept, replayed after rebuilds and in new map versions, and can be edited (other nodes, another place, other settings) or undone.</p>
     <form method="post" action="{{ route('admin.maps.graph.store', $map) }}" class="grid" id="graph-form">
         @csrf
@@ -154,7 +162,7 @@
 </div>
 
 <div class="card" id="node-names">
-    <h2>Node names</h2>
+    <h2 id="node-names">Node names</h2>
     <p class="muted">Give any node of the graph a name, such as <i>Atrium centre</i> for a junction. The 3D editor shows it over the node; click a node there to see what it is and rename it. Doors, facilities, QR codes and lifts show their own name until you give another. A name changes no route, and stays when the graph is rebuilt or a new version of this mall's map is imported. Naming a point's node renames the point.</p>
     <form method="post" action="{{ route('admin.maps.node-names', $map) }}" class="grid">
         @csrf

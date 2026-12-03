@@ -451,3 +451,5 @@ ISM-114 gives redrawn path corners persistent codes, refuses a redraw that would
 ISM-65 recalculates edited QR marker world heights during graph replay from the current floor elevation and the mounting height. ArDirectionsTest checks the data delivered to the AR page. See manual check 46.
 
 ISM-185 checks annotation revisions on save. The editor reconciles edits to different signs, asks about conflicting edits to the same sign, warns on leaving with pending edits, and offers recovery of a locally retained draft. See manual check 41, AdminTest and the viewer annotation tests.
+
+ISM-191 puts authoring and save feedback near the top of the editor, separates tool hints from camera controls, and adds phone section links to Points and paths. See manual check 48 and the browser layout regression.

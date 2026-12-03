@@ -127,3 +127,7 @@ The theme must not reach pages outside the administrator screens.
 ## Result
 
 Date: ____  Tester: ____  Pass / Fail: ____  Notes: ____
+
+### Phone authoring controls
+
+As the signed-in map administrator at <http://127.0.0.1:8100/admin/maps>, open the sample map in the editor. In browser device emulation, check widths **320** and **390** with height **844**. With the sidebar scrolled to the top, **Add in 3D** and **Point** must be reachable. Choose **Point**, then **Path**. Expect the full hint below the 3D, Top and Fit buttons and all three buttons clickable. Open the map's **Points and paths** page and use **Node names** in the section links. It must jump to the naming form. At desktop width, expect the hint alongside the view controls. Automated layout coverage uses tests/js/editor-layout.test.mjs in the map service (installed Chrome or Edge, or set CHROME_BIN).
