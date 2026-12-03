@@ -24,11 +24,22 @@ class CatalogueController extends Controller
 {
     public function index(Request $request, Shop $shop): View
     {
-        $status = $request->validate(['status' => ['nullable', Rule::in(['active', 'archived'])]])['status'] ?? 'active';
+        $filters = $request->validate([
+            'status' => ['nullable', Rule::in(['active', 'archived'])],
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
+        $status = $filters['status'] ?? 'active';
+        $search = trim((string) ($filters['q'] ?? ''));
 
+        // The workspace search box looks for a product name or seller SKU. "!" is the LIKE escape
+        // character, as in the directory search (a backslash breaks PHP's PostgreSQL statement parser).
+        $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
         $listings = ShopProduct::query()
             ->where('shop_id', $shop->getKey())
             ->where('status', $status)
+            ->when($search !== '', fn ($query) => $query->where(fn ($match) => $match
+                ->whereRaw("lower(seller_sku) like ? escape '!'", [$pattern])
+                ->orWhereHas('variant.product', fn ($product) => $product->whereRaw("lower(name) like ? escape '!'", [$pattern]))))
             ->with('variant.product')
             ->orderBy('seller_sku')
             ->paginate(20)
@@ -39,6 +50,7 @@ class CatalogueController extends Controller
         return view('shop-owner.catalogue.index', [
             'shop' => $shop,
             'status' => $status,
+            'search' => $search,
             'listings' => $listings,
             'stocks' => $stocks,
         ]);

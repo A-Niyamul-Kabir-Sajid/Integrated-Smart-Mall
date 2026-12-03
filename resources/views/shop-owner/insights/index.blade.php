@@ -3,7 +3,7 @@
     $money = fn ($v) => $v === null ? '—' : number_format((float) $v, 2);
     $feedback = $report['feedback'];
 @endphp
-<x-layouts.customer :title="__('Sales and performance').' · '.$shop->name">
+<x-layouts.staff :title="__('Sales and performance')">
     <div class="mx-auto max-w-5xl px-4 py-8">
         <a href="{{ route('workspace.dashboard', $shop) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ $shop->name }}</a>
         <h1 class="mt-2 text-2xl font-semibold">{{ __('Sales and performance') }}</h1>
@@ -166,4 +166,4 @@
             @endif
         </section>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

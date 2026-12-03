@@ -2,7 +2,7 @@
     $days = [1 => __('Monday'), 2 => __('Tuesday'), 3 => __('Wednesday'), 4 => __('Thursday'), 5 => __('Friday'), 6 => __('Saturday'), 7 => __('Sunday')];
 @endphp
 
-<x-layouts.customer :title="__('Shop profile').' · '.$shop->name">
+<x-layouts.staff :title="__('Shop profile')">
     <div class="mx-auto max-w-3xl px-4 py-8">
         <a href="{{ route('workspace.dashboard', $shop) }}" class="text-sm font-medium text-brand-700 hover:underline">&larr; {{ $shop->name }}</a>
         <h1 class="mt-2 text-2xl font-semibold">{{ __('Shop profile and opening hours') }}</h1>
@@ -51,4 +51,4 @@
             <button type="submit" class="mt-5 rounded-lg bg-brand-600 px-5 py-2 font-medium text-white hover:bg-brand-700">{{ __('Save opening hours') }}</button>
         </form>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

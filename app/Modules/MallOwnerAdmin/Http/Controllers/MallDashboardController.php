@@ -3,9 +3,12 @@
 namespace App\Modules\MallOwnerAdmin\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\MallOwnerAdmin\Services\ActivityLogService;
 use App\Modules\MallOwnerAdmin\Services\MallOverviewService;
 use App\Modules\MallShopDirectory\Models\Mall;
+use App\Modules\ParkingFacilities\Services\ParkingZoneService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\View\View;
 
@@ -14,7 +17,7 @@ use Illuminate\View\View;
  */
 class MallDashboardController extends Controller
 {
-    public function show(Request $request, Mall $mall, MallOverviewService $overview): View
+    public function show(Request $request, Mall $mall, MallOverviewService $overview, ActivityLogService $activity, ParkingZoneService $parking): View
     {
         $summary = $overview->summary($request->user(), $mall);
 
@@ -50,12 +53,26 @@ class MallDashboardController extends Controller
             ->map(fn (array $tool): array => [...$tool, 'url' => route($tool['route'], $mall)])
             ->values();
 
+        $quickLinks = collect([
+            ['route' => 'mall-admin.shops.index', 'label' => __('Shops'), 'hint' => __('Create, edit, place, activate and archive shops')],
+            ['route' => 'mall-admin.announcements.index', 'label' => __('News & events'), 'hint' => __('Notices and events shown on the mall page')],
+            ['route' => 'mall-admin.analytics.reports.index', 'label' => __('Reports'), 'hint' => __('Generate and download a monthly summary')],
+            ['route' => 'mall-admin.analytics.search', 'label' => __('Search insights'), 'hint' => __('What visitors search for and cannot find')],
+            ['route' => 'assistant.admin.knowledge.index', 'label' => __('Knowledge base'), 'hint' => __('What the assistant may quote to visitors')],
+        ])->filter(fn (array $link): bool => Route::has($link['route']))
+            ->map(fn (array $link): array => [...$link, 'url' => route($link['route'], $mall)])
+            ->values();
+
         $floors = $mall->floors()
             ->active()
-            ->withCount(['shopUnits as shops_count' => fn ($query) => $query->where('status', '!=', 'archived')])
+            ->withCount(['shopUnits as shops_count' => fn ($query) => $query->where('status', '!=', 'archived')->select(DB::raw('count(distinct shop_id)'))])
             ->orderBy('sort_order')
             ->get();
 
-        return view('mall-admin.dashboard', [...$summary, 'mall' => $mall, 'floorsWithShopCounts' => $floors, 'queues' => $queues, 'tools' => $tools]);
+        return view('mall-admin.dashboard', [...$summary, 'mall' => $mall, 'floorsWithShopCounts' => $floors, 'queues' => $queues, 'tools' => $tools,
+            'quickLinks' => $quickLinks,
+            'parkingByFloor' => $parking->activeZonesOf($mall)->groupBy('floor_id')->map(fn ($zones): array => ['zones' => $zones->count(), 'spaces' => (int) $zones->sum('capacity')]),
+            'recentChanges' => $activity->forMall($request->user(), $mall)->getCollection()->take(3),
+        ]);
     }
 }

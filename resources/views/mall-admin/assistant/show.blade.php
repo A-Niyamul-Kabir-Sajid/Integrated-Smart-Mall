@@ -1,4 +1,4 @@
-<x-layouts.customer :title="__('Assistant').' · '.$mall->name" :mall="$mall">
+<x-layouts.staff :title="__('Assistant')" :mall="$mall">
     <div class="mx-auto max-w-3xl space-y-6 px-4 py-8">
         <div>
             <p class="text-sm text-slate-500">{{ __('Mall administration') }}</p>
@@ -60,4 +60,4 @@
             <p id="assistant-note" class="mt-2 text-xs text-slate-500">{{ __('Only you see this conversation; it is kept for :days days and you can delete it at any time. Questions for figures and report drafts are recorded in the activity log without their text. Answers here are never written by an AI model.', ['days' => (int) config('assistant.retention_days.account')]) }}</p>
         </form>
     </div>
-</x-layouts.customer>
+</x-layouts.staff>

@@ -63,11 +63,11 @@ class MallMapController extends Controller
                 return $this->page($mall, null, null, $stepFree, __('That place is not on the map. Choose it from the list.'));
             }
 
-            return $this->unavailable($mall, $error);
+            return $this->unavailable($mall, $error, $from, $to);
         }
 
         if (! is_string($link['url'] ?? null) || ! str_starts_with($link['url'], 'http')) {
-            return $this->unavailable($mall, new MapServiceUnavailable('The map service answered without an embed link.'));
+            return $this->unavailable($mall, new MapServiceUnavailable('The map service answered without an embed link.'), $from, $to);
         }
 
         return response()->view('customer.maps.show', [
@@ -76,10 +76,12 @@ class MallMapController extends Controller
             'mapOrigin' => $this->origin($link['url']),
             'notice' => $notice,
             'startLabel' => $startLabel,
+            'from' => $from,
+            'to' => $to,
         ]);
     }
 
-    private function unavailable(Mall $mall, MapServiceUnavailable $error): Response
+    private function unavailable(Mall $mall, MapServiceUnavailable $error, ?string $from = null, ?string $to = null): Response
     {
         $noMap = $error->reason === 'no_map';
         if (! $noMap) {
@@ -92,6 +94,8 @@ class MallMapController extends Controller
             'mapOrigin' => null,
             'notice' => $noMap ? __('This mall has no indoor map yet.') : __('The map is not available right now. Please try again in a few minutes.'),
             'startLabel' => null,
+            'from' => $from,
+            'to' => $to,
         ], $noMap ? 404 : 503);
     }
 
