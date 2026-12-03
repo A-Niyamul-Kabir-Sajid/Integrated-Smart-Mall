@@ -36,6 +36,8 @@ Status: implemented for EPIC-13 (decision D-018): knowledge documents and captur
 
 Customer product replies show a short summary and offer cards with current prices, availability and directions. When a budgeted request has no matching offer within the limit, the assistant may show the cheapest available match above it with an explicit budget label. FAQ and catalogue evidence stay under Sources. The Gemini privacy notice is shown near the question form when the driver is active.
 
+The visitor form disables further question submissions while the current one sends. Each page issues a fresh submission ID. Requests from the same session are serialized while the assistant handles a question, and a submitted ID is saved with the reply so a retry can return to the same conversation without adding another answer.
+
 ### Contracts used and offered
 
 - Reads `CatalogueLookup` (ProductsCatalogue), `DirectoryLookup`, `DirectoryService`, `FacilityService` and `OpeningStatusService` (MallShopDirectory), `ReviewSummaryLookup` (ReviewsModeration), and `MallDashboardService`, `SourceData`, `ReportMetric` and `MonthlyReportService::draftForMall()` (AnalyticsReports); writes audit entries with `AuditLogger` (SharedPlatform). It never uses another module's `Http` classes, ShopOwnerOperations or MallOwnerAdmin.

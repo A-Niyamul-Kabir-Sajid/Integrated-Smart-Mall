@@ -1,5 +1,5 @@
 <x-layouts.customer :title="__('Assistant')" :mall="$mall">
-    <div class="mx-auto max-w-3xl space-y-6 px-4 py-8">
+    <div class="mx-auto max-w-3xl space-y-6 px-4 py-8" data-assistant-questions>
         <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
                 <h1 class="text-2xl font-semibold">{{ __('Ask the assistant') }}</h1>
@@ -20,10 +20,11 @@
                 <ul class="mt-3 flex flex-wrap gap-2">
                     @foreach ($suggestions as $suggestion)
                         <li>
-                            <form method="POST" action="{{ route('assistant.messages.store', ['publicMall' => $mall->slug]) }}">
+                            <form method="POST" action="{{ route('assistant.messages.store', ['publicMall' => $mall->slug]) }}" data-assistant-question>
                                 @csrf
+                                <input type="hidden" name="submission_id" value="{{ $submissionId }}">
                                 <input type="hidden" name="message" value="{{ $suggestion }}">
-                                <button type="submit" class="rounded-full border border-brand-600 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-50">{{ $suggestion }}</button>
+                                <button type="submit" class="rounded-full border border-brand-600 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-60">{{ $suggestion }}</button>
                             </form>
                         </li>
                     @endforeach
@@ -37,15 +38,16 @@
             </ol>
         @endif
 
-        <form method="POST" action="{{ route('assistant.messages.store', ['publicMall' => $mall->slug]) }}" class="rounded-xl border border-slate-200 bg-white p-4">
+        <form method="POST" action="{{ route('assistant.messages.store', ['publicMall' => $mall->slug]) }}" class="rounded-xl border border-slate-200 bg-white p-4" data-assistant-question>
             @csrf
+            <input type="hidden" name="submission_id" value="{{ $submissionId }}">
             <label for="assistant-message" class="block text-sm font-medium">{{ __('Your question') }}</label>
             <div class="mt-1 flex gap-2">
                 <input id="assistant-message" name="message" type="text" required maxlength="{{ (int) config('assistant.max_message_length') }}" value="{{ old('message') }}" autocomplete="off" @if ($messages !== []) autofocus @endif
                     aria-describedby="assistant-privacy" @error('message') aria-invalid="true" @enderror
                     placeholder="{{ __('e.g. Where can I buy a phone charger under 1500 taka?') }}"
                     class="min-w-0 flex-1 rounded-lg bg-white px-3 py-2 ring-1 ring-slate-300 focus:ring-2 focus:ring-brand-500">
-                <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700">{{ __('Ask') }}</button>
+                <button type="submit" class="rounded-lg bg-brand-600 px-4 py-2 font-medium text-white hover:bg-brand-700 disabled:opacity-60">{{ __('Ask') }}</button>
             </div>
             @error('message') <p class="mt-1 text-sm text-rose-700" role="alert">{{ $message }}</p> @enderror
             <p id="assistant-privacy" class="mt-2 text-xs text-slate-500">
@@ -61,4 +63,31 @@
             </p>
         </form>
     </div>
+    <script>
+        const assistantQuestions = document.querySelector('[data-assistant-questions]');
+        let sendingAssistantQuestion = false;
+
+        assistantQuestions.addEventListener('submit', (event) => {
+            if (!event.target.matches('[data-assistant-question]')) {
+                return;
+            }
+
+            if (sendingAssistantQuestion) {
+                event.preventDefault();
+                return;
+            }
+
+            sendingAssistantQuestion = true;
+            event.target.setAttribute('aria-busy', 'true');
+            assistantQuestions.querySelectorAll('[data-assistant-question] button[type="submit"]').forEach((button) => {
+                button.disabled = true;
+            });
+        });
+
+        window.addEventListener('pageshow', (event) => {
+            if (event.persisted && sendingAssistantQuestion) {
+                window.location.reload();
+            }
+        });
+    </script>
 </x-layouts.customer>

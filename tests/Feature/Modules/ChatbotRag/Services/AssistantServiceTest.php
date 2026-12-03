@@ -5,11 +5,15 @@ namespace Tests\Feature\Modules\ChatbotRag\Services;
 use App\Modules\ChatbotRag\Enums\AccessScope;
 use App\Modules\ChatbotRag\Enums\AnswerOutcome;
 use App\Modules\ChatbotRag\Enums\AssistantTool;
+use App\Modules\ChatbotRag\Models\ChatMessage;
+use App\Modules\ChatbotRag\Models\Conversation;
 use App\Modules\ChatbotRag\Models\KnowledgeChunk;
 use App\Modules\ChatbotRag\Services\Assistant\AssistantService;
+use App\Modules\ChatbotRag\Services\Assistant\ConversationService;
 use App\Modules\ChatbotRag\Services\Assistant\InputGuard;
 use App\Modules\ChatbotRag\Services\Assistant\ToolRouter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Modules\ChatbotRag\BuildsAssistantMall;
 use Tests\TestCase;
@@ -47,6 +51,20 @@ class AssistantServiceTest extends TestCase
         $this->assertSame(AnswerOutcome::LowConfidence, $reply->outcome);
         $this->assertSame("I am not sure this answers your question. The closest information I have:\nParking costs BDT 30 for the first two hours and BDT 20 for every hour after that. [1]", $reply->text);
         $this->assertCount(1, $reply->citations);
+    }
+
+    public function test_recording_the_same_submission_twice_keeps_the_first_answer(): void
+    {
+        $conversation = Conversation::factory()->for($this->mall)->create();
+        $reply = $this->ask('What does parking cost?');
+        $submissionId = (string) Str::uuid();
+        $service = app(ConversationService::class);
+
+        $first = $service->record($conversation, $reply, $submissionId);
+        $repeated = $service->record($conversation, $reply, $submissionId);
+
+        $this->assertSame($first->getKey(), $repeated->getKey());
+        $this->assertSame(2, ChatMessage::query()->count());
     }
 
     public function test_a_question_nothing_answers_gets_no_guess_and_the_information_desk(): void

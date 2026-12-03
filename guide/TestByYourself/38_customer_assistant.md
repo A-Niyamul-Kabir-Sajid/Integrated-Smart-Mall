@@ -28,7 +28,7 @@ Anyone can ask the mall's assistant about shops, products and prices, facilities
    ```
 
 3. Run `npm.cmd ci` if dependencies have yet to be installed, then `npm.cmd run build`.
-4. Run `$env:ASSISTANT_DRIVER='template'` and `php artisan config:clear` in this checkout. Steps 1 through 9 use the built-in templates.
+4. Run `$env:ASSISTANT_DRIVER='template'` and `php artisan config:clear` in this checkout. Steps 1 through 10 use the built-in templates.
 5. In the same PowerShell window run `php artisan serve --host=127.0.0.1 --port=8000 --no-reload` and keep it running at <http://127.0.0.1:8000>.
 
 Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>:
@@ -170,13 +170,20 @@ Nothing beyond the seed.
 
 **Expect:** `The conversation was deleted.` and an empty page with the example questions.
 
-### 9. Too many questions (G)
+### 9. Repeated clicks and Enter presses (G)
+
+1. As G, open <http://127.0.0.1:8000/malls/niagara-city-mall/assistant>, type `What does parking cost?`, and double-click **Ask**. You can use a slow network preset in your browser to make the pending state easier to see.
+2. On the returned page, type `What does parking cost?` again and press Enter twice quickly.
+
+**Expect:** the button disables while each question is sending and becomes usable again on the returned page. Each step adds exactly one question and one answer. Replaying a submitted form must not add a second pair. Intentionally sending the same text from a fresh form still works. `CustomerAssistantTest.php` covers form replays and resubmission from a fresh form. `AssistantServiceTest.php` covers duplicate writes for the same submission ID.
+
+### 10. Too many questions (G)
 
 1. Ask 21 short questions within one minute (for example `hello` repeatedly).
 
 **Expect:** the 21st is refused with 429 Too Many Requests; after a minute questions are accepted again.
 
-### 10. Optional: the Gemini driver and its fallback (G)
+### 11. Optional: the Gemini driver and its fallback (G)
 
 Only if you have your own key from Google AI Studio. **Never paste a key into this file, a commit or a screenshot.**
 
