@@ -60,7 +60,7 @@ Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` and open <http://12
 
 ### 1. The Map page
 
-**Check the size inside the mall page.** As a signed-out visitor, open <http://127.0.0.1:8000/malls/niagara-city-mall/map> at a desktop width and again at 390 px. Scroll to the embedded map. The frame should be at least 560 CSS pixels tall and show the floor plan. Choose **First floor**, then **3D** on a WebGL-capable browser. Both views should have room for the floor and controls. A strip showing only the header and floor buttons fails this check. The automatic fallback-height regression is in `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php`.
+**Check the size inside the mall page.** As a signed-out visitor, open <http://127.0.0.1:8000/malls/niagara-city-mall/map> in a 1440 × 900 window, and again at 390 × 844 (press **F12**, then **Ctrl+Shift+M** for the device toolbar). Scroll to the embedded map. At 1440 × 900 the frame sits beside **Find on the map** and fills the window below the site header: at least 640 CSS pixels, about 790. At 390 px it is at least 560 pixels tall, and inside it the plan comes first. Without scrolling inside the frame you see the floor buttons, **2D** / **3D**, the plan and its **+**, **−** and **Fit** buttons; **Directory**, **From** and **To** follow below the plan. Choose **First floor**, then **3D** on a WebGL-capable browser. Both views should have room for the floor and controls. A strip showing only the header and floor buttons, a frame that shows only the route form, or a plan whose zoom buttons are cut off fails this check. A single column at 1440 px with the phone tab bar at the bottom means the built stylesheet is stale: run `npm run build` and reload. The automatic regressions are `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php` (frame sizes) and `map-service/tests/js/visitor-map.test.mjs` (the plan first on phones).
 
 1. Open <http://127.0.0.1:8000/malls/niagara-city-mall> signed out.
 
@@ -90,9 +90,9 @@ Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` and open <http://12
 
 **Expect:** about 46 m; the steps take **Central Lift up to First floor**, never the escalator.
 
-4. Drag the map, use the mouse wheel and **+** / **−**, then **Fit**.
+4. Point at a shop dot near the edge of the plan and turn the mouse wheel towards you. Double-click another dot. Drag the map. Press **+** until it stops, then **−** until it stops, then **Fit**. At 390 px in the device toolbar, hold **Shift** and drag on the plan to pinch around a dot, and double-tap a dot.
 
-**Expect:** the plan moves and zooms; **Fit** shows the whole floor again.
+**Expect:** the plan zooms in around the dot under the pointer, or between the fingers, and that dot stays where it was. A double click or double tap zooms in about twice at that spot. Dragging moves the plan with the pointer. **+** stops at about 3 m across, where one shop fills the plan; **−** stops at 2 km across. **Fit** shows the whole floor again. The automatic check is `map-service/tests/js/visitor-map.test.mjs`.
 
 ### 3. Show on map from a shop
 
