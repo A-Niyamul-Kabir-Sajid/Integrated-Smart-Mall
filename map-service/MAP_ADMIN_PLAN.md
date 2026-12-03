@@ -3,13 +3,13 @@
 Branch `feature/ISM-193-map-admin`. Epic ISM-184 (EPIC-15). Started 2026-12-04.
 Tick a box when the step is built, tested and has its manual check.
 
-Progress: **2 / 5 stories done**
+Progress: **3 / 5 stories done**
 
 | Story | Scope | State |
 |---|---|---|
 | ISM-193 | Maps page, GLB file import, map-oriented closures | done |
 | ISM-194 | Map-scoped API keys | done |
-| ISM-195 | 3D editor: QR codes, raw map, closures, hidden catalogue | not started |
+| ISM-195 | 3D editor: QR codes, raw map, closures, hidden catalogue | done |
 | ISM-196 | Map QR codes page | not started |
 | ISM-197 | Shop directory sync and entrance assignment (Smart Mall app and map service) | not started |
 
@@ -45,13 +45,13 @@ Progress: **2 / 5 stories done**
 
 ## ISM-195: 3D editor
 
-- [ ] QR codes section: the map's codes with links to the QR page and each code's page
-- [ ] **Raw map** button: hides every overlay to show the bare model
-- [ ] Closures section: walkways with Close and Reopen
-- [ ] Signs and advertisements list shows every annotation, hidden ones included
-- [ ] Hidden catalogue (searchable) in Map points and edits: hidden signs, advertisements, doors and facilities, each with Show
-- [ ] View: **Show hidden too** and **Only hidden**
-- [ ] Tests (PHP and JS), manual check
+- [x] QR codes section: the map's codes (searchable), each going to its code and opening its row on the map's QR codes page (the code detail page of ISM-196 replaces that link)
+- [x] **Raw map** button: hides every overlay to show the bare model
+- [x] Closures section: walkways (searchable, All or Closed) with Close (optional reason) and Reopen, also in the walkway's form
+- [x] Signs and advertisements list shows every annotation, hidden ones included, and a **Hidden** filter
+- [x] Hidden catalogue (searchable) in Map points and edits: hidden signs, advertisements, doors, facilities and points, each with Show (hidden by an administrator) or Details
+- [x] View: **Show hidden items too** and **Show only hidden items**
+- [x] Tests (PHP and JS), manual check 52
 
 ## ISM-196: QR codes per map
 
