@@ -175,7 +175,7 @@
                     </div>
                 @endif
                 @if ($embedUrl)
-                    <iframe id="mall-map" src="{{ $embedUrl }}" title="{{ __('Indoor map of :mall', ['mall' => $mall->name]) }}" height="640" class="block h-[440px] w-full rounded-[18px] border-0 bg-white sm:h-[min(74vh,860px)] sm:min-h-[560px]" allow="fullscreen; xr-spatial-tracking" referrerpolicy="no-referrer"></iframe>
+                    <iframe id="mall-map" src="{{ $embedUrl }}" title="{{ __('Indoor map of :mall', ['mall' => $mall->name]) }}" height="640" class="block h-[75svh] min-h-[560px] max-h-[760px] w-full rounded-[18px] border-0 bg-white sm:h-[calc(100svh_-_7rem)] sm:min-h-[640px] sm:max-h-[1100px]" allow="fullscreen; xr-spatial-tracking" referrerpolicy="no-referrer"></iframe>
                 @else
                     <div class="grid min-h-[360px] place-items-center rounded-[18px] bg-black/15 p-8 text-center lg:min-h-[560px]">
                         <div class="max-w-sm"><x-icon name="map" class="mx-auto size-10 text-[#a7d8d1]" /><h2 class="mt-4 text-xl font-semibold">{{ __('The map is unavailable') }}</h2><p class="mt-2 text-sm text-[#cdeae5]">{{ __('Start the map service to view indoor directions for this mall.') }}</p></div>

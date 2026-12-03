@@ -33,7 +33,7 @@
     const t = (key) => words[key] ?? TEXT.en[key] ?? key;
     const typeName = (type) => words.types[type] ?? TEXT.en.types[type] ?? type.replace(/_/g, ' ');
 
-    const state = { data: null, nodes: new Map(), floor: null, route: null, view: null, drag: null, pointers: new Map(), refresh: null, ar: false };
+    const state = { data: null, nodes: new Map(), floor: null, route: null, view: null, drag: null, pointers: new Map(), pinched: false, tap: null, refresh: null, ar: false };
 
     // ---- host page messages ------------------------------------------------
     function post(type, payload = {}) {
@@ -476,24 +476,46 @@
     }
 
     // ---- pan and zoom -----------------------------------------------------
+    // The plan zooms between 3 m and 2 km across. Points come from the plan's screen
+    // transform, so the place under the pointer (or between two fingers) stays under
+    // it even when the plan is letterboxed in a frame of another shape.
+    const ZOOM = { min: 3, max: 2000, button: 1.3, wheel: 1.15, key: 1.2, tap: 1.8 };
+
     function svgPoint(event) {
-        const box = $('map').getBoundingClientRect();
-        return { x: state.view.x + ((event.clientX - box.left) / box.width) * state.view.w, y: state.view.y + ((event.clientY - box.top) / box.height) * state.view.h };
+        const matrix = $('map').getScreenCTM();
+        if (!matrix) return { x: state.view.x + state.view.w / 2, y: state.view.y + state.view.h / 2 };
+        const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+        return { x: point.x, y: point.y };
+    }
+
+    function metresPerPixel() {
+        const matrix = $('map').getScreenCTM();
+        return matrix && matrix.a ? 1 / matrix.a : state.view.w / Math.max(1, $('map').getBoundingClientRect().width);
     }
 
     function zoom(factor, centre) {
         const c = centre || { x: state.view.x + state.view.w / 2, y: state.view.y + state.view.h / 2 };
-        const w = Math.min(2000, Math.max(3, state.view.w * factor));
+        const w = Math.min(ZOOM.max, Math.max(ZOOM.min, state.view.w * factor));
         const h = state.view.h * (w / state.view.w);
         state.view = { x: c.x - (c.x - state.view.x) * (w / state.view.w), y: c.y - (c.y - state.view.y) * (h / state.view.h), w, h };
         applyView();
     }
 
+    function pan(dxPixels, dyPixels, from = state.view) {
+        const scale = metresPerPixel();
+        state.view = { ...from, x: from.x - dxPixels * scale, y: from.y - dyPixels * scale };
+        applyView();
+    }
+
     function bindPanZoom() {
         const svg = $('map');
-        svg.addEventListener('wheel', (event) => { event.preventDefault(); zoom(event.deltaY > 0 ? 1.15 : 1 / 1.15, svgPoint(event)); }, { passive: false });
+        const middle = (points) => ({ clientX: (points[0].x + points[1].x) / 2, clientY: (points[0].y + points[1].y) / 2 });
+        const spread = (points) => Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+        svg.addEventListener('wheel', (event) => { event.preventDefault(); zoom(event.deltaY > 0 ? ZOOM.wheel : 1 / ZOOM.wheel, svgPoint(event)); }, { passive: false });
+        svg.addEventListener('dblclick', (event) => { event.preventDefault(); zoom(1 / ZOOM.tap, svgPoint(event)); });
         svg.addEventListener('pointerdown', (event) => {
-            svg.setPointerCapture(event.pointerId);
+            try { svg.setPointerCapture(event.pointerId); } catch { /* the pointer is already gone */ }
+            if (state.pointers.size === 0) state.pinched = false;
             state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
             state.drag = { x: event.clientX, y: event.clientY, view: { ...state.view } };
         });
@@ -501,21 +523,34 @@
             if (!state.pointers.has(event.pointerId)) return;
             const before = [...state.pointers.values()];
             state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-            const box = svg.getBoundingClientRect();
             if (state.pointers.size === 2) {
+                // Two fingers: the plan follows their midpoint and zooms with their spread around it.
                 const after = [...state.pointers.values()];
-                const distance = (points) => Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
-                if (before.length === 2 && distance(after) > 0) zoom(distance(before) / distance(after));
+                state.pinched = true;
+                if (before.length === 2 && spread(after) > 0) {
+                    const from = middle(before); const to = middle(after);
+                    pan(to.clientX - from.clientX, to.clientY - from.clientY);
+                    zoom(spread(before) / spread(after), svgPoint(to));
+                }
                 return;
             }
-            if (state.drag) {
-                const dx = ((event.clientX - state.drag.x) / box.width) * state.drag.view.w;
-                const dy = ((event.clientY - state.drag.y) / box.height) * state.drag.view.h;
-                state.view = { ...state.drag.view, x: state.drag.view.x - dx, y: state.drag.view.y - dy };
-                applyView();
-            }
+            if (state.drag && !state.pinched) pan(event.clientX - state.drag.x, event.clientY - state.drag.y, state.drag.view);
         });
-        const end = (event) => { state.pointers.delete(event.pointerId); state.drag = null; };
+        const end = (event) => {
+            const start = state.drag;
+            state.pointers.delete(event.pointerId);
+            state.drag = null;
+            // A second quick tap on the same spot zooms in there (touch and pen; a mouse has dblclick).
+            if (event.type !== 'pointerup' || event.pointerType === 'mouse' || !start || state.pinched || state.pointers.size) return;
+            const tap = { x: event.clientX, y: event.clientY, at: event.timeStamp };
+            if (Math.hypot(tap.x - start.x, tap.y - start.y) > 10) { state.tap = null; return; }
+            if (state.tap && tap.at - state.tap.at < 350 && Math.hypot(tap.x - state.tap.x, tap.y - state.tap.y) < 30) {
+                state.tap = null;
+                zoom(1 / ZOOM.tap, svgPoint(event));
+            } else {
+                state.tap = tap;
+            }
+        };
         svg.addEventListener('pointerup', end);
         svg.addEventListener('pointercancel', end);
         svg.addEventListener('keydown', (event) => {
@@ -525,11 +560,11 @@
                 event.preventDefault();
                 state.view = { ...state.view, x: state.view.x + moves[event.key][0], y: state.view.y + moves[event.key][1] };
                 applyView();
-            } else if (event.key === '+' || event.key === '=') zoom(1 / 1.2);
-            else if (event.key === '-') zoom(1.2);
+            } else if (event.key === '+' || event.key === '=') zoom(1 / ZOOM.key);
+            else if (event.key === '-') zoom(ZOOM.key);
         });
-        $('zoom-in').addEventListener('click', () => zoom(1 / 1.3));
-        $('zoom-out').addEventListener('click', () => zoom(1.3));
+        $('zoom-in').addEventListener('click', () => zoom(1 / ZOOM.button));
+        $('zoom-out').addEventListener('click', () => zoom(ZOOM.button));
         $('zoom-fit').addEventListener('click', fit);
     }
 

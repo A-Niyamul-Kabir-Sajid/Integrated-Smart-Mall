@@ -54,6 +54,13 @@ class MallMapPageTest extends TestCase
         preg_match('/<iframe id="mall-map"[^>]*\bheight="(\d+)"/', $page->getContent(), $frame);
         $this->assertGreaterThanOrEqual(560, (int) ($frame[1] ?? 0));
 
+        // And with it: at least 560 px on phones (a 440 px frame hid the plan below the map's own form) and 640 px from sm.
+        preg_match('/<iframe id="mall-map"[^>]*\bclass="([^"]*)"/', $page->getContent(), $classes);
+        preg_match('/(?:^|\s)min-h-\[(\d+)px\]/', $classes[1] ?? '', $phone);
+        preg_match('/(?:^|\s)sm:min-h-\[(\d+)px\]/', $classes[1] ?? '', $wider);
+        $this->assertGreaterThanOrEqual(560, (int) ($phone[1] ?? 0));
+        $this->assertGreaterThanOrEqual(640, (int) ($wider[1] ?? 0));
+
         Http::assertSent(fn (Request $request): bool => $request->url() === 'http://map-service.test/api/v1/embed-links'
             && $request->method() === 'POST'
             && $request->hasHeader('Authorization', 'Bearer '.self::KEY)

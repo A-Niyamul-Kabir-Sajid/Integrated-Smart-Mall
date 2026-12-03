@@ -127,7 +127,11 @@ svg .hop { fill: var(--lift); font-size: .9px; font-weight: 700; cursor: pointer
     .app { height: auto; min-height: 100%; padding: 8px; gap: 8px; }
     .mast { flex-wrap: wrap; gap: 10px; padding: 10px 12px; }
     .search { flex: 1 1 100%; }
+    /* The plan comes first on phones and fills the frame below the title bar, so it and its zoom
+       buttons are in view as soon as the frame is; the directory and the route form follow it.
+       A fixed height, because a tall floor would otherwise stretch the plan past the frame. */
     .workspace { display: flex; flex-direction: column; }
-    .canvas-panel .mapbox { min-height: 330px; }
+    .canvas-panel { order: -1; }
+    .canvas-panel .mapbox { flex: none; height: max(300px, calc(100vh - 235px)); }
     .canvas-panel .steps { max-height: 190px; }
 }
