@@ -34,7 +34,7 @@
 
 <h2 id="start">Getting started</h2>
 <ol>
-    <li>An administrator of this service imports a map package from the Blender pipeline, sets its <b>mall</b> to the Smart Mall app's mall slug (for example <code>kuet-city-mall</code>) and publishes it. A mall has at most one published map; publishing a new one replaces the old one at once.</li>
+    <li>An administrator of this service imports a map (a <code>.glb</code> scan on the Maps page, or a Blender package with <code>php artisan map:import</code>), sets its <b>mall</b> to the Smart Mall app's mall slug (for example <code>kuet-city-mall</code>) and publishes it. A mall has at most one published map; publishing a new one replaces the old one at once.</li>
     <li>The administrator creates an <b>API key</b> for your app on the API keys page, with the abilities it needs and the web origins allowed to show the embedded map (for example <code>http://127.0.0.1:8000</code>). The key is shown once.</li>
     <li>Your server keeps the key (never put it in a web page) and calls this API. To show the map to a visitor, your server asks for an <a href="#embed">embed link</a> and puts it in an <code>&lt;iframe&gt;</code>.</li>
 </ol>
@@ -167,7 +167,7 @@ window.addEventListener('message', (event) => {
 <ul>
     <li>The visitor moves the phone over the floor until a ring appears, then lines it up with any QR code of the mall: the camera reads the code from about half a metre (Chrome's camera access and barcode reader), or the phone is held flat against the code and <b>Align</b> tapped. The route then starts at that code.</li>
     <li>Arrows on the floor, a pin at the destination, the next step with its distance, and the distance and time left. After a lift, escalator or stairs the visitor lines up again at a code of the new floor. More than 4 m off the route for a few seconds offers a new route from where the visitor stands.</li>
-    <li>QR codes must be printed at their real size (18 cm unless the map package says otherwise): the phone measures its distance to a code by the code's size. Administrators print them from the QR codes page with <b>Print signs at real size</b>.</li>
+    <li>QR codes must be printed at their real size (18 cm unless the map package says otherwise): the phone measures its distance to a code by the code's size. Administrators print them from the map's <b>QR codes</b> page with <b>Print signs at real size</b>.</li>
     <li>WebXR needs a secure page: the service must be reached over https (or as <code>localhost</code> / <code>127.0.0.1</code>, for example through <code>adb reverse</code> while testing).</li>
 </ul>
 <p>The AR page cannot be framed (<code>frame-ancestors 'none'</code>); its link is signed, valid {{ $linkMinutes }} minutes, and asked for by the open embedded map with its own session, so your server does nothing extra.</p>

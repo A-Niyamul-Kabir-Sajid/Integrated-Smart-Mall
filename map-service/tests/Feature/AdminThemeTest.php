@@ -29,7 +29,7 @@ class AdminThemeTest extends TestCase
         $this->get('/docs')->assertOk()->assertSee(self::STYLESHEET)->assertSee('<body class="indoor">', false)->assertDontSee('cyberpunk');
 
         $this->actingAs(User::factory()->create());
-        foreach (['/admin/maps', "/admin/maps/{$map->id}/end-points", "/admin/maps/{$map->id}/closures", '/admin/checkpoints', '/admin/api-keys', '/admin/scans/Atrium.glb'] as $page) {
+        foreach (['/admin/maps', "/admin/maps/{$map->id}/end-points", "/admin/maps/{$map->id}/closures", "/admin/maps/{$map->id}/qr-codes", '/admin/api-keys', '/admin/scans/Atrium.glb'] as $page) {
             $this->get($page)->assertOk()->assertSee(self::STYLESHEET)->assertSee('<body class="indoor">', false)->assertDontSee('cyberpunk');
         }
     }
@@ -38,11 +38,13 @@ class AdminThemeTest extends TestCase
     {
         Storage::fake('local');
         Storage::disk('local')->put('scans/Atrium.glb', 'scan bytes');
+        $map = $this->pilotMap();
         $this->actingAs(User::factory()->create(['email' => 'mapper@map.test']));
+        // QR codes belong to their map (ISM-193): they are a page of Maps, not a section of their own.
         $expected = [
             '/admin/maps' => 'Maps',
             '/admin/scans/Atrium.glb' => 'Maps',
-            '/admin/checkpoints' => 'QR codes',
+            "/admin/maps/{$map->id}/qr-codes" => 'Maps',
             '/admin/api-keys' => 'API keys',
             '/docs' => 'API docs',
         ];
@@ -50,7 +52,7 @@ class AdminThemeTest extends TestCase
         foreach ($expected as $page => $section) {
             $html = $this->get($page)->assertOk()->assertSee('mapper@map.test')->getContent();
             $xpath = $this->xpath($html);
-            $this->assertSame(['Maps', 'QR codes', 'API keys', 'API docs'], $this->texts($xpath->query('//nav[@aria-label="Main"]/a/span/text()[1]')), $page);
+            $this->assertSame(['Maps', 'API keys', 'API docs'], $this->texts($xpath->query('//nav[@aria-label="Main"]/a/span/text()[1]')), $page);
             $this->assertSame([$section], $this->texts($xpath->query('//nav[@aria-label="Main"]/a[@aria-current="page"]/span/text()[1]')), $page);
         }
     }
@@ -86,10 +88,10 @@ class AdminThemeTest extends TestCase
     public function test_wide_checkpoint_and_documentation_tables_have_keyboard_accessible_scroll_regions(): void
     {
         Storage::fake('local');
-        $this->pilotMap();
+        $map = $this->pilotMap();
         $this->actingAs(User::factory()->create());
 
-        foreach (['/admin/checkpoints' => ['QR checkpoints', 'QR'], '/docs' => ['API endpoints', 'Answer']] as $page => [$label, $column]) {
+        foreach (["/admin/maps/{$map->id}/qr-codes" => ['QR checkpoints', 'QR'], '/docs' => ['API endpoints', 'Answer']] as $page => [$label, $column]) {
             $xpath = $this->xpath($this->get($page)->assertOk()->getContent());
             $heading = $xpath->query("//div[@role='region' and @aria-label='{$label}' and @tabindex='0']/table/thead/tr/th[3]");
             $this->assertSame($column, $heading->item(0)?->textContent);

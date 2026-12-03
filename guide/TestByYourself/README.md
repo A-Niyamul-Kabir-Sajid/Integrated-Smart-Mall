@@ -10,7 +10,7 @@ Every account password is `password`. The app runs at <http://127.0.0.1:8000>.
 |---|---|---|
 | [00_prerequisites_and_demo_data](00_prerequisites_and_demo_data.md) | Reference: start the app, demo accounts and data, limits, reset | EPIC-00 |
 | [01_smoke_and_platform](01_smoke_and_platform.md) | Health, security headers, language switch | EPIC-00, 01 |
-| [02_accounts_and_sign_in](02_accounts_and_sign_in.md) | Register, sign in, sign out, suspended account | EPIC-02 |
+| [02_accounts_and_sign_in](02_accounts_and_sign_in.md) | Register, sign in, account overview layout, sign out, suspended account | EPIC-02 |
 | [03_password_and_profile](03_password_and_profile.md) | Profile edit, password change, password reset | EPIC-02 |
 | [04_preferences_and_language](04_preferences_and_language.md) | Language, usual mall, route mode, notification switches | EPIC-02 |
 | [05_mall_and_shop_directory](05_mall_and_shop_directory.md) | Mall home, shop search and filters, shop page and hours | EPIC-03 |
@@ -58,6 +58,7 @@ Every account password is `password`. The app runs at <http://127.0.0.1:8000>.
 | [47_ui_refresh](47_ui_refresh.md) | Smart Mall UI refresh: logo, fonts, customer header and phone tab bar, mall home, map page, shop workspace and mall admin shells on every staff page, role-filtered menus, product search, Bangla labels | UI refresh |
 | [48_map_service_look](48_map_service_look.md) | Map service look: the indoor layout in dark ember colours (near-black with orange glows and accents) on the sign-in page, admin pages with the sidebar, raw scans, the API docs, the 3D editor (orange walkways on a dark scene, white label tags) and the visitor's embedded map (orange route); phone widths and tool placement; the cyberpunk theme gone; printing stays plain | EPIC-15 |
 | [49_map_hide_and_hours](49_map_hide_and_hours.md) | Map service: hide signs, advertisements, shop doors, facilities and points; opening hours (always on, one time, every day, weekly, per day of the week), hide or show as closed outside them, the mall's time zone; what visitors, apps and routes see; the editor's back arrow and title link | EPIC-15 |
+| [50_map_admin_maps_page](50_map_admin_maps_page.md) | Map service Maps page: import a `.glb` scan as a draft map (name from the file, editable), rename with unique names, search, each map's QR codes and closures from its row (no Points and paths, Raw scans or QR codes section), every walkway on the Closures page with Close and Reopen | EPIC-15 |
 
 ## Helpers
 

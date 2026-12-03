@@ -1,56 +1,46 @@
 @extends('layouts.app', ['title' => 'Maps'])
 
 @section('content')
-<style>.inline-mall { display:flex; gap:6px; margin-top:6px; max-width:260px; } .inline-mall input { padding:4px 8px; } .contents b { color:var(--text); font-weight:600; }</style>
+<style>.inline-mall { display:flex; gap:6px; margin-top:6px; max-width:260px; } .inline-mall input { padding:4px 8px; } .contents b { color:var(--text); font-weight:600; } .inline-name { display:flex; gap:6px; max-width:320px; } .inline-name[hidden] { display:none; }</style>
 <h1>Maps</h1>
-<p class="lead">Map packages exported by the Blender pipeline. Open one in the 3D editor to place shop signs and advertisements, name and edit its navigation graph, and add points and paths. Only <b>published</b> maps are visible through the API; a mall has one published map at a time.</p>
-
-@if ($scans !== [])
-    <div class="card">
-        <h2>Raw scans</h2>
-        <p class="muted">Scans waiting in private storage, before the Blender pipeline prepares them. Open one to look at it in 3D.</p>
-        <ul class="scans">
-            @foreach ($scans as $scan)
-                <li><a href="{{ route('admin.scans.show', $scan) }}"><x-icon name="cube" />{{ $scan }}</a></li>
-            @endforeach
-        </ul>
-    </div>
-@endif
+<p class="lead">Import a 3D scan as a map, then open it in the 3D editor to draw walkways, place points, QR codes, shop signs and advertisements. Only <b>published</b> maps are visible through the API, and only to the API keys given that map; a mall has one published map at a time.</p>
 
 <div class="card">
-    <h2>Import a map package</h2>
-    @if ($packages === [])
-        <p class="muted">No packages found under <code>{{ $importRoot }}</code>. Export one with <code>tools/blender/ism_map.py export --out tools/blender/work/&lt;name&gt;/package</code>, or use <code>php artisan map:import &lt;folder&gt;</code>.</p>
-    @else
-        <form method="post" action="{{ route('admin.maps.import') }}" class="grid" id="import-form">
-            @csrf
-            <label>Package folder (under the Blender work folder)
-                <select name="folder" required>
-                    @foreach ($packages as $package)
-                        <option value="{{ $package }}" @selected(old('folder') === $package)>{{ $package }}</option>
-                    @endforeach
-                </select>
-            </label>
-            <label>Name <input type="text" name="name" value="{{ old('name', $suggestedName) }}" maxlength="120" required></label>
-            <label>Mall (the Smart Mall app's mall slug, optional) <input type="text" name="mall_ref" value="{{ old('mall_ref') }}" maxlength="100" placeholder="e.g. kuet-city-mall" list="mall-refs"></label>
-            <label class="check"><input type="checkbox" name="publish" value="1" @checked(old('publish'))> Publish to the API now</label>
-            <div><button class="primary" type="submit">Import</button></div>
-        </form>
-    @endif
+    <h2>Import a map</h2>
+    <form method="post" action="{{ route('admin.maps.import') }}" enctype="multipart/form-data" class="grid" id="import-form">
+        @csrf
+        <label class="file-pick">3D scan (.glb, up to {{ $maxUploadMb }} MB)
+            <input type="file" name="model" accept=".glb,model/gltf-binary" required>
+        </label>
+        <label>Map name <input type="text" name="name" value="{{ old('name') }}" maxlength="120" required placeholder="Filled in from the file name"></label>
+        <div><button class="primary" type="submit">Import</button></div>
+    </form>
+    <p class="muted" style="margin-bottom:0">The map starts as a draft with one floor (G) and no walkways. Map names are unique.</p>
 </div>
 
 <div class="card">
     <h2>Imported maps</h2>
+    <form method="get" action="{{ route('admin.maps.index') }}" class="search-form" role="search">
+        <input type="search" name="q" value="{{ $search }}" placeholder="Search by name, mall or id" aria-label="Search imported maps" data-filter="#map-rows">
+        <button type="submit"><x-icon name="search" />Search</button>
+        @if ($search !== '')<a class="button" href="{{ route('admin.maps.index') }}">Clear</a>@endif
+    </form>
     @if ($maps->isEmpty())
-        <p class="muted">None yet.</p>
+        <p class="muted">{{ $total === 0 ? 'None yet.' : 'No map matches “'.$search.'”.' }}</p>
     @else
         <x-scroll-table label="Imported maps">
-            <thead><tr><th>Name</th><th>Status</th><th>Contents</th><th></th></tr></thead>
-            <tbody>
+            <thead><tr><th>Name</th><th>Status</th><th>Contents</th><th>Actions</th></tr></thead>
+            <tbody id="map-rows">
             @foreach ($maps as $map)
-                <tr>
+                <tr data-search="{{ $map->name }} {{ $map->mall_ref }} {{ $map->id }} {{ implode(' ', $recipients[$map->id] ?? []) }}">
                     <td>
-                        <div>{{ $map->name }}</div>
+                        <button type="button" class="edit-name" data-edit="#rename-{{ $map->id }}" title="Rename">{{ $map->name }}<x-icon name="pencil" /></button>
+                        <form method="post" action="{{ route('admin.maps.rename', $map) }}" class="inline-name" id="rename-{{ $map->id }}" hidden>
+                            @csrf @method('patch')
+                            <input type="text" name="name" value="{{ $map->name }}" maxlength="120" required aria-label="New name of {{ $map->name }}">
+                            <button type="submit">Save</button>
+                            <button type="button" data-cancel>Cancel</button>
+                        </form>
                         <div class="muted" style="font-size:12px"><code>{{ $map->id }}</code></div>
                         <form method="post" action="{{ route('admin.maps.mall', $map) }}" class="inline-mall">
                             @csrf @method('patch')
@@ -72,6 +62,13 @@
                                 mall <code>{{ $map->mall_ref }}</code>
                             @endif
                         </div>
+                        @if ($map->isPublished() && ($recipients[$map->id] ?? []) !== [])
+                            <ol class="recipients" aria-label="Malls given this map">
+                                @foreach ($recipients[$map->id] as $mallName)
+                                    <li>{{ $mallName }}</li>
+                                @endforeach
+                            </ol>
+                        @endif
                     </td>
                     <td class="muted contents">
                         floors <b>{{ implode(', ', $map->floor_codes) }}</b> · <b>{{ $map->nodes_count }}</b> nodes · <b>{{ $walkways[$map->id] ?? 0 }}</b> walkways · <b>{{ $map->checkpoint_anchors_count }}</b> QR codes<br>
@@ -80,8 +77,8 @@
                     </td>
                     <td class="actions">
                         <a class="button primary" href="{{ route('admin.maps.show', $map) }}">Open 3D editor</a>
+                        <a class="button" href="{{ route('admin.maps.qr-codes', $map) }}">QR codes</a>
                         <a class="button" href="{{ route('admin.maps.closures', $map) }}">Closures</a>
-                        <a class="button" href="{{ route('admin.maps.end-points', $map) }}">Points and paths</a>
                         <form method="post" action="{{ route('admin.maps.status', $map) }}" class="inline"
                             @if ($replaces[$map->id]) data-confirm="Publish {{ $map->name }} for mall {{ $map->mall_ref }}? {{ $replaces[$map->id] }} goes back to draft." @endif>
                             @csrf @method('patch')
@@ -109,28 +106,25 @@
 </datalist>
 <script>
     (function () {
-        document.querySelectorAll('form[data-confirm]').forEach(function (form) {
-            form.addEventListener('submit', function (event) {
-                if (!window.confirm(form.dataset.confirm)) {
-                    event.preventDefault();
-                }
-            });
+        // The map name follows the chosen file (without .glb) until the administrator types their own.
+        var form = document.getElementById('import-form');
+        var file = form.querySelector('[name=model]');
+        var name = form.querySelector('[name=name]');
+        var suggested = '';
+        file.addEventListener('change', function () {
+            var chosen = file.files && file.files[0] ? file.files[0].name : '';
+            if (chosen && !/\.glb$/i.test(chosen)) {
+                file.setCustomValidity('Choose a .glb file.');
+                file.reportValidity();
+                return;
+            }
+            file.setCustomValidity('');
+            var next = chosen.replace(/\.glb$/i, '').trim().slice(0, 120);
+            if (name.value === '' || name.value === suggested) {
+                name.value = next;
+            }
+            suggested = next;
         });
-        var importForm = document.getElementById('import-form');
-        if (importForm) {
-            var folder = importForm.querySelector('[name=folder]');
-            var name = importForm.querySelector('[name=name]');
-            var suggest = function (value) {
-                return value.split('/')[0].replace(/[-_]+/g, ' ').replace(/\b\w/g, function (letter) { return letter.toUpperCase(); });
-            };
-            var touched = name.value !== '' && name.value !== suggest(folder.value);
-            name.addEventListener('input', function () { touched = true; });
-            folder.addEventListener('change', function () {
-                if (!touched) {
-                    name.value = suggest(folder.value);
-                }
-            });
-        }
     })();
 </script>
 @endsection

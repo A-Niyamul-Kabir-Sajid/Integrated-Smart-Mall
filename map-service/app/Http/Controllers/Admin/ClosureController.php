@@ -8,23 +8,40 @@ use App\Services\EdgeStatusService;
 use App\Services\NodeCatalog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use InvalidArgumentException;
 
 /**
  * Administrators close a walkway, lift or escalator of a map for a while and
- * reopen it; routes avoid closed ones at once.
+ * reopen it; routes avoid closed ones at once. The page lists every walkway
+ * of the map by its start and end (ISM-193), narrowed by ?q=.
  */
 class ClosureController extends Controller
 {
     public function __construct(private EdgeStatusService $edges, private NodeCatalog $catalog) {}
 
-    public function index(MallMap $mallMap): View
+    public function index(Request $request, MallMap $mallMap): View
     {
+        $nodes = $this->catalog->describe($mallMap);
+        $search = trim((string) $request->query('q', ''));
+        $walkways = $this->edges->walkways($mallMap)->map(fn (array $walkway): array => $walkway + [
+            'from_label' => $nodes[$walkway['from']]['label'] ?? null,
+            'to_label' => $nodes[$walkway['to']]['label'] ?? null,
+        ]);
+        $shown = $search === '' ? $walkways : $walkways->filter(fn (array $walkway): bool => Str::contains(
+            implode(' ', [$walkway['from'], $walkway['to'], $walkway['from_label'], $walkway['to_label'], $walkway['connector']]),
+            $search,
+            ignoreCase: true,
+        ))->values();
+
         return view('admin.maps.closures', [
             'map' => $mallMap,
             'closed' => $this->edges->closed($mallMap),
-            'nodes' => $this->catalog->describe($mallMap),
+            'nodes' => $nodes,
+            'walkways' => $shown,
+            'total' => $walkways->count(),
+            'search' => $search,
         ]);
     }
 

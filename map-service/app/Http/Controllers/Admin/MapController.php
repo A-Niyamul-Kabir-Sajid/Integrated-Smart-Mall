@@ -6,12 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Annotation;
 use App\Models\MallMap;
 use App\Services\AnnotationStore;
+use App\Services\GlbImporter;
 use App\Services\MapPublisher;
-use App\Services\PackageImporter;
 use App\Services\PackagePresenter;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -21,35 +23,42 @@ use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Administrators import map packages, publish them to the API and edit their
- * signs and advertisements in the 3D viewer.
+ * Administrators import maps from .glb scans, rename, publish and delete them,
+ * and edit their signs and advertisements in the 3D viewer.
  */
 class MapController extends Controller
 {
+    /** The largest .glb the Maps page accepts, in kilobytes (PHP's upload limits must allow it too). */
+    public const MAX_UPLOAD_KB = 65536;
+
     public function __construct(
-        private PackageImporter $importer,
+        private GlbImporter $glb,
         private PackagePresenter $presenter,
         private AnnotationStore $store,
         private MapPublisher $publisher,
     ) {}
 
-    public function index(): View
+    /**
+     * The imported maps, newest first, narrowed by ?q= to those whose name,
+     * id or mall slug contains it.
+     */
+    public function index(Request $request): View
     {
-        $maps = MallMap::query()->withCount(['annotations', 'nodes', 'checkpointAnchors', 'endPoints', 'paths', 'graphEdits', 'nodeNames'])->latest()->get();
-        $published = $maps->filter(fn (MallMap $map): bool => $map->isPublished() && $map->mall_ref !== null)->keyBy('mall_ref');
-        $packages = $this->importer->availablePackages();
+        $search = trim((string) $request->query('q', ''));
+        $all = MallMap::query()->withCount(['annotations', 'nodes', 'checkpointAnchors', 'endPoints', 'paths', 'graphEdits', 'nodeNames'])->latest()->get();
+        $maps = $search === '' ? $all : $all->filter(fn (MallMap $map): bool => Str::contains($map->name.' '.$map->id.' '.$map->mall_ref, $search, ignoreCase: true))->values();
+        $published = $all->filter(fn (MallMap $map): bool => $map->isPublished() && $map->mall_ref !== null)->keyBy('mall_ref');
 
         return view('admin.maps.index', [
             'maps' => $maps,
+            'total' => $all->count(),
+            'search' => $search,
             'walkways' => $this->walkwayCounts(),
             'replaces' => $maps->mapWithKeys(fn (MallMap $map): array => [
                 $map->id => $map->mall_ref !== null && ! $map->isPublished() ? $published->get($map->mall_ref)?->name : null,
             ]),
-            'mallRefs' => $maps->pluck('mall_ref')->filter()->unique()->sort()->values(),
-            'packages' => $packages,
-            'scans' => $this->scanNames(),
-            'suggestedName' => $packages === [] ? '' : Str::headline(explode('/', $packages[0])[0]),
-            'importRoot' => config('mapservice.import_root'),
+            'mallRefs' => $all->pluck('mall_ref')->filter()->unique()->sort()->values(),
+            'maxUploadMb' => intdiv(self::MAX_UPLOAD_KB, 1024),
         ]);
     }
 
@@ -79,22 +88,48 @@ class MapController extends Controller
         ]);
     }
 
+    /**
+     * Import a raw .glb scan chosen in the file picker as a draft map
+     * (ISM-193, D-030). Blender packages are imported with map:import.
+     */
     public function import(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'folder' => ['required', 'string', 'max:300'],
-            'name' => ['required', 'string', 'max:120'],
-            'mall_ref' => ['nullable', 'string', 'max:100', 'regex:'.MapPublisher::MALL_REF_PATTERN],
-            'publish' => ['nullable', 'boolean'],
-        ], ['mall_ref.regex' => MapPublisher::MALL_REF_MESSAGE]);
+            'model' => ['required', 'file', 'max:'.self::MAX_UPLOAD_KB, function (string $attribute, mixed $file, Closure $fail): void {
+                if ($file instanceof UploadedFile && strtolower($file->getClientOriginalExtension()) !== 'glb') {
+                    $fail('Choose a .glb file.');
+                }
+            }],
+            'name' => ['required', 'string', 'max:120', Rule::unique('mall_maps', 'name')],
+        ], [
+            'model.required' => 'Choose a .glb file.',
+            'model.max' => 'The file is larger than '.intdiv(self::MAX_UPLOAD_KB, 1024).' MB.',
+            'model.uploaded' => 'The file did not arrive: it may be larger than the server accepts ('.ini_get('upload_max_filesize').').',
+            'name.unique' => 'Another map already has this name.',
+        ]);
 
         try {
-            $map = $this->importer->import($this->importer->resolveFromImportRoot($data['folder']), $data['name'], (bool) ($data['publish'] ?? false), $data['mall_ref'] ?? null);
+            $map = $this->glb->import($data['model'], trim($data['name']));
         } catch (InvalidArgumentException $error) {
-            return back()->withErrors(['folder' => $error->getMessage()])->withInput();
+            return back()->withErrors(['model' => $error->getMessage()])->withInput();
         }
 
-        return redirect()->route('admin.maps.index')->with('status', "Imported “{$map->name}”.");
+        return redirect()->route('admin.maps.index')->with('status', "Imported “{$map->name}” as a draft. Open it in the 3D editor to draw its walkways.");
+    }
+
+    /**
+     * Rename a map. Names are unique, so administrators can tell maps apart.
+     */
+    public function rename(Request $request, MallMap $mallMap): RedirectResponse
+    {
+        $data = $request->validate(
+            ['name' => ['required', 'string', 'max:120', Rule::unique('mall_maps', 'name')->ignore($mallMap->id)]],
+            ['name.unique' => 'Another map already has this name.'],
+        );
+        $old = $mallMap->name;
+        $mallMap->forceFill(['name' => trim($data['name'])])->save();
+
+        return back()->with('status', "“{$old}” is now called “{$mallMap->name}”.");
     }
 
     public function show(MallMap $mallMap): RedirectResponse

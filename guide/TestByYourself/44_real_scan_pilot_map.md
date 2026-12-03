@@ -81,7 +81,7 @@ php artisan maps:service-check
 
 ### 4. Route on it in the Smart Mall app
 
-1. Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` and open <http://127.0.0.1:8100/admin/checkpoints>. Copy the address of `G-C01` ("South end, east wall (demo)") and open it.
+1. Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` open <http://127.0.0.1:8100/admin/maps> and click **QR codes** on the published map. Copy the address of `G-C01` ("South end, east wall (demo)") and open it.
 
 **Expect:** the Smart Mall Map page: "You are at: South end, east wall (demo)", the scanned floor plan with a green **You are here** dot near the south end, and labels G-01 to G-04, Washroom G (demo), Information desk (demo), South entrance (demo).
 

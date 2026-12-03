@@ -295,6 +295,23 @@ body.indoor .inline-name input { min-width: 0; padding: 6px 9px; }
 body.indoor .inline-mall button,
 body.indoor .inline-name button { white-space: nowrap; padding: 6px 10px; }
 body.indoor .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; align-items: end; }
+/* Search above a list (ISM-193): the field filters the rows as you type and also works as a form. */
+body.indoor .search-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 14px; }
+body.indoor .search-form input[type=search] { flex: 1 1 260px; max-width: 420px; }
+body.indoor tr[hidden] { display: none; }
+/* A name that turns into a field when clicked (map names, mall names of keys). */
+body.indoor .edit-name { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; margin: -2px -6px; border: 1px dashed transparent; border-radius: 6px; background: none; color: var(--in-ink); font: inherit; font-weight: 600; cursor: text; text-align: left; }
+body.indoor .edit-name:hover,
+body.indoor .edit-name:focus-visible { border-color: var(--in-line-strong); background: var(--in-surface-2); }
+body.indoor .edit-name .icon { width: 14px; height: 14px; color: var(--in-muted); }
+body.indoor .file-pick { display: flex; flex-direction: column; gap: 6px; }
+body.indoor input[type=file] { color: var(--in-text); }
+body.indoor input[type=file]::file-selector-button { margin-right: 10px; padding: 7px 12px; border: 1px solid var(--in-line-strong); border-radius: 8px; background: var(--in-surface-2); color: var(--in-ink); font: inherit; cursor: pointer; }
+body.indoor .recipients { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; padding: 0; list-style: none; counter-reset: mn; }
+body.indoor .recipients li { counter-increment: mn; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--in-primary-soft); border: 1px solid var(--in-primary-line); color: var(--in-ink); }
+body.indoor .recipients li::before { content: counter(mn) ". "; color: var(--in-muted); }
+body.indoor .copy { cursor: copy; }
+body.indoor .copied { outline: 2px solid var(--in-green); outline-offset: 2px; }
 body.indoor .table-scroll:focus-visible { outline: none; box-shadow: var(--in-focus); border-radius: var(--in-radius-sm); }
 
 body.indoor .flash,

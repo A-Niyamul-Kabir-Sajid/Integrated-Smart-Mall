@@ -55,13 +55,13 @@ Account (map service only): `admin@map.test`, password `password`, sign in at <h
 
 3. Sign in with password `password`.
 
-**Expect:** the **Maps** page, with "Import a map package" listing `manual41/package` (and any other exported packages).
+**Expect:** the **Maps** page with the cards **Import a map** (a `.glb` file picker and a name) and **Imported maps**.
 
 ### 2. Import the map
 
-1. Choose `manual41/package`, name `Test corridor`, leave "Publish to the API now" unticked, click **Import**.
+1. Blender packages (with their navigation graph) are imported with a command, not on the page. In the second PowerShell window press Ctrl+C, then run `php artisan map:import ../tools/blender/work/manual41/package --name="Test corridor"` and start the service again with `php artisan serve --host=127.0.0.1 --port=8100`.
 
-**Expect:** "Imported “Test corridor”." The table shows it as **draft**: floors G, 13 nodes, 0 signs and advertisements.
+**Expect:** "Imported “Test corridor” as … (draft)". Reload <http://127.0.0.1:8100/admin/maps>: the table shows it as **draft**: floors G, 13 nodes, 0 signs and advertisements.
 
 ### 3. Place a shop sign and an advertisement
 

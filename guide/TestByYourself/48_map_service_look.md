@@ -37,7 +37,7 @@ Copy the key that `api-key:create` prints (it starts with `ism_`); it is shown o
 
 ### Create the data this file needs
 
-Use floor `G` for all three points. Sign in at <http://127.0.0.1:8100/login>, open <http://127.0.0.1:8100/admin/maps>, click **Points and paths** on "Sample floor" and, in **Add a point**, add three points (each time **Add point**; each answers "… added. Its key is …"):
+Use floor `G` for all three points. Sign in at <http://127.0.0.1:8100/login>, open <http://127.0.0.1:8100/admin/maps>, click **Open 3D editor** on "Sample floor", copy the map id after `map=` in the address bar and open `http://127.0.0.1:8100/admin/maps/<map id>/end-points` (the **Points and paths** page; the Maps page no longer links it) and, in **Add a point**, add three points (each time **Add point**; each answers "… added. Its key is …"):
 
 | What is it | Name | Other fields | x | y |
 |---|---|---|---|---|
@@ -66,30 +66,30 @@ Then click **Sign out** at the top right.
 1. You are on <http://127.0.0.1:8100/admin/maps>.
 
 **Expect:**
-- on the left, a dark sidebar: the orange gradient pin square with **ISM Map Service**, the label **EXPLORE**, then four tiles, each an outline icon, a name and a beige second line: **Maps** "Import, publish and edit", **QR codes** "Checkpoints and signs", **API keys** "Apps and allowed sites", **API docs** "Public reference". **Maps** is an orange gradient tile with white text and a soft orange glow; the others are dark with a thin warm-brown edge. At the bottom a dark **3D editor** note with an orange cube icon;
+- on the left, a dark sidebar: the orange gradient pin square with **ISM Map Service**, the label **EXPLORE**, then three tiles, each an outline icon, a name and a beige second line: **Maps** "Import, QR codes, closures", **API keys** "Apps and allowed sites", **API docs** "Public reference". **Maps** is an orange gradient tile with white text and a soft orange glow; the others are dark with a thin warm-brown edge. At the bottom a dark **3D editor** note with an orange cube icon;
 - at the top, a dark see-through bar: "ISM Map Service · **Maps**" on the left, a round dark-orange person icon with `admin@map.test` and a dark outlined **Sign out** button on the right;
-- the heading **Maps** in warm white, then dark rounded cards that let the background glow through: **Raw scans**, **Import a map package** and **Imported maps**;
+- the heading **Maps** in warm white, then dark rounded cards that let the background glow through: **Import a map** and **Imported maps**;
 - "Sample floor" has a dark green rounded **published** badge with a light green dot and text; **Open 3D editor** is an orange gradient button, **Closures** and the other buttons are dark with a warm-brown border, **Delete** has light red text.
 
 2. Point at **Closures**. **Expect:** it turns dark orange-brown with light orange text.
 3. Press Tab until a button is focused. **Expect:** a soft orange ring around it.
 4. Look at the **Imported maps** table. **Expect:** beige capital column titles on a slightly lighter strip; each row's dividing line runs straight across all four columns; the mall field and **Set mall** stay on one line.
 
-### 3. Raw scans
+### 3. Raw scan page
 
-1. In **Raw scans** on <http://127.0.0.1:8100/admin/maps>, find the tile **Look check 48.glb** with an orange cube icon. Point at it. **Expect:** it turns dark orange-brown.
-2. Click it. **Expect:** <http://127.0.0.1:8100/admin/scans/Look%20check%2048.glb> opens; **Maps** is still the current tile in the sidebar; the heading is the file name, with "Back to maps"; under it a rounded panel shows the floor in 3D on a near-black background. "Drag to rotate. Scroll or pinch to zoom." appears once it has loaded.
+1. The Maps page no longer lists raw scans. Open the scan page directly.
+2. Open <http://127.0.0.1:8100/admin/scans/Look%20check%2048.glb>. **Expect:** it opens; **Maps** is still the current tile in the sidebar; the heading is the file name, with "Back to maps"; under it a rounded panel shows the floor in 3D on a near-black background. "Drag to rotate. Scroll or pinch to zoom." appears once it has loaded.
 3. Drag in the panel. **Expect:** the floor turns.
 
 ### 4. The other pages
 
-1. Click **Maps**, then **Points and paths** on "Sample floor". In **Node names**, type Node `G-N0001`, Name `Atrium`, **Save name**.
+1. Open the **Points and paths** page of "Sample floor" (`http://127.0.0.1:8100/admin/maps/<map id>/end-points`, the id from **Open 3D editor**). In **Node names**, type Node `G-N0001`, Name `Atrium`, **Save name**.
 
 **Expect:** a dark green box with a green left edge and light green text: "Node G-N0001 is now called “Atrium”." The fields are dark with rounded borders and get an orange ring when you click into them. The keys of the three points are pink-violet monospace text on a dark purple background with a dashed edge.
 
-2. Click **QR codes** in the sidebar, then **API keys**.
+2. Click **Maps**, then **QR codes** on "Sample floor", then **API keys** in the sidebar.
 
-**Expect:** each tile becomes the orange gradient current one in turn, and the top bar names the page. On QR codes, the code `G-C10` under "Mall niagara-city-mall" is still a black code on white in a thin rounded frame (a phone must be able to scan it). On API keys, "Look check 48" is listed.
+**Expect:** **Maps** stays the current tile on the QR codes page and **API keys** becomes it on API keys; the top bar names the page. On QR codes, the code `G-C10` is still a black code on white in a thin rounded frame (a phone must be able to scan it). On API keys, "Look check 48" is listed.
 
 3. Click **API docs**. **Expect:** <http://127.0.0.1:8100/docs> opens in the same look, with **API docs** as the current tile.
 
@@ -136,7 +136,7 @@ $key = "ism_..."
 
 1. On <http://127.0.0.1:8100/admin/maps> press F12, switch on the device toolbar and choose a width of 390.
 
-**Expect:** the sidebar becomes a band at the top: the name, then the four sections as rounded pills (names only); the top bar shows the address and **Sign out**. The page fits the phone. Scroll inside the **Imported maps** table to reach its Contents column and actions. Open <http://127.0.0.1:8100/admin/checkpoints> and scroll its table to the QR column: the image for `G-C10` must be visible. Open <http://127.0.0.1:8100/docs> and use Tab to focus the API endpoints table; scroll it with the arrow keys to read the Answer column. The whole page must stay within the viewport.
+**Expect:** the sidebar becomes a band at the top: the name, then the three sections as rounded pills (names only); the top bar shows the address and **Sign out**. The page fits the phone. Scroll inside the **Imported maps** table to reach its Contents column and actions. Open the **QR codes** page of "Sample floor" and scroll its table to the QR column: the image for `G-C10` must be visible. Open <http://127.0.0.1:8100/docs> and use Tab to focus the API endpoints table; scroll it with the arrow keys to read the Answer column. The whole page must stay within the viewport.
 
 ### 8. Phone authoring controls
 
@@ -144,7 +144,7 @@ In browser device emulation, open the 3D editor of "Sample floor" at widths **32
 
 ### 9. Printing
 
-1. Open <http://127.0.0.1:8100/admin/checkpoints> and click **Print signs at real size**; look at the print preview, then cancel.
+1. Open the **QR codes** page of "Sample floor" (on <http://127.0.0.1:8100/admin/maps>) and click **Print signs at real size**; look at the print preview, then cancel.
 
 **Expect:** one white page per active code, including `G-C10`, with the black code and its text: no sidebar, top bar, shadows, coloured badges or frame.
 

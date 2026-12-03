@@ -30,6 +30,7 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::get('/maps/{mallMap}/package', [MapController::class, 'package'])->name('maps.package');
     Route::get('/maps/{mallMap}/annotations', [MapController::class, 'annotations'])->name('maps.annotations');
     Route::put('/maps/{mallMap}/annotations', [MapController::class, 'saveAnnotations'])->name('maps.annotations.save');
+    Route::patch('/maps/{mallMap}/name', [MapController::class, 'rename'])->name('maps.rename');
     Route::patch('/maps/{mallMap}/status', [MapController::class, 'status'])->name('maps.status');
     Route::patch('/maps/{mallMap}/mall', [MapController::class, 'mall'])->name('maps.mall');
     Route::patch('/maps/{mallMap}/timezone', [MapController::class, 'timezone'])->name('maps.timezone');
@@ -51,7 +52,9 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::post('/maps/{mallMap}/node-names', [GraphController::class, 'name'])->name('maps.node-names');
     Route::post('/maps/{mallMap}/node-settings', [GraphController::class, 'setting'])->name('maps.node-settings');
 
-    Route::get('/checkpoints', [CheckpointController::class, 'index'])->name('checkpoints.index');
+    // QR codes belong to their map (ISM-193); the old page of every mall's codes leads to Maps.
+    Route::redirect('/checkpoints', '/admin/maps')->name('checkpoints.index');
+    Route::get('/maps/{mallMap}/qr-codes', [CheckpointController::class, 'index'])->name('maps.qr-codes');
     Route::post('/checkpoints/{checkpoint}/retire', [CheckpointController::class, 'retire'])->name('checkpoints.retire');
     Route::post('/checkpoints/{checkpoint}/reactivate', [CheckpointController::class, 'reactivate'])->name('checkpoints.reactivate');
     Route::post('/checkpoints/{checkpoint}/replace', [CheckpointController::class, 'replace'])->name('checkpoints.replace');

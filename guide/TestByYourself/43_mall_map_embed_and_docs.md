@@ -54,7 +54,7 @@ Accounts: none needed for visitors. Map service administrator (for step 6): `adm
 
 ### Create the data this file needs
 
-Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` and open <http://127.0.0.1:8100/admin/checkpoints>. Note the addresses of `G-C01` ("Pillar P3 north row, south face") and `1-C01` ("Side corridor, west wall by the lift"); each looks like `http://127.0.0.1:8000/malls/niagara-city-mall/map/qr/<12 letters and digits>`.
+Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` open <http://127.0.0.1:8100/admin/maps> and click **QR codes** on "Test mall". Note the addresses of `G-C01` ("Pillar P3 north row, south face") and `1-C01` ("Side corridor, west wall by the lift"); each looks like `http://127.0.0.1:8000/malls/niagara-city-mall/map/qr/<12 letters and digits>`.
 
 ## Steps
 
@@ -143,7 +143,7 @@ Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` and open <http://12
 | anyone | `curl.exe -s -D - -o NUL "<frame address>"` | the header `Content-Security-Policy: ... frame-ancestors http://127.0.0.1:8000`: other sites may not frame it |
 | visitor | <http://127.0.0.1:8000/malls/niagara-city-mall/map?to=G-101> (without `unit:`) | the plain map with "That place is not on the map. Choose it from the list."; nothing is preselected |
 | visitor | <http://127.0.0.1:8000/malls/niagara-city-mall/map/qr/aaaaaaaaaaaa> (unknown code) | 404 |
-| visitor | a QR code after **Retire** on <http://127.0.0.1:8100/admin/checkpoints> | the Map page says "This QR code is no longer in use. Choose where you are on the map, or scan another code." with no start |
+| visitor | a QR code after **Retire** on the map's **QR codes** page (<http://127.0.0.1:8100/admin/maps>, **QR codes** on "Test mall") | the Map page says "This QR code is no longer in use. Choose where you are on the map, or scan another code." with no start |
 | map admin | on <http://127.0.0.1:8100/admin/api-keys> click **Revoke** on "Smart Mall app", then reload the open Map page, then open the Map page again | the open frame says "This map has expired. Reload the page."; the new page says "The map is not available right now. Please try again in a few minutes." (503) |
 | map admin | unpublish "Test mall" on <http://127.0.0.1:8100/admin/maps>, open <http://127.0.0.1:8000/malls/niagara-city-mall/map> | 404 "This mall has no indoor map yet." |
 
