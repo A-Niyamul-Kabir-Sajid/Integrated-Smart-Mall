@@ -72,7 +72,7 @@ class AdminTest extends TestCase
         $this->actingAs($this->admin)->getJson("/admin/maps/{$map->id}/package")->assertOk()->assertJsonStructure(['file_urls' => ['floors/G_model.glb']]);
         $this->actingAs($this->admin)->getJson("/admin/maps/{$map->id}/annotations")->assertOk()->assertJsonCount(2, 'annotations');
 
-        $this->actingAs($this->admin)->putJson("/admin/maps/{$map->id}/annotations", ['annotations' => [
+        $this->actingAs($this->admin)->putJson("/admin/maps/{$map->id}/annotations", ['revision' => 0, 'annotations' => [
             $this->annotationPayload(['id' => 'ann-0001', 'text' => 'Cafe Aroma']),
             $this->annotationPayload(['id' => 'ann-0003', 'kind' => 'advertisement', 'width_m' => 0.8, 'mount' => 'floor', 'lift_m' => 0.1, 'text' => 'Winter Sale', 'image' => self::PNG_DATA_URL]),
         ]])
@@ -91,14 +91,32 @@ class AdminTest extends TestCase
         $map = MallMap::factory()->create();
         Annotation::factory()->for($map)->create(['code' => 'ann-0001', 'text' => 'Keep me']);
 
-        $this->actingAs($this->admin)->putJson("/admin/maps/{$map->id}/annotations", ['annotations' => [$this->annotationPayload(['text' => ''])]])
+        $this->actingAs($this->admin)->putJson("/admin/maps/{$map->id}/annotations", ['revision' => 0, 'annotations' => [$this->annotationPayload(['text' => ''])]])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['annotations.0.text']);
-        $this->actingAs($this->admin)->putJson("/admin/maps/{$map->id}/annotations", ['annotations' => [$this->annotationPayload(['floor_code' => 'X9'])]])
+        $this->actingAs($this->admin)->putJson("/admin/maps/{$map->id}/annotations", ['revision' => 0, 'annotations' => [$this->annotationPayload(['floor_code' => 'X9'])]])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['annotations.0.floor_code']);
 
         $this->assertSame(['Keep me'], $map->annotations()->pluck('text')->all());
+    }
+
+    public function test_a_stale_editor_cannot_overwrite_a_saved_edit_or_an_api_change(): void
+    {
+        $map = $this->pilotMap();
+        $url = route('admin.maps.annotations', $map);
+        $editor = $this->actingAs($this->admin);
+        $revision = $editor->getJson($url)->assertOk()->json('revision');
+        $input = ['revision' => $revision, 'annotations' => [$this->annotationPayload(['text' => 'East lobby'])]];
+        $latest = $editor->putJson($url, $input)->assertOk()->json('revision');
+        $editor->putJson($url, ['revision' => $revision, 'annotations' => []])->assertConflict();
+        $editor->putJson($url, ['annotations' => []])->assertUnprocessable()->assertJsonValidationErrors('revision');
+        $this->assertSame('East lobby', $map->annotations()->sole()->text);
+
+        [, $key] = $this->apiKey(['maps:read', 'annotations:write']);
+        $editor->withToken($key)->postJson("/api/v1/maps/{$map->id}/annotations", $this->annotationPayload(['text' => 'West lobby']))->assertCreated();
+        $editor->putJson($url, ['revision' => $latest, 'annotations' => []])->assertConflict();
+        $editor->getJson($url)->assertOk()->assertJsonCount(2, 'annotations');
     }
 
     public function test_publish_unpublish_and_delete(): void

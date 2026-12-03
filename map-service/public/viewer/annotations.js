@@ -267,3 +267,59 @@ function round(value, digits = 4) {
     const factor = 10 ** digits;
     return Math.round(value * factor) / factor;
 }
+
+/** Compare persisted content. Image signatures expire and timestamps also change on save. */
+function content(item) {
+    if (!item) return null;
+    const image = item.image && !item.image.startsWith('data:') ? item.image.split('?')[0] : item.image;
+    return JSON.stringify([item.kind, item.floor_code, item.unit_code || null, item.text, item.subtitle || '',
+        item.background.toLowerCase(), item.color.toLowerCase(), image, item.width_m, item.lift_m, item.mount,
+        item.position.x, item.position.y, item.position.z, item.yaw_deg]);
+}
+
+/** Reconcile separate edits, and require an explicit choice for the same changed sign. */
+export function mergeAnnotations(base, local, remote, choice = null) {
+    const index = (items) => new Map(items.map((item) => [item.id, item]));
+    const before = index(base), mine = index(local), theirs = index(remote);
+    const annotations = [], conflicts = [];
+    for (const id of new Set([...theirs.keys(), ...mine.keys()])) {
+        const original = content(before.get(id)), left = content(mine.get(id)), right = content(theirs.get(id));
+        let selected = theirs.get(id);
+        if (left !== original && left !== right) {
+            if (right !== original) conflicts.push(id);
+            if (right === original || choice !== 'remote') selected = mine.get(id);
+        }
+        if (selected) annotations.push(structuredClone(selected));
+    }
+    return { annotations, conflicts };
+}
+
+/** Each editor can retain a separate unsaved draft for this map on the device. */
+export class AnnotationDrafts {
+    constructor(storage, mapId, tabId) {
+        this.storage = storage;
+        this.prefix = 'ism-annotation-draft:' + mapId + ':';
+        this.key = this.prefix + tabId;
+    }
+
+    keep(baseline, annotations) {
+        this.storage.setItem(this.key, JSON.stringify({ baseline, annotations, at: Date.now() }));
+    }
+
+    otherKeys() {
+        return Object.keys(this.storage).filter((key) => key.startsWith(this.prefix) && key !== this.key);
+    }
+
+    latest() {
+        const drafts = this.otherKeys().map((key) => ({ key, raw: this.storage.getItem(key) }))
+            .filter((entry) => entry.raw).map((entry) => ({ ...entry, draft: JSON.parse(entry.raw) }));
+        return drafts.sort((a, b) => b.draft.at - a.draft.at)[0];
+    }
+
+    saved(recovered) {
+        this.storage.removeItem(this.key);
+        if (recovered && this.storage.getItem(recovered.key) === recovered.raw) {
+            this.storage.removeItem(recovered.key);
+        }
+    }
+}
