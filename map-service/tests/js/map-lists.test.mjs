@@ -1,0 +1,46 @@
+// Run with: node --test tests/js/map-lists.test.mjs   (from map-service; Node 20+, no packages)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as L from '../../public/viewer/map-lists.js';
+
+const walkways = [
+    { from: 'G-N0001', to: 'G-N0002', from_label: 'Atrium', to_label: null, from_floor: 'G', to_floor: 'G', length_m: 12.345, connector: null, directions: 2, closed: false, reason: null },
+    { from: 'G-N0002', to: 'G-Central-Lift', from_label: null, to_label: 'Central Lift', from_floor: 'G', to_floor: 'G', length_m: 4, connector: null, directions: 1, closed: true, reason: 'Cleaning' },
+    { from: 'G-Central-Lift', to: '1-Central-Lift', from_label: 'Central Lift', to_label: 'Central Lift', from_floor: 'G', to_floor: '1', length_m: 5, connector: 'Central Lift', directions: 2, closed: true, reason: null },
+];
+const codes = [
+    { checkpoint_code: 'G-C01', label: 'Main entrance, pillar facing the doors', floor_code: 'G', node_code: 'G-C01-N', status: 'active' },
+    { checkpoint_code: '1-C01', label: null, floor_code: '1', node_code: '1-C01-N', status: 'retired' },
+    { checkpoint_code: '1-C02', label: 'Food court', floor_code: '1', node_code: '1-C02-N', status: 'no_address' },
+];
+const pairs = (list) => list.map((walkway) => `${walkway.from}|${walkway.to}`);
+
+test('a walkway row names both ends and says where it is, how long and whether it is closed', () => {
+    assert.equal(L.walkwayName(walkways[0]), 'Atrium (G-N0001) – G-N0002');
+    assert.equal(L.describeWalkway(walkways[0]), 'floor G · 12.3 m · open');
+    assert.equal(L.describeWalkway(walkways[1]), 'floor G · 4.0 m · one way · closed: Cleaning');
+    assert.equal(L.describeWalkway(walkways[2]), 'floors G–1 · 5.0 m · Central Lift · closed');
+});
+
+test('the closures list shows every walkway or only closed ones, narrowed by every word searched', () => {
+    assert.deepEqual(pairs(L.filterWalkways(walkways)), pairs(walkways));
+    assert.deepEqual(pairs(L.filterWalkways(walkways, { show: 'closed' })), ['G-N0002|G-Central-Lift', 'G-Central-Lift|1-Central-Lift']);
+    assert.deepEqual(pairs(L.filterWalkways(walkways, { query: 'ATRIUM' })), ['G-N0001|G-N0002']);
+    assert.deepEqual(pairs(L.filterWalkways(walkways, { query: 'central lift floor 1' })), ['G-Central-Lift|1-Central-Lift']);
+    assert.deepEqual(pairs(L.filterWalkways(walkways, { query: 'cleaning' })), ['G-N0002|G-Central-Lift'], 'the closing reason is searched');
+    assert.deepEqual(pairs(L.filterWalkways(walkways, { show: 'closed', query: 'atrium' })), []);
+    assert.deepEqual(L.CLOSURE_FILTERS.map((filter) => filter.label), ['All', 'Closed']);
+});
+
+test('a QR code row says where it hangs and whether it works; the search finds codes by every word', () => {
+    assert.equal(L.describeCode(codes[0]), 'Main entrance, pillar facing the doors · floor G · active');
+    assert.equal(L.describeCode(codes[1]), 'no place name · floor 1 · retired: scanning it says so');
+    assert.equal(L.describeCode(codes[2]), 'Food court · floor 1 · no address yet: give the map a mall');
+    const found = (query) => L.filterCodes(codes, query).map((code) => code.checkpoint_code);
+    assert.deepEqual(found(''), ['G-C01', '1-C01', '1-C02']);
+    assert.deepEqual(found('g-c01'), ['G-C01']);
+    assert.deepEqual(found('food floor 1'), ['1-C02']);
+    assert.deepEqual(found('retired'), ['1-C01']);
+    assert.deepEqual(found('1-c02-n'), ['1-C02'], 'the node code is searched');
+    assert.deepEqual(found('escalator'), []);
+});

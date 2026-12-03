@@ -84,24 +84,29 @@ export const SIGN_FILTERS = [
     { value: 'all', label: 'All' },
     { value: 'shop_sign', label: 'Shop signs' },
     { value: 'advertisement', label: 'Advertisements' },
+    { value: 'hidden', label: 'Hidden' },
 ];
 
 /**
- * The signs and advertisements of a kind ('all' for both) on a floor ('' for
+ * The signs and advertisements of a kind ('all' for every one, hidden ones
+ * included; 'hidden' for those visitors do not see now) on a floor ('' for
  * every floor) whose text, second line, unit code, tied node, id, floor or
- * kind holds every word of the query, case ignored. Order is kept.
+ * kind holds every word of the query, case ignored ("hidden" finds the
+ * hidden ones). Order is kept. isHidden says whether visitors do not see one
+ * now; by default only an annotation hidden by an administrator counts.
  */
-export function filterSigns(annotations, { kind = 'all', floor = '', query = '' } = {}) {
+export function filterSigns(annotations, { kind = 'all', floor = '', query = '', isHidden = (annotation) => Boolean(annotation.hidden) } = {}) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return annotations.filter((annotation) => {
-        if (kind !== 'all' && annotation.kind !== kind) {
+        const hidden = isHidden(annotation);
+        if (kind === 'hidden' ? !hidden : (kind !== 'all' && annotation.kind !== kind)) {
             return false;
         }
         if (floor && annotation.floor_code !== floor) {
             return false;
         }
         const text = [annotation.text, annotation.subtitle, annotation.unit_code, annotation.node_code, annotation.id,
-            `floor ${annotation.floor_code ?? ''}`, KINDS[annotation.kind]?.label].filter(Boolean).join(' ').toLowerCase();
+            `floor ${annotation.floor_code ?? ''}`, KINDS[annotation.kind]?.label, hidden ? 'hidden' : null].filter(Boolean).join(' ').toLowerCase();
         return words.every((word) => text.includes(word));
     });
 }

@@ -9,7 +9,9 @@ use App\Models\MapCheckpointAnchor;
 use App\Services\CheckpointRegistry;
 use App\Services\NodeCatalog;
 use App\Services\PackagePresenter;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 /**
@@ -24,9 +26,10 @@ class CheckpointController extends Controller
 
     /**
      * The QR codes placed in one map. A code gets its printed address when
-     * the map belongs to a mall: addresses are kept per mall (D-021).
+     * the map belongs to a mall: addresses are kept per mall (D-021). The 3D
+     * editor reads the same list as JSON (ISM-195).
      */
-    public function index(MallMap $mallMap): View
+    public function index(Request $request, MallMap $mallMap): View|JsonResponse
     {
         $this->registry->ensureFor($mallMap);
         $checkpoints = $mallMap->mall_ref === null ? collect() : Checkpoint::query()->where('mall_ref', $mallMap->mall_ref)->get()->keyBy('checkpoint_code');
@@ -46,6 +49,28 @@ class CheckpointController extends Controller
                     'height_m' => isset($anchor->qr['marker_height_m']) ? (float) $anchor->qr['marker_height_m'] : null,
                 ];
             });
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'codes' => $rows->map(fn (array $row): array => [
+                    'checkpoint_code' => $row['anchor']->checkpoint_code,
+                    'label' => $row['label'],
+                    'floor_code' => $row['floor_code'],
+                    'node_code' => $row['anchor']->node->node_code,
+                    'status' => $row['checkpoint'] === null ? 'no_address' : ($row['checkpoint']->isActive() ? 'active' : 'retired'),
+                    'url' => $row['url'],
+                    'width_m' => $row['width_m'],
+                    'position' => [
+                        'x' => (float) ($row['anchor']->qr['x_m'] ?? $row['anchor']->node->x_m),
+                        'y' => (float) ($row['anchor']->qr['y_m'] ?? $row['anchor']->node->y_m),
+                        'z' => (float) ($row['anchor']->qr['z_m'] ?? $row['anchor']->node->z_m),
+                    ],
+                    'page_url' => route('admin.maps.qr-codes', $mallMap).'#qr-'.$row['anchor']->checkpoint_code,
+                ])->values(),
+                'mall_ref' => $mallMap->mall_ref,
+                'page_url' => route('admin.maps.qr-codes', $mallMap),
+            ]);
+        }
 
         return view('admin.maps.qr-codes', ['map' => $mallMap, 'rows' => $rows]);
     }

@@ -166,7 +166,23 @@ test('the sign list filters by kind, floor and every word of the search', () => 
     assert.deepEqual(ids(A.filterSigns(signs, { query: 'e-f1-02' })), ['ann-0003']);
     assert.deepEqual(ids(A.filterSigns(signs, { query: 'advertisement' })), ['ann-0002']);
     assert.deepEqual(A.filterSigns(signs, { kind: 'advertisement', floor: 'G' }), []);
-    assert.deepEqual(A.SIGN_FILTERS.map((filter) => filter.label), ['All', 'Shop signs', 'Advertisements']);
+    assert.deepEqual(A.SIGN_FILTERS.map((filter) => filter.label), ['All', 'Shop signs', 'Advertisements', 'Hidden']);
+});
+
+test('the sign list keeps hidden signs under All and lists them alone under Hidden', () => {
+    const signs = [
+        { id: 'ann-0001', kind: 'shop_sign', text: 'Bata', floor_code: 'G' },
+        { id: 'ann-0002', kind: 'advertisement', text: 'Winter sale', floor_code: 'G', hidden: true },
+        { id: 'ann-0003', kind: 'shop_sign', text: 'Night market', floor_code: '1', schedule: { type: 'daily', opens: '18:00', closes: '23:00' } },
+    ];
+    const ids = (list) => list.map((annotation) => annotation.id);
+    assert.deepEqual(ids(A.filterSigns(signs)), ['ann-0001', 'ann-0002', 'ann-0003'], 'All shows every one, hidden ones included');
+    assert.deepEqual(ids(A.filterSigns(signs, { kind: 'hidden' })), ['ann-0002'], 'by default only a hide by an administrator counts');
+    const closedNow = (annotation) => Boolean(annotation.hidden) || Boolean(annotation.schedule);
+    assert.deepEqual(ids(A.filterSigns(signs, { kind: 'hidden', isHidden: closedNow })), ['ann-0002', 'ann-0003'], 'the editor says which are hidden now');
+    assert.deepEqual(ids(A.filterSigns(signs, { kind: 'hidden', floor: '1', isHidden: closedNow })), ['ann-0003']);
+    assert.deepEqual(ids(A.filterSigns(signs, { query: 'hidden' })), ['ann-0002'], 'the word hidden finds them');
+    assert.deepEqual(ids(A.filterSigns(signs, { kind: 'shop_sign', isHidden: closedNow })), ['ann-0001', 'ann-0003'], 'kinds keep their hidden ones');
 });
 
 test('a new sign is always on and shown; wrong hide or hours settings are reported', () => {

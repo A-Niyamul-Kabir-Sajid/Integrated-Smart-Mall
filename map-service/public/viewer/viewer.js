@@ -9,11 +9,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import * as A from './annotations.js?v=2';
+import * as A from './annotations.js?v=3';
 import * as G from './graph-tools.js';
 import * as E from './edit-list.js';
 import * as V from './view-gizmo.js';
 import * as S from './schedule.js';
+import * as H from './hidden.js';
+import * as L from './map-lists.js';
 import { pointHeightField, setMarkerHeight } from './point-height.js';
 
 /** The colours of the editor's drawing, from the indoor theme's --map-* tokens (decision D-027). */
@@ -33,6 +35,8 @@ const service = params.get('map')
         graphUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/graph`,
         nodeNamesUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/node-names`,
         nodeSettingsUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/node-settings`,
+        qrCodesUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/qr-codes`,
+        closuresUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/closures`,
     }
     : null;
 
@@ -60,6 +64,20 @@ const state = {
     tool: null,
     storageKey: null,
     editFilter: { category: 'all', query: '' },
+    /** Node code → its dot in the graph drawing, so the view can leave single nodes out. */
+    nodeDots: new Map(),
+    /** Point key → the graph node of the point. */
+    pointNodes: new Map(),
+    /** Codes of the nodes visitors do not see now (hidden, or outside their hours). */
+    hiddenNodes: new Set(),
+    /** The map's QR codes and walkways, for the QR codes and Closures sections. */
+    codes: [],
+    walkways: [],
+    /** Raw map: the 3D model alone, every overlay left out. */
+    raw: false,
+    hiddenQuery: '',
+    qrQuery: '',
+    closureFilter: { show: 'all', query: '' },
 };
 
 // ---------------------------------------------------------------------------
@@ -280,6 +298,7 @@ async function loadPackage(pkg, resolve, label) {
             group,
             modelMeshes: [],
             graph: new THREE.Group(),
+            nodeDots: new THREE.Group(),
             checkpoints: new THREE.Group(),
             overlay: new THREE.Group(),
             pointMarks: new THREE.Group(),
@@ -297,7 +316,7 @@ async function loadPackage(pkg, resolve, label) {
             }
         });
         group.add(gltf.scene);
-        group.add(entry.graph, entry.checkpoints, entry.overlay, entry.pointMarks, entry.qrMarks, entry.labels);
+        group.add(entry.graph, entry.nodeDots, entry.checkpoints, entry.overlay, entry.pointMarks, entry.qrMarks, entry.labels);
         scene.add(group);
         state.floors.set(floor.floor_code, entry);
     }
@@ -503,7 +522,7 @@ function declutterLabels() {
     }
     const boxes = [];
     for (const sprite of tags) {
-        if (!shownInScene(sprite)) {
+        if (sprite.userData.filteredOut || !shownInScene(sprite)) {
             continue;
         }
         const at = sprite.getWorldPosition(new THREE.Vector3()).project(camera);
@@ -579,26 +598,71 @@ function showStats() {
     }));
 }
 
+/**
+ * What the View section and the Raw map button let the scene draw. Walkways
+ * and the package's QR codes cannot be hidden from visitors, so "Show only
+ * hidden items" leaves them out; Raw map leaves every overlay out.
+ */
+function viewLayers() {
+    const onlyHidden = $('only-hidden').checked;
+    const on = (id) => !state.raw && $(id).checked;
+    return {
+        nodes: on('show-graph'),
+        walkways: on('show-graph') && !onlyHidden,
+        points: on('show-points'),
+        qrPoints: on('show-checkpoints'),
+        packageCodes: on('show-checkpoints') && !onlyHidden,
+        annotations: on('show-annotations'),
+        hidden: { withHidden: $('show-hidden').checked, onlyHidden },
+    };
+}
+
+/** Whether visitors do not see the node now. */
+function nodeHidden(code) {
+    return state.hiddenNodes.has(code);
+}
+
+/** Whether visitors do not see the point now (by its graph node). */
+function pointHidden(key) {
+    const node = state.pointNodes.get(key);
+    return node ? nodeHidden(node.code) : false;
+}
+
 function applyVisibility() {
     const only = $('floor-select').value;
-    const showGraph = $('show-graph').checked;
-    const showCheckpoints = $('show-checkpoints').checked;
+    const layers = viewLayers();
+    const shows = (hidden) => H.shownInView(hidden, layers.hidden);
     for (const [code, entry] of state.floors) {
         entry.group.visible = !only || only === code;
-        entry.graph.visible = showGraph;
-        entry.overlay.visible = showGraph;
-        entry.labels.visible = showGraph && state.labelMode !== 'none';
-        entry.checkpoints.visible = showCheckpoints;
-        entry.qrMarks.visible = showCheckpoints;
-        entry.pointMarks.visible = $('show-points').checked;
+        entry.graph.visible = layers.walkways;
+        entry.overlay.visible = layers.walkways;
+        entry.nodeDots.visible = layers.nodes;
+        entry.labels.visible = layers.nodes && state.labelMode !== 'none';
+        entry.checkpoints.visible = layers.packageCodes;
+        entry.qrMarks.visible = layers.qrPoints;
+        entry.pointMarks.visible = layers.points;
+        for (const tag of entry.labels.children) {
+            tag.userData.filteredOut = !shows(nodeHidden(tag.userData.nodeCode));
+        }
+        for (const marker of [...entry.pointMarks.children, ...entry.qrMarks.children]) {
+            marker.visible = shows(pointHidden(marker.userData.pointKey));
+        }
+    }
+    for (const [code, dot] of state.nodeDots) {
+        dot.visible = shows(nodeHidden(code));
     }
     if (state.connectorGroup) {
-        state.connectorGroup.visible = !only && $('show-graph').checked;
+        state.connectorGroup.visible = !only && layers.walkways;
     }
-    annotationRoot.visible = $('show-annotations').checked;
+    grid.visible = !state.raw;
+    // The highlight of what is open goes with Raw map; a tool's own preview (a pin, a path) stays.
+    for (const object of state.previewObjects.filter((preview) => preview.userData.highlight)) {
+        object.visible = !state.raw;
+    }
+    annotationRoot.visible = layers.annotations;
     for (const [id, object] of state.objects) {
-        const annotation = state.annotations.find((a) => a.id === id);
-        object.visible = !only || !annotation?.floor_code || annotation.floor_code === only;
+        const floor = object.userData.floorCode;
+        object.visible = (!only || !floor || floor === only) && shows(Boolean(object.userData.hidden));
     }
     scheduleDeclutter();
 }
@@ -1033,6 +1097,8 @@ function rebuildObject(annotation) {
     }
     const object = buildObject(annotation);
     dimIfUnseen(object, annotation);
+    const seen = signVisibility(annotation);
+    Object.assign(object.userData, { floorCode: annotation.floor_code ?? null, seenState: seen.state, hidden: !seen.visible });
     annotationRoot.add(object);
     state.objects.set(annotation.id, object);
     applyVisibility();
@@ -1115,13 +1181,17 @@ function drawnOnScreen() {
     };
     const nodes = [];
     const edges = [];
-    if (state.graph && $('show-graph').checked) {
+    const layers = viewLayers();
+    const drawn = (hidden) => H.shownInView(hidden, layers.hidden);
+    if (state.graph && layers.nodes) {
         for (const node of state.graph.nodes) {
             // A point's own node is picked by its marker.
-            if (shown(node.floor) && !node.point_key) {
+            if (shown(node.floor) && !node.point_key && drawn(nodeHidden(node.code))) {
                 nodes.push({ code: node.code, ...project(node.x, node.y, node.z + 0.05) });
             }
         }
+    }
+    if (state.graph && layers.walkways) {
         state.graph.edges.forEach((edge, index) => {
             const a = state.graphNodes.get(edge.from);
             const b = state.graphNodes.get(edge.to);
@@ -1133,7 +1203,7 @@ function drawnOnScreen() {
         });
     }
     for (const marker of state.markers) {
-        if (shown(marker.floor) && $(marker.qr ? 'show-checkpoints' : 'show-points').checked) {
+        if (shown(marker.floor) && (marker.qr ? layers.qrPoints : layers.points) && drawn(pointHidden(marker.point.key))) {
             nodes.push({ code: `marker:${marker.point.key}`, ...project(marker.x, marker.y, marker.z) });
         }
     }
@@ -1555,6 +1625,7 @@ scene.add(tieGroup);
 /** A dashed line from the selected sign down to its node, with a ring on the node. */
 function drawTie() {
     disposeChildren(tieGroup);
+    tieGroup.visible = !state.raw;
     const annotation = selected();
     const node = annotation && tiedNode(annotation);
     if (!node) {
@@ -1824,7 +1895,7 @@ function renderSignFloors() {
 
 function renderList() {
     renderSignFloors();
-    const shown = A.filterSigns(state.annotations, signFilter);
+    const shown = A.filterSigns(state.annotations, { ...signFilter, isHidden: (annotation) => !signVisibility(annotation).visible });
     $('count').textContent = E.countLabel(shown.length, state.annotations.length);
     $('list').replaceChildren(...shown.map((annotation) => {
         const li = document.createElement('li');
@@ -1854,9 +1925,12 @@ function renderList() {
         li.className = 'muted';
         li.style.cursor = 'default';
         const words = signFilter.query.trim();
-        li.textContent = !state.annotations.length ? 'None yet. Use “Add in 3D”.' : words ? `Nothing here matches “${words}”.` : 'None of this kind on this floor.';
+        li.textContent = !state.annotations.length ? 'None yet. Use “Add in 3D”.'
+            : words ? `Nothing here matches “${words}”.`
+                : signFilter.kind === 'hidden' ? `Nothing${signFilter.floor ? ' on this floor' : ''} is hidden from visitors now.` : 'None of this kind on this floor.';
         $('list').append(li);
     }
+    scheduleHiddenList();
 }
 
 function touch(annotation) {
@@ -2312,9 +2386,28 @@ $('floor-select').addEventListener('change', () => {
     applyVisibility();
     fitView('3d');
 });
-for (const id of ['show-graph', 'show-checkpoints', 'show-annotations', 'show-points']) {
+for (const id of ['show-graph', 'show-checkpoints', 'show-annotations', 'show-points', 'show-hidden']) {
     $(id).addEventListener('change', applyVisibility);
 }
+$('only-hidden').addEventListener('change', () => {
+    // Only hidden items shows them, whatever "Show hidden items too" says.
+    $('show-hidden').disabled = $('only-hidden').checked;
+    if ($('only-hidden').checked) {
+        $('show-hidden').checked = true;
+    }
+    applyVisibility();
+});
+$('view-raw').addEventListener('click', () => {
+    state.raw = !state.raw;
+    $('view-raw').classList.toggle('active', state.raw);
+    $('view-raw').setAttribute('aria-pressed', String(state.raw));
+    $('view-raw').title = state.raw
+        ? 'Show the graph, points, QR codes, signs and labels again'
+        : 'Show the 3D model alone, without the graph, points, QR codes, signs and labels';
+    tieGroup.visible = !state.raw;
+    setStatus(state.raw ? 'Raw map: the 3D model alone. Click Raw map again to show everything.' : 'Drag to orbit · right-drag to pan · scroll to zoom');
+    applyVisibility();
+});
 $('label-mode').addEventListener('change', () => {
     state.labelMode = $('label-mode').value;
     buildNodeLabels();
@@ -2457,7 +2550,7 @@ function homeEditForm() {
 /** Put the edit form under its row, if that row is listed now; otherwise at the top. */
 function placeEditForm(scroll = false) {
     const box = $('edit-form');
-    document.querySelectorAll('#points li.open, #paths li.open, #graph-edits li.open').forEach((li) => li.classList.remove('open'));
+    document.querySelectorAll('#points li.open, #paths li.open, #graph-edits li.open, #hidden-items li.open, #qr-codes li.open, #closures li.open').forEach((li) => li.classList.remove('open'));
     const row = formAnchor && !box.hidden ? [...$(formAnchor.list).children].find((li) => li.dataset.key === formAnchor.key) : null;
     if (row) {
         row.classList.add('open');
@@ -2899,6 +2992,7 @@ function buildEditObjects() {
             qr.add(tag);
             qr.position.copy(v3({ x: point.qr.x_m, y: point.qr.y_m, z: point.qr.z_m }));
             qr.rotation.y = A.yawToRotationY(point.qr.yaw_deg);
+            qr.userData.pointKey = point.key;
             layer(point.floor_code, 'qrMarks')?.add(qr);
             state.markers.push({ point, qr: true, floor: point.floor_code, x: point.qr.x_m, y: point.qr.y_m, z: point.qr.z_m });
             continue;
@@ -3019,10 +3113,11 @@ function setupEditFilter() {
     });
 }
 
-/** Redraw the three lists only (the filter or search changed). */
+/** Redraw the three lists only (the filter or search changed), and the hidden catalogue. */
 function renderEditLists() {
     renderPointAndPathLists();
     renderGraphEdits();
+    renderHiddenList();
 }
 
 function renderEdits() {
@@ -3135,6 +3230,8 @@ async function loadGraph() {
         return;
     }
     state.graphNodes = new Map(state.graph.nodes.map((node) => [node.code, node]));
+    state.pointNodes = new Map(state.graph.nodes.filter((node) => node.point_key).map((node) => [node.point_key, node]));
+    refreshHiddenNodes();
     renderGraph();
     renderEditLists();
     if (selected()) {
@@ -3150,7 +3247,9 @@ async function loadGraph() {
 function renderGraph() {
     for (const entry of state.floors.values()) {
         disposeChildren(entry.graph);
+        disposeChildren(entry.nodeDots);
     }
+    state.nodeDots.clear();
     const point = (node, lift = 0.04) => v3({ x: node.x, y: node.y, z: node.z + lift });
     const batches = new Map();
     for (const edge of state.graph.edges) {
@@ -3188,7 +3287,9 @@ function renderGraph() {
         if (!entry || node.type === 'endpoint') {
             continue;
         }
-        entry.graph.add(haloDot(point(node, 0.05), GRAPH_NODE_COLOURS[node.type] ?? GRAPH_NODE_COLOURS.junction, node.type === 'junction' ? 0.08 : 0.12));
+        const dot = haloDot(point(node, 0.05), GRAPH_NODE_COLOURS[node.type] ?? GRAPH_NODE_COLOURS.junction, node.type === 'junction' ? 0.08 : 0.12);
+        entry.nodeDots.add(dot);
+        state.nodeDots.set(node.code, dot);
     }
     buildNodeLabels();
     showStats();
@@ -3257,11 +3358,352 @@ function renderGraphEdits() {
 async function reloadAll() {
     await loadEdits();
     await loadGraph();
+    await loadMapLists();
+}
+
+// ---------------------------------------------------------------------------
+// Hidden items, QR codes and closures (ISM-195): what visitors do not see now
+// (in Map points and edits), the map's QR codes, and closing or reopening a
+// walkway, lift or escalator for a while.
+// ---------------------------------------------------------------------------
+
+/** Work out again which nodes visitors do not see now; true when that changed. */
+function refreshHiddenNodes(moment = new Date()) {
+    const hidden = new Set((state.graph?.nodes ?? []).filter((node) => H.isHidden(node.visibility, moment, state.timezone)).map((node) => node.code));
+    const changed = hidden.size !== state.hiddenNodes.size || [...hidden].some((code) => !state.hiddenNodes.has(code));
+    state.hiddenNodes = hidden;
+    return changed;
+}
+
+let hiddenListQueued = false;
+
+/**
+ * Redraw the hidden catalogue once after the signs changed (a slider sends
+ * many changes at once). A timer, not an animation frame, so the list also
+ * follows in a tab that draws no frames.
+ */
+function scheduleHiddenList() {
+    if (!service || hiddenListQueued) {
+        return;
+    }
+    hiddenListQueued = true;
+    setTimeout(() => {
+        hiddenListQueued = false;
+        renderHiddenList();
+    }, 0);
+}
+
+/** A muted line in a list that has nothing to show. */
+function emptyItem(text) {
+    return Object.assign(document.createElement('li'), { className: 'muted', textContent: text });
+}
+
+/**
+ * Run a list redraw without losing an edit form opened from one of its
+ * rows: the form goes home first and back under its row afterwards.
+ */
+function redrawList(listId, draw) {
+    const holdsForm = formAnchor?.list === listId || $(listId).contains($('edit-form'));
+    if (holdsForm) {
+        homeEditForm();
+    }
+    draw();
+    if (holdsForm) {
+        placeEditForm();
+    }
+}
+
+/** The signs, advertisements, shop doors, facilities and points visitors do not see now, narrowed by the search box. */
+function renderHiddenList() {
+    if (!service) {
+        return;
+    }
+    const items = H.hiddenCatalogue({ annotations: state.annotations, nodes: state.graph?.nodes ?? [], moment: new Date(), timeZone: state.timezone });
+    const shown = H.filterCatalogue(items, state.hiddenQuery);
+    $('hidden-count').textContent = E.countLabel(shown.length, items.length);
+    redrawList('hidden-items', () => {
+        const rows = shown.map((item) => {
+            const actions = [];
+            if (item.reason === 'hidden') {
+                const show = button('Show', (event) => {
+                    event.stopPropagation();
+                    showToVisitors(item, show);
+                });
+                show.title = 'Show it to visitors again (its opening hours still count)';
+                actions.push(show);
+            }
+            actions.push(button('Details', (event) => {
+                event.stopPropagation();
+                openHiddenItem(item);
+            }));
+            const li = listItem(item.label, H.describe(item), 'muted', actions, () => openHiddenItem(item));
+            li.dataset.key = item.id;
+            return li;
+        });
+        if (!rows.length) {
+            const words = state.hiddenQuery.trim();
+            rows.push(emptyItem(items.length ? `Nothing hidden matches “${words}”.` : 'Nothing is hidden from visitors now.'));
+        }
+        $('hidden-items').replaceChildren(...rows);
+    });
+}
+
+/** Go to a hidden item and open it: a sign in Selected, a node in its form under the row. */
+function openHiddenItem(item) {
+    if (item.type === 'annotation') {
+        const annotation = state.annotations.find((a) => a.id === item.id);
+        if (annotation) {
+            select(annotation.id);
+            focusOn(annotation);
+        }
+        return;
+    }
+    const node = state.graphNodes.get(item.id);
+    if (node) {
+        focusOn({ position: { x: node.x, y: node.y, z: node.z } });
+        openFromRow('hidden-items', node.code, () => openNodeForm(node));
+    }
+}
+
+/** Take away an administrator's hide; opening hours, if any, still decide. */
+async function showToVisitors(item, control) {
+    if (item.type === 'annotation') {
+        const annotation = state.annotations.find((a) => a.id === item.id);
+        if (annotation) {
+            annotation.hidden = false;
+            touch(annotation);
+            message(`“${annotation.text}”: ${S.summary(signVisibility(annotation))}.`);
+        }
+        return;
+    }
+    const node = state.graphNodes.get(item.id);
+    if (!node?.visibility) {
+        return;
+    }
+    control.disabled = true;
+    try {
+        const saved = (await callEdits(service.nodeSettingsUrl, 'POST', { node_code: node.code, hidden: false, when_closed: node.visibility.when_closed, schedule: node.visibility.schedule })).data;
+        message(`${nodeTitle(node.code)}: ${S.summary(saved)}.`);
+        await reloadAll();
+    } catch (error) {
+        control.disabled = false;
+        showEditError(error.message);
+    }
+}
+
+/** Show or clear the problem line of the QR codes or Closures section. */
+function showListError(id, text) {
+    $(id).textContent = text;
+    $(id).hidden = !text;
+}
+
+/** The map's QR codes and walkways, read again after every change. */
+async function loadMapLists() {
+    if (!service) {
+        return;
+    }
+    await Promise.all([loadCodes(), loadWalkways()]);
+}
+
+async function loadCodes() {
+    try {
+        const data = await callEdits(service.qrCodesUrl);
+        state.codes = data.codes ?? [];
+        $('qr-page').href = data.page_url;
+        showListError('qr-error', '');
+    } catch (error) {
+        showListError('qr-error', error.message);
+    }
+    renderCodes();
+}
+
+function renderCodes() {
+    const shown = L.filterCodes(state.codes, state.qrQuery);
+    $('qr-count').textContent = E.countLabel(shown.length, state.codes.length);
+    redrawList('qr-codes', () => {
+        const rows = shown.map((code) => {
+            const page = Object.assign(document.createElement('a'), { className: 'small', href: code.page_url, target: '_blank', rel: 'noopener', textContent: 'Page' });
+            page.title = `${code.checkpoint_code} on the QR codes page (opens a new tab)`;
+            page.addEventListener('click', (event) => event.stopPropagation());
+            const details = button('Details', (event) => {
+                event.stopPropagation();
+                goToCode(code);
+            });
+            const li = listItem(code.checkpoint_code, L.describeCode(code), code.status === 'active' ? 'muted' : 'warn', [details, page], () => goToCode(code));
+            li.dataset.key = code.node_code;
+            return li;
+        });
+        if (!rows.length) {
+            const words = state.qrQuery.trim();
+            rows.push(emptyItem(state.codes.length ? `No QR code matches “${words}”.` : 'No QR codes in this map yet. Use “＋ QR code”.'));
+        }
+        $('qr-codes').replaceChildren(...rows);
+    });
+}
+
+/** Go to a QR code and open the form of the node visitors stand on. */
+function goToCode(code) {
+    focusOn({ position: code.position });
+    const node = state.graphNodes.get(code.node_code);
+    if (node) {
+        openFromRow('qr-codes', node.code, () => openNodeForm(node));
+    }
+}
+
+async function loadWalkways() {
+    try {
+        const data = await callEdits(service.closuresUrl);
+        state.walkways = data.walkways ?? [];
+        $('closures-page').href = data.page_url;
+        showListError('closure-error', '');
+    } catch (error) {
+        showListError('closure-error', error.message);
+    }
+    renderWalkways();
+}
+
+function setupClosureFilter() {
+    const buttons = L.CLOSURE_FILTERS.map(({ value, label }) => {
+        const control = button(label, () => {
+            state.closureFilter.show = value;
+            for (const other of buttons) {
+                other.classList.toggle('active', other === control);
+                other.setAttribute('aria-pressed', String(other === control));
+            }
+            renderWalkways();
+        });
+        control.classList.toggle('active', value === state.closureFilter.show);
+        control.setAttribute('aria-pressed', String(value === state.closureFilter.show));
+        return control;
+    });
+    $('closure-filter').replaceChildren(...buttons);
+}
+
+/** Both ends of a walkway are the same pair of nodes, in either order. */
+function samePair(a, b) {
+    return (a.from === b.from && a.to === b.to) || (a.from === b.to && a.to === b.from);
+}
+
+/** The walkway of the Closures list for a walkway of the graph, or one made from the graph's. */
+function walkwayOf(edge) {
+    return state.walkways.find((walkway) => samePair(walkway, edge)) ?? {
+        from: edge.from,
+        to: edge.to,
+        from_label: state.graphNodes.get(edge.from)?.label ?? null,
+        to_label: state.graphNodes.get(edge.to)?.label ?? null,
+        closed: edge.closed,
+    };
+}
+
+function renderWalkways() {
+    const shown = L.filterWalkways(state.walkways, state.closureFilter);
+    const closed = state.walkways.filter((walkway) => walkway.closed).length;
+    $('closures-count').textContent = state.walkways.length ? `(${closed} closed of ${state.walkways.length})` : '';
+    redrawList('closures', () => {
+        const rows = shown.map((walkway) => {
+            const li = listItem(L.walkwayName(walkway), L.describeWalkway(walkway), walkway.closed ? 'warn' : 'muted', [closureButton(walkway)], () => goToWalkway(walkway));
+            li.dataset.key = `${walkway.from}|${walkway.to}`;
+            return li;
+        });
+        if (!rows.length) {
+            const words = state.closureFilter.query.trim();
+            rows.push(emptyItem(!state.walkways.length ? 'No walkways yet. Use “＋ Path”.' : words ? `No walkway matches “${words}”.` : 'No walkway is closed.'));
+        }
+        $('closures').replaceChildren(...rows);
+    });
+}
+
+/** Close… for an open walkway, Reopen for a closed one. */
+function closureButton(walkway) {
+    const control = walkway.closed
+        ? button('Reopen', (event) => {
+            event.stopPropagation();
+            setWalkway(walkway, 'open', control);
+        })
+        : button('Close…', (event) => {
+            event.stopPropagation();
+            setWalkway(walkway, 'closed', control);
+        }, 'danger');
+    control.title = walkway.closed ? 'Open it again: routes may use it at once' : 'Close it for a while: routes go around it at once';
+    return control;
+}
+
+/** Go to a walkway and open its form under its row. */
+function goToWalkway(walkway) {
+    const edge = state.graph?.edges.find((candidate) => samePair(candidate, walkway));
+    const a = state.graphNodes.get(walkway.from);
+    const b = state.graphNodes.get(walkway.to);
+    if (!a || !b) {
+        return;
+    }
+    focusOn({ position: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 } });
+    if (edge) {
+        openFromRow('closures', `${walkway.from}|${walkway.to}`, () => openEdgeForm(edge, state.graphNodes.get(edge.from), state.graphNodes.get(edge.to)));
+    } else {
+        highlight([highlightEdge(a, b)]);
+    }
+}
+
+/**
+ * Close a walkway (both directions, with an optional reason) or reopen it.
+ * Routes follow at once; the graph, the lists and an open walkway form are
+ * read again.
+ */
+async function setWalkway(walkway, status, control) {
+    let reason = null;
+    if (status === 'closed') {
+        reason = window.prompt(`Close ${L.walkwayName(walkway)}? Routes go around it at once.\n\nReason (optional), for example “Cleaning until 15:00”:`, '');
+        if (reason === null) {
+            return;
+        }
+    }
+    const formOpen = state.pending?.graphEdge && samePair(state.pending.graphEdge, walkway);
+    control.disabled = true;
+    try {
+        const result = await callEdits(service.closuresUrl, 'POST', { from: walkway.from, to: walkway.to, status, reason: reason?.trim().slice(0, 200) || null, both_ways: true });
+        showListError('closure-error', '');
+        message(result.message);
+        await reloadAll();
+        const fresh = formOpen ? state.graph?.edges.find((edge) => samePair(edge, walkway)) : null;
+        if (fresh) {
+            openEdgeForm(fresh, state.graphNodes.get(fresh.from), state.graphNodes.get(fresh.to));
+        }
+    } catch (error) {
+        control.disabled = false;
+        showListError('closure-error', error.message);
+        showEditError(error.message);
+    }
+}
+
+/**
+ * Opening hours start and end while the editor is open: once a minute, redraw
+ * the signs and nodes whose state for visitors changed, and the lists.
+ */
+function checkHoursEveryMinute() {
+    setInterval(() => {
+        let changed = false;
+        for (const annotation of state.annotations) {
+            const object = state.objects.get(annotation.id);
+            if (object && object.userData.seenState !== signVisibility(annotation).state) {
+                rebuildObject(annotation);
+                changed = true;
+            }
+        }
+        if (refreshHiddenNodes()) {
+            changed = true;
+            applyVisibility();
+        }
+        if (changed) {
+            renderList();
+        }
+    }, 60000);
 }
 
 function highlight(objects) {
     clearPreview();
     for (const object of objects) {
+        object.userData.highlight = true;
+        object.visible = !state.raw;
         scene.add(object);
         state.previewObjects.push(object);
     }
@@ -3514,13 +3956,15 @@ function openEdgeForm(edge, a, b) {
             }
         }, 'link'));
     }
-    const facts = textBlock('muted', `${edge.length_m} m · ${edge.direction === 'both' ? 'both ways' : 'one way'} · ${edge.step_free ? 'step-free' : 'not step-free'}${edge.closed ? ' · closed now (Closures page)' : ''}`);
+    const walkway = walkwayOf(edge);
+    const closedNow = edge.closed ? ` · closed now${walkway.reason ? `: ${walkway.reason}` : ''}` : '';
+    const facts = textBlock(edge.closed ? 'warn' : 'muted', `${edge.length_m} m · ${edge.direction === 'both' ? 'both ways' : 'one way'} · ${edge.step_free ? 'step-free' : 'not step-free'}${closedNow}`);
     if (edge.connector) {
         showForm('Lift, escalator or stairs', [
             field('Between', ends),
             facts,
-            textBlock('muted', 'Lifts, escalators and stairs come from the map package (Blender). Close one for a while on the Closures page.'),
-        ], [button('Close', closeEditForm)]);
+            textBlock('muted', 'Lifts, escalators and stairs come from the map package (Blender). Close one for a while here or in Closures.'),
+        ], [closureButton(walkway), button('Close', closeEditForm)]);
         return;
     }
     const [stepFreeLabel, stepFree] = checkbox('Step-free', edge.step_free);
@@ -3546,7 +3990,7 @@ function openEdgeForm(edge, a, b) {
             sendGraphChange({ action: 'remove_edge', from_code: edge.from, to_code: edge.to }, `Walkway ${edge.from} – ${edge.to} removed.`);
         }
     }, 'danger');
-    showForm('Walkway', [field('Between', ends), facts, stepFreeLabel, field('Direction', direction)], [save, remove, button('Close', closeEditForm)]);
+    showForm('Walkway', [field('Between', ends), facts, stepFreeLabel, field('Direction', direction)], [save, closureButton(walkway), remove, button('Close', closeEditForm)]);
 }
 
 /**
@@ -3767,17 +4211,31 @@ function setupBackNavigation() {
 }
 
 renderList();
+checkHoursEveryMinute();
 const packageParam = params.get('package');
 if (service) {
     $('open-folder').hidden = true;
     $('package-name').after($('save-feedback'));
     $('save-note').textContent = 'Every change is saved to the map service automatically.';
     setupBackNavigation();
-    for (const id of ['add-point', 'add-qr', 'add-path', 'edit-graph', 'edits-section']) {
+    for (const id of ['add-point', 'add-qr', 'add-path', 'edit-graph', 'edits-section', 'qr-section', 'closures-section']) {
         $(id).hidden = false;
     }
     $('points-page').href = service.endPointsUrl;
     setupEditFilter();
+    setupClosureFilter();
+    $('hidden-search').addEventListener('input', (event) => {
+        state.hiddenQuery = event.target.value;
+        renderHiddenList();
+    });
+    $('qr-search').addEventListener('input', (event) => {
+        state.qrQuery = event.target.value;
+        renderCodes();
+    });
+    $('closure-search').addEventListener('input', (event) => {
+        state.closureFilter.query = event.target.value;
+        renderWalkways();
+    });
     loadFromService().then(reloadAll).catch(fail);
 } else if (packageParam) {
     loadFromUrl(packageParam).catch(fail);

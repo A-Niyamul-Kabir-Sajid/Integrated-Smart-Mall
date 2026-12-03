@@ -355,17 +355,29 @@ body.indoor #list li,
 body.indoor #points li,
 body.indoor #paths li,
 body.indoor #graph-edits li,
+body.indoor #hidden-items li,
+body.indoor #qr-codes li,
+body.indoor #closures li,
 body.indoor ul.walkways li { background: var(--in-surface-2); border: 1px solid var(--in-line); border-radius: var(--in-radius-sm); }
 body.indoor #list li:hover,
 body.indoor #points li:hover,
 body.indoor #paths li:hover,
-body.indoor #graph-edits li:hover { border-color: var(--in-primary-line); background: var(--in-primary-soft); }
+body.indoor #graph-edits li:hover,
+body.indoor #hidden-items li:hover,
+body.indoor #qr-codes li:hover,
+body.indoor #closures li:hover { border-color: var(--in-primary-line); background: var(--in-primary-soft); }
 body.indoor #list li.selected { border-color: var(--in-primary); background: var(--in-primary-soft); box-shadow: inset 3px 0 0 var(--in-primary); }
 body.indoor #points .key,
 body.indoor #paths .key,
 body.indoor #graph-edits .key,
 body.indoor .point-new .key { display: inline; padding: 0; margin: 0; border: 0; background: none; color: var(--in-point); font: 600 14px var(--in-mono); letter-spacing: .04em; }
 body.indoor .point-new .key { display: block; font-size: 20px; margin: 2px 0; }
+body.indoor #qr-codes .key,
+body.indoor #hidden-items .key,
+body.indoor #closures .key { display: inline; padding: 0; margin: 0; border: 0; background: none; user-select: auto; }
+body.indoor #qr-codes .key { color: var(--map-qr); font: 600 14px var(--in-mono); letter-spacing: .04em; }
+body.indoor #hidden-items .key,
+body.indoor #closures .key { color: var(--in-ink); font: 600 13.5px var(--in-sans); }
 body.indoor .edit-form { border: 1px solid var(--in-primary-line); border-radius: var(--in-radius-md); background: var(--in-surface-2); box-shadow: var(--in-focus); }
 body.indoor .edit-error { background: var(--in-red-soft); border: 1px solid #6e2a2a; color: #ffc2c2; border-radius: var(--in-radius-sm); box-shadow: inset 4px 0 0 var(--in-red); }
 body.indoor .point-new { border: 1px dashed #7d3a8a; border-radius: var(--in-radius-md); background: #22102a; }

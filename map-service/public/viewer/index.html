@@ -71,14 +71,17 @@
         #list .swatch { width: 14px; height: 14px; border-radius: 3px; flex: none; border: 1px solid #0006; }
         #list .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         #status { position: absolute; left: 12px; bottom: 12px; background: rgba(255, 255, 255, .9); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); pointer-events: none; max-width: calc(100% - 24px); }
-        #points, #paths, #graph-edits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
-        #points li, #paths li, #graph-edits li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 6px 8px; border-radius: 6px; background: var(--bg); cursor: pointer; }
+        #points, #paths, #graph-edits, #hidden-items, #qr-codes, #closures { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+        #points li, #paths li, #graph-edits li, #hidden-items li, #qr-codes li, #closures li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 6px 8px; border-radius: 6px; background: var(--bg); cursor: pointer; }
         #points .key, #paths .key, #graph-edits .key, .point-new .key { font: 600 14px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--in-point); letter-spacing: .04em; user-select: all; }
-        #points li.open, #paths li.open, #graph-edits li.open { outline: 2px solid var(--accent); outline-offset: -2px; }
-        #points > .edit-form, #paths > .edit-form, #graph-edits > .edit-form { margin: 0 0 4px; }
-        #points:has(> .edit-form:not([hidden])), #paths:has(> .edit-form:not([hidden])), #graph-edits:has(> .edit-form:not([hidden])) { max-height: 70vh; }
-        #points .actions, #paths .actions, #graph-edits .actions { grid-row: span 2; display: flex; gap: 4px; align-items: center; }
-        #points .actions button, #paths .actions button, #graph-edits .actions button { padding: 3px 7px; font-size: 12px; }
+        #points li.open, #paths li.open, #graph-edits li.open, #hidden-items li.open, #qr-codes li.open, #closures li.open { outline: 2px solid var(--accent); outline-offset: -2px; }
+        #points > .edit-form, #paths > .edit-form, #graph-edits > .edit-form, #hidden-items > .edit-form, #qr-codes > .edit-form, #closures > .edit-form { margin: 0 0 4px; }
+        #points:has(> .edit-form:not([hidden])), #paths:has(> .edit-form:not([hidden])), #graph-edits:has(> .edit-form:not([hidden])), #hidden-items:has(> .edit-form:not([hidden])), #qr-codes:has(> .edit-form:not([hidden])), #closures:has(> .edit-form:not([hidden])) { max-height: 70vh; }
+        #points .actions, #paths .actions, #graph-edits .actions, #hidden-items .actions, #qr-codes .actions, #closures .actions { grid-row: span 2; display: flex; gap: 4px; align-items: center; }
+        #points .actions button, #paths .actions button, #graph-edits .actions button, #hidden-items .actions button, #qr-codes .actions button, #closures .actions button { padding: 3px 7px; font-size: 12px; }
+        .actions a.small { padding: 3px 7px; font-size: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); text-decoration: none; white-space: nowrap; }
+        .actions a.small:hover { border-color: var(--accent); }
+        .list-note { margin: 8px 0 0; }
         .warn { color: var(--warn); }
         #view-gizmo { position: absolute; right: 12px; bottom: 12px; z-index: 4; width: 200px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 9px; background: rgba(255, 255, 255, .94); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 18px rgba(15, 23, 42, .12); }
         #gizmo-globe { width: 120px; height: 120px; cursor: grab; touch-action: none; border-radius: 50%; }
@@ -130,7 +133,7 @@
         }
     </style>
     <meta name="color-scheme" content="light">
-    <link rel="stylesheet" href="../theme/indoor.css?v=1">
+    <link rel="stylesheet" href="../theme/indoor.css?v=4">
     <script>
         if (location.protocol === 'file:') {
             document.addEventListener('DOMContentLoaded', () => {
@@ -203,6 +206,8 @@
                     <label class="check"><input type="checkbox" id="show-points" checked> Points</label>
                     <label class="check"><input type="checkbox" id="show-checkpoints" checked> QR checkpoints</label>
                     <label class="check"><input type="checkbox" id="show-annotations" checked> Signs and advertisements</label>
+                    <label class="check" title="Signs, advertisements, shop doors, facilities and points visitors do not see now (hidden, or outside their hours)"><input type="checkbox" id="show-hidden" checked> Show hidden items too</label>
+                    <label class="check" title="Leave everything else out, to find what is hidden"><input type="checkbox" id="only-hidden"> Show only hidden items</label>
                     <label class="check"><input type="checkbox" id="unlit" checked> True scan colours (no lighting)</label>
                 </div>
                 <label style="margin-top:8px">Node labels
@@ -234,6 +239,11 @@
                 <ul id="paths"></ul>
                 <h3 class="sub">Graph changes <span id="graph-count" class="muted"></span></h3>
                 <ul id="graph-edits"></ul>
+                <h3 class="sub" id="hidden-title">Hidden from visitors <span id="hidden-count" class="muted"></span></h3>
+                <div class="edit-filter">
+                    <input id="hidden-search" type="search" placeholder="Search hidden signs, ads, doors, facilities, points…" aria-label="Search hidden items" aria-describedby="hidden-title" autocomplete="off">
+                </div>
+                <ul id="hidden-items"></ul>
                 <p class="muted" style="margin:8px 0 0">Every added point and drawn path has a unique key; apps route to a point with <code>point:&lt;key&gt;</code>. <a id="points-page" href="#">Points and paths page</a></p>
             </details>
         </section>
@@ -319,6 +329,32 @@
                 <div id="messages" role="status"></div>
             </details>
         </section>
+
+        <section id="qr-section" hidden>
+            <details class="panel-section" open>
+                <summary><h2>QR codes <span id="qr-count" class="muted"></span></h2></summary>
+                <div id="qr-error" class="edit-error" hidden></div>
+                <div class="edit-filter">
+                    <input id="qr-search" type="search" placeholder="Search code, place, floor…" aria-label="Search QR codes" autocomplete="off">
+                </div>
+                <ul id="qr-codes"></ul>
+                <p class="muted list-note">Click a code to go to it. <a id="qr-page" href="#" target="_blank" rel="noopener">QR codes page</a>: print, retire or give a code a new address.</p>
+            </details>
+        </section>
+
+        <section id="closures-section" hidden>
+            <details class="panel-section" open>
+                <summary><h2>Closures <span id="closures-count" class="muted"></span></h2></summary>
+                <p class="muted" style="margin:0 0 8px">Close a walkway, lift or escalator for a while: routes go around it at once. Reopen it when it is clear.</p>
+                <div id="closure-error" class="edit-error" hidden></div>
+                <div class="edit-filter">
+                    <input id="closure-search" type="search" placeholder="Search node, name, floor, lift, reason…" aria-label="Search walkways" autocomplete="off">
+                    <div id="closure-filter" class="edit-category" role="group" aria-label="Show"></div>
+                </div>
+                <ul id="closures"></ul>
+                <p class="muted list-note"><a id="closures-page" href="#" target="_blank" rel="noopener">Closures page</a></p>
+            </details>
+        </section>
     </aside>
     <div id="panel-divider" role="separator" tabindex="0" aria-label="Resize sidebar" aria-controls="viewer-sidebar" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75" aria-valuenow="50" title="Drag or use arrow keys to resize"></div>
 
@@ -329,6 +365,7 @@
                 <button id="view-3d">3D</button>
                 <button id="view-top">Top</button>
                 <button id="view-fit">Fit</button>
+                <button id="view-raw" type="button" aria-pressed="false" title="Show the 3D model alone, without the graph, points, QR codes, signs and labels">Raw map</button>
             </div>
             <div id="hint"></div>
         </div>
@@ -347,6 +384,6 @@
     </main>
 </div>
 <script src="./sidebar.js?v=1"></script>
-<script type="module" src="./viewer.js?v=9"></script>
+<script type="module" src="./viewer.js?v=10"></script>
 </body>
 </html>

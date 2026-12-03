@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="dark">
     <title>{{ $title ?? 'Map service' }} · ISM Map Service</title>
     {{-- Every page uses the indoor theme (decision D-027) in ember colours (D-028). --}}
-    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=3">
+    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=4">
     <script src="{{ asset('theme/admin.js') }}?v=1" defer></script>
 </head>
 <body class="{{ trim('indoor '.($bodyClass ?? '')) }}">

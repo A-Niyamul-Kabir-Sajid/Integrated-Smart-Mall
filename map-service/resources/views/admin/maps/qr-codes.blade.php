@@ -38,7 +38,7 @@
             <tbody>
             @foreach ($rows as $row)
                 @php($checkpoint = $row['checkpoint'])
-                <tr>
+                <tr id="qr-{{ $row['anchor']->checkpoint_code }}">
                     <td>
                         <div><b>{{ $row['anchor']->checkpoint_code }}</b></div>
                         <div>
