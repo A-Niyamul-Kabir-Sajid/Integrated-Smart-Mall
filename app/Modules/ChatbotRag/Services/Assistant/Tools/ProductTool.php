@@ -8,6 +8,8 @@ use App\Modules\ChatbotRag\DTOs\SourceSnippetData;
 use App\Modules\ChatbotRag\DTOs\ToolResultData;
 use App\Modules\ChatbotRag\Enums\AnswerOutcome;
 use App\Modules\ChatbotRag\Services\Assistant\NavigationHandoff;
+use App\Modules\ChatbotRag\Services\Retrieval\QueryExpander;
+use App\Modules\ChatbotRag\Services\Text\TextAnalyzer;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Models\ShopUnit;
 use App\Modules\ProductsCatalogue\Contracts\CatalogueLookup;
@@ -35,6 +37,8 @@ class ProductTool
         private CatalogueLookup $catalogue,
         private ReviewSummaryLookup $reviews,
         private NavigationHandoff $handoff,
+        private TextAnalyzer $analyzer,
+        private QueryExpander $expander,
     ) {}
 
     public function run(Mall $mall, string $message, string $language): ToolResultData
@@ -50,13 +54,21 @@ class ProductTool
         $entries = $this->entries($mall, $products, $used, $limit, null);
 
         // A request that named a category gets the rest of the category after its exact matches.
-        if ($used->categorySlug !== null && $used->keywords !== '' && count($entries) < $limit) {
+        if ($used->maxPrice === null && $used->categorySlug !== null && $used->keywords !== '' && count($entries) < $limit) {
             $rest = $this->catalogue->searchProducts($mall, $used->with('', $used->categorySlug, $used->categoryName)->filters(), $limit * 2)->getCollection()
                 ->reject(fn (Product $product): bool => isset($entries[(string) $product->getKey()]));
             $entries += $this->entries($mall, $rest, $used, $limit - count($entries), $used->categoryName);
         }
 
         $entries = $this->applyRatings(array_values($entries), $used);
+        $budget = null;
+
+        if ($entries === [] && $asked->maxPrice !== null) {
+            $budget = $this->money($asked->maxPrice);
+            $used = $asked->aboveBudget($asked->maxPrice);
+            $products = $this->matchingProducts($mall, $used, $limit * 2);
+            $entries = array_slice($this->applyRatings(array_values($this->entries($mall, $products, $used, $limit, null)), $used), 0, 1);
+        }
 
         if ($entries === []) {
             return ToolResultData::nothing();
@@ -65,28 +77,40 @@ class ProductTool
         $sources = [];
         $recommendations = [];
         $handoffs = [];
+        $hasAvailableOffer = false;
 
         foreach ($entries as $index => $entry) {
             $listing = $entry['listing'];
+            $hasAvailableOffer = $hasAvailableOffer || $listing->availability_status === 'available';
             $sources[] = new SourceSnippetData($index + 1, SourceSnippetData::CATALOGUE, 'Live catalogue', $this->line($entry));
-            $recommendations[] = ['listing_id' => (string) $listing->getKey(), 'reason' => $this->reason($entry, $used, $language)];
+            $recommendations[] = [
+                'listing_id' => (string) $listing->getKey(),
+                'reason' => $budget === null ? $this->reason($entry, $used, $language) : __('Above your :amount budget', ['amount' => $budget], $language),
+            ];
             $handoffs[(string) $listing->shop_id] ??= $this->handoff->forShop($listing->shop);
         }
 
-        $what = $this->describe($used, $language);
+        $asksCanBuy = preg_match('/^(can|could|may) (i|we) (buy|purchase|get)\b/u', $this->analyzer->normalise($message)) === 1;
+
+        $lead = match (true) {
+            $budget !== null => __('I couldn’t find a match within :amount. If your budget is flexible, here’s the closest option I found.', ['amount' => $budget], $language),
+            $used != $asked => __('I couldn’t find an exact match for :asked. Here’s what I found for :used.', ['asked' => $this->describe($asked, $language), 'used' => $this->describe($used, $language)], $language),
+            $asksCanBuy && $hasAvailableOffer => count($entries) === 1 ? __('Yes. Here’s an option.', [], $language) : __('Yes. Here are the options.', [], $language),
+            count($entries) === 1 => __('I found this option for you.', [], $language),
+            default => __('I found a few options for you.', [], $language),
+        };
 
         return new ToolResultData(
             outcome: AnswerOutcome::Answered,
             sources: $sources,
             shape: GenerationRequestData::LISTING,
-            lead: $used == $asked
-                ? __('Here is what the catalogue has for :what (:count):', ['what' => $what, 'count' => count($entries)], $language)
-                : __('Nothing in the catalogue matches ":asked" exactly. The closest, for :what (:count):', ['asked' => $this->describe($asked, $language), 'what' => $what, 'count' => count($entries)], $language),
+            lead: $lead,
             recommendations: $recommendations,
             handoffs: array_values($handoffs),
             meta: [
                 'filters' => array_filter($used->filters(), fn (mixed $value): bool => $value !== null && $value !== false) + array_filter(['min_rating' => $used->minRating, 'order' => $used->sort]),
                 'relaxed' => $used != $asked,
+                'offer_summary' => $lead,
                 'notes' => [__('Prices and availability are read from the catalogue each time this page is opened.', [], $language)],
             ],
         );
@@ -116,7 +140,13 @@ class ProductTool
      */
     private function search(Mall $mall, ProductQueryData $asked): array
     {
+        $limit = (int) config('assistant.max_items', 5) * 2;
         $attempts = [$asked];
+
+        if ($asked->maxPrice !== null) {
+            return [$this->matchingProducts($mall, $asked, $limit), $asked];
+        }
+
         $words = $asked->keywords === '' ? [] : explode(' ', $asked->keywords);
 
         if (count($words) > 1) {
@@ -135,7 +165,7 @@ class ProductTool
         }
 
         foreach ($attempts as $attempt) {
-            $found = $this->catalogue->searchProducts($mall, $attempt->filters(), (int) config('assistant.max_items', 5) * 2)->getCollection();
+            $found = $this->matchingProducts($mall, $attempt, $limit);
 
             if ($found->isNotEmpty()) {
                 return [$found, $attempt];
@@ -143,6 +173,26 @@ class ProductTool
         }
 
         return [new Collection, $asked];
+    }
+
+    /** @return Collection<int, Product> */
+    private function matchingProducts(Mall $mall, ProductQueryData $query, int $limit): Collection
+    {
+        $products = $this->catalogue->searchProducts($mall, $query->filters(), $limit)->getCollection();
+
+        if ($query->keywords === '') {
+            return $products;
+        }
+
+        $words = [];
+
+        foreach ($this->analyzer->contentWords($query->keywords) as $word) {
+            array_push($words, $word, ...$this->expander->alternatives($word));
+        }
+
+        $terms = array_map($this->analyzer->stem(...), $words);
+
+        return $products->filter(fn (Product $product): bool => array_intersect($terms, $this->analyzer->terms($product->name.' '.$product->brand)) !== []);
     }
 
     /**
@@ -271,7 +321,6 @@ class ProductTool
     private function describe(ProductQueryData $query, string $language): string
     {
         $parts = [];
-        $money = fn (float $amount): string => 'BDT '.rtrim(rtrim(number_format($amount, 2), '0'), '.');
 
         if ($query->keywords !== '') {
             $parts[] = '"'.$query->keywords.'"';
@@ -286,11 +335,11 @@ class ProductTool
         }
 
         if ($query->minPrice !== null && $query->maxPrice !== null) {
-            $parts[] = __(':from to :to', ['from' => $money($query->minPrice), 'to' => $money($query->maxPrice)], $language);
+            $parts[] = __(':from to :to', ['from' => $this->money($query->minPrice), 'to' => $this->money($query->maxPrice)], $language);
         } elseif ($query->maxPrice !== null) {
-            $parts[] = __('up to :amount', ['amount' => $money($query->maxPrice)], $language);
+            $parts[] = __('up to :amount', ['amount' => $this->money($query->maxPrice)], $language);
         } elseif ($query->minPrice !== null) {
-            $parts[] = __('from :amount', ['amount' => $money($query->minPrice)], $language);
+            $parts[] = __('from :amount', ['amount' => $this->money($query->minPrice)], $language);
         }
 
         if ($query->availableOnly) {
@@ -313,5 +362,10 @@ class ProductTool
         }
 
         return implode(', ', $parts);
+    }
+
+    private function money(float $amount): string
+    {
+        return 'BDT '.rtrim(rtrim(number_format($amount, 2), '0'), '.');
     }
 }

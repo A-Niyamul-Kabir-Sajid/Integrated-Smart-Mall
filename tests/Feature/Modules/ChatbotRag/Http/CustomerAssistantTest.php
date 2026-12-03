@@ -46,6 +46,7 @@ class CustomerAssistantTest extends TestCase
         $this->get($this->page())
             ->assertOk()
             ->assertSee('Ask the assistant')
+            ->assertSee('Hi! What can I help you find today?')
             ->assertSee('Where can I get a cold drink?')
             ->assertSee('<label for="assistant-message"', false)
             ->assertSee('A conversation is kept for 1 day and you can delete it at any time.')
@@ -89,10 +90,21 @@ class CustomerAssistantTest extends TestCase
         $this->send('Can I land a helicopter on the roof?');
 
         $this->get($this->page())
-            ->assertSee('I could not find that in the mall&#039;s information, so I will not guess.', false)
+            ->assertSee('I couldn’t find that in the mall information I have.')
             ->assertSee('Directions to Information Desk')
             ->assertSee(route('assistant.go', ['publicMall' => 'harbour-mall', 'type' => 'facility', 'id' => $this->desk->getKey()]), false)
             ->assertDontSee('Sources (');
+    }
+
+    public function test_a_missing_attraction_does_not_return_products_whose_category_contains_a_fragment(): void
+    {
+        $this->send('Does the mall have an ice skating rink?')->assertRedirect($this->page().'#latest');
+
+        $this->get($this->page())->assertOk()
+            ->assertSee('Directions to Information Desk')
+            ->assertDontSee('Cola Soft Drink')
+            ->assertDontSee('Offers from the catalogue');
+        $this->assertSame(0, MessageRecommendation::query()->count());
     }
 
     public function test_recommended_offers_show_the_price_and_stock_of_the_moment_the_page_is_opened(): void
@@ -106,6 +118,75 @@ class CustomerAssistantTest extends TestCase
 
         $this->colaAtMart->update(['status' => 'archived']);
         $this->get($this->page())->assertSee('This offer is no longer on sale.')->assertDontSee('BDT 45.00');
+    }
+
+    public function test_live_lists_keep_their_items_details_and_directions_with_a_model_configured(): void
+    {
+        $model = $this->useModel(FakeAnswerGenerator::answering('Here is one suggestion.'));
+
+        $this->send('Where can I get a cold drink?')->assertRedirect($this->page().'#latest');
+        $this->send('Which shops are open now?')->assertRedirect($this->page().'#latest');
+        $this->send('Where is the prayer room?')->assertRedirect($this->page().'#latest');
+
+        $this->assertSame([], $model->requests);
+        $this->get($this->page())->assertOk()
+            ->assertSee('Cola Soft Drink at Fresh Mart: BDT 40.00, available now.')
+            ->assertSee('Mineral Water at Fresh Mart: BDT 20.00, currently unavailable.')
+            ->assertSee('Fresh Mart (Groceries): Ground Floor, unit G-02. Open now.')
+            ->assertSee('Prayer Room (Prayer room): First Floor (F1), Near Book Nook.')
+            ->assertSee('Directions to Prayer Room')
+            ->assertDontSee('Here is one suggestion.');
+    }
+
+    public function test_conversational_bangla_questions_find_the_relevant_public_faqs(): void
+    {
+        $this->send('ওয়াইফাই কীভাবে ব্যবহার করব?')->assertRedirect($this->page().'#latest');
+        $this->send('পার্কিং করতে কত টাকা লাগে?')->assertRedirect($this->page().'#latest');
+
+        $this->get($this->page())->assertOk()
+            ->assertSeeInOrder(['Connect to the network HM-Guest', 'Parking costs BDT 30', 'Visitor FAQ'])
+            ->assertDontSee('This may not answer your question.');
+        $this->assertSame(2, MessageCitation::query()->count());
+    }
+
+    public function test_a_charger_over_the_visitors_budget_is_clearly_labelled_and_has_its_own_card(): void
+    {
+        $charger = $this->offer($this->mart, 'USB-C Charger', 'Phone Accessories', 'Phone charger.', '1350.00');
+        $this->offer($this->cafe, 'Travel Charger', 'Phone Accessories', 'Sold out.', '1200.00', ['availability_status' => 'unavailable']);
+        $this->offer($this->cafe, 'Screen Protector', 'Phone Accessories', 'For phones.', '300.00');
+
+        $this->send('Where can I buy a phone charger under 1000 taka?')->assertRedirect($this->page().'#latest');
+
+        $page = $this->get($this->page())->assertOk()
+            ->assertSee('I couldn’t find a match within BDT 1,000. If your budget is flexible, here’s the closest option I found.')
+            ->assertSeeInOrder(['USB-C Charger', 'Fresh Mart', 'BDT 1,350.00', 'Above your BDT 1,000 budget', 'Directions to Fresh Mart', 'Sources (1)'])
+            ->assertDontSee('Screen Protector')
+            ->assertDontSee('Travel Charger');
+        $this->assertSame(1, substr_count($page->getContent(), 'Directions to Fresh Mart'));
+        $this->assertSame([$charger->getKey()], MessageRecommendation::query()->pluck('shop_product_id')->all());
+    }
+
+    public function test_can_i_buy_answers_yes_for_available_matches_without_changing_the_budget_fallback(): void
+    {
+        $charger = $this->offer($this->mart, 'USB-C Charger', 'Phone Accessories', 'Phone charger.', '1350.00');
+
+        $this->send('Can I buy charger under 100?')->assertRedirect($this->page().'#latest');
+        $this->get($this->page())->assertOk()
+            ->assertSee('I couldn’t find a match within BDT 100. If your budget is flexible, here’s the closest option I found.')
+            ->assertSee('Above your BDT 100 budget')
+            ->assertDontSee('Yes. Here');
+
+        $charger->update(['availability_status' => 'unavailable']);
+        $this->send('Can I buy charger under 1400?')->assertRedirect($this->page().'#latest');
+        $this->get($this->page())->assertOk()->assertSee('Currently unavailable')->assertDontSee('Yes. Here');
+
+        $charger->update(['availability_status' => 'available']);
+        $this->send('Can I buy charger under 1400?')->assertRedirect($this->page().'#latest');
+        $this->get($this->page())->assertOk()->assertSee('Yes. Here’s an option.');
+
+        $this->offer($this->cafe, 'Travel Charger', 'Phone Accessories', 'Phone charger.', '1200.00');
+        $this->send('Can I buy charger under 1400?')->assertRedirect($this->page().'#latest');
+        $this->get($this->page())->assertOk()->assertSee('Yes. Here are the options.');
     }
 
     public function test_a_source_that_was_withdrawn_or_changed_is_marked_when_the_conversation_is_shown_again(): void
@@ -279,7 +360,8 @@ class CustomerAssistantTest extends TestCase
         $this->assertSame('gemini', $answer->meta['driver']);
         $this->assertContains('Cafe Brew', array_column($answer->meta['handoffs'], 'label'));
         $this->get($this->page())
-            ->assertSee('Worded by an AI model from the sources')
+            ->assertDontSee('Worded by an AI model from the sources')
+            ->assertSee('Sources (1)')
             ->assertSee('Directions to Cafe Brew')
             ->assertSee(route('assistant.go', ['publicMall' => 'harbour-mall', 'type' => 'shop', 'id' => $this->cafe->getKey()]), false);
     }
@@ -311,7 +393,7 @@ class CustomerAssistantTest extends TestCase
         $this->send('Can I land a helicopter on the roof?');
 
         $this->assertSame([], $model->requests);
-        $this->assertStringStartsWith('I could not find that', ChatMessage::query()->orderByDesc('sequence_no')->first()->content);
+        $this->assertStringStartsWith('I couldn’t find that', ChatMessage::query()->orderByDesc('sequence_no')->first()->content);
     }
 
     public function test_when_the_model_says_the_sources_do_not_answer_the_visitor_is_told_so(): void
@@ -322,7 +404,7 @@ class CustomerAssistantTest extends TestCase
 
         $answer = ChatMessage::query()->orderByDesc('sequence_no')->first();
         $this->assertSame('no_answer', $answer->meta['outcome']);
-        $this->assertStringStartsWith('I could not find that in the mall\'s information, so I will not guess.', $answer->content);
+        $this->assertStringStartsWith('I couldn’t find that in the mall information I have.', $answer->content);
         $this->assertSame(0, MessageCitation::query()->count());
     }
 
