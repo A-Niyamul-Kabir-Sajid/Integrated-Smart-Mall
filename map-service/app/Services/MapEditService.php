@@ -1178,7 +1178,7 @@ class MapEditService
     // ------------------------------------------------------------------
 
     /**
-     * @return array<string, array{status: string, reason: string|null, changed_at: string|null}>
+     * @return array<string, array{reason: string|null, changed_at: string|null, from: array, to: array}>
      */
     private function closedEdges(MallMap $map): array
     {
@@ -1186,25 +1186,36 @@ class MapEditService
             ->join('map_nodes as a', 'a.id', '=', 'e.from_node_id')
             ->join('map_nodes as b', 'b.id', '=', 'e.to_node_id')
             ->where('e.mall_map_id', $map->id)->where('e.status', 'closed')
-            ->get(['a.node_code as from_code', 'b.node_code as to_code', 'e.closed_reason', 'e.status_changed_at'])
-            ->mapWithKeys(fn (object $edge): array => [$edge->from_code.'|'.$edge->to_code => ['status' => 'closed', 'reason' => $edge->closed_reason, 'changed_at' => $edge->status_changed_at]])
+            ->get(['a.node_code as from_code', 'b.node_code as to_code', 'a.floor_code as from_floor', 'a.x_m as from_x', 'a.y_m as from_y',
+                'b.floor_code as to_floor', 'b.x_m as to_x', 'b.y_m as to_y', 'e.closed_reason', 'e.status_changed_at'])
+            ->mapWithKeys(fn (object $edge): array => [$edge->from_code.'|'.$edge->to_code => [
+                'reason' => $edge->closed_reason, 'changed_at' => $edge->status_changed_at,
+                'from' => [$edge->from_floor, $edge->from_x, $edge->from_y],
+                'to' => [$edge->to_floor, $edge->to_x, $edge->to_y],
+            ]])
             ->all();
     }
 
     /**
-     * @param  array<string, array{status: string, reason: string|null, changed_at: string|null}>  $closed
+     * @param  array<string, array{reason: string|null, changed_at: string|null, from: array, to: array}>  $closed
      */
     private function restoreClosures(MallMap $map, array $closed, bool $requireAll = false): void
     {
         if ($closed === []) {
             return;
         }
-        $codes = DB::table('map_nodes')->where('mall_map_id', $map->id)->pluck('id', 'node_code');
+        $nodes = DB::table('map_nodes')->where('mall_map_id', $map->id)
+            ->get(['id', 'node_code', 'floor_code', 'x_m', 'y_m'])->keyBy('node_code');
         foreach ($closed as $pair => $status) {
             [$from, $to] = explode('|', $pair, 2);
             $restored = 0;
-            if (isset($codes[$from], $codes[$to])) {
-                $restored = DB::table('map_edges')->where('mall_map_id', $map->id)->where('from_node_id', $codes[$from])->where('to_node_id', $codes[$to])
+            $a = $nodes->get($from);
+            $b = $nodes->get($to);
+            if ($a && $b) {
+                if ($requireAll && ([$a->floor_code, $a->x_m, $a->y_m] !== $status['from'] || [$b->floor_code, $b->x_m, $b->y_m] !== $status['to'])) {
+                    throw new InvalidArgumentException("This edit would move the closed walkway from {$from} to {$to}. Reopen it before moving that segment.");
+                }
+                $restored = DB::table('map_edges')->where('mall_map_id', $map->id)->where('from_node_id', $a->id)->where('to_node_id', $b->id)
                     ->update(['status' => 'closed', 'closed_reason' => $status['reason'], 'status_changed_at' => $status['changed_at']]);
             }
             if ($requireAll && $restored === 0) {
