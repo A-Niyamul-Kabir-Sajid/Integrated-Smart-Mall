@@ -864,7 +864,7 @@ class MapEditService
                 'facility_type' => $point->facility_type,
                 'checkpoint_code' => $point->checkpoint_code,
                 'qr' => $point->qr,
-                'height_m' => $point->height_m,
+                'height_m' => $point->height_m ?? ($point->qr === null ? null : $point->qr['z_m'] - $point->z_m),
             ]);
             $copied++;
         }
@@ -947,6 +947,11 @@ class MapEditService
                 'map_node_id' => $nodeId,
             ]);
         } elseif ($point->kind === 'checkpoint') {
+            $qr = $point->qr;
+            $height = $point->height_m ?? $qr['marker_height_m'] ?? ($qr['z_m'] - $point->z_m);
+            $qr['z_m'] = round($elevation + $height, 3);
+            $qr['marker_height_m'] = $height;
+            $point->forceFill(['qr' => $qr, 'z_m' => $elevation, 'height_m' => $height]);
             DB::table('map_checkpoint_anchors')->insert($owner + [
                 'checkpoint_code' => $point->checkpoint_code,
                 'label' => mb_substr($point->name, 0, 160),
