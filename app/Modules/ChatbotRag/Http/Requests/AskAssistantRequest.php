@@ -29,6 +29,7 @@ class AskAssistantRequest extends FormRequest
     {
         return [
             'message' => ['required', 'string', 'max:'.(int) config('assistant.max_message_length', 500)],
+            'submission_id' => ['sometimes', 'required', 'uuid'],
         ];
     }
 

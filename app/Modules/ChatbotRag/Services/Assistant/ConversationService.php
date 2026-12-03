@@ -79,14 +79,27 @@ class ConversationService
         return $conversation;
     }
 
+    public function answerForSubmission(Conversation $conversation, string $submissionId): ?ChatMessage
+    {
+        return ChatMessage::query()->where('conversation_id', $conversation->getKey())
+            ->where('role', MessageRole::Assistant->value)
+            ->where('meta->submission_id', $submissionId)
+            ->first();
+    }
+
     /**
      * Appends the question and its answer, with the chunks the answer cites and the listings it
      * recommends, in one transaction.
      */
-    public function record(Conversation $conversation, AssistantReplyData $reply): ChatMessage
+    public function record(Conversation $conversation, AssistantReplyData $reply, ?string $submissionId = null): ChatMessage
     {
-        return DB::transaction(function () use ($conversation, $reply): ChatMessage {
+        return DB::transaction(function () use ($conversation, $reply, $submissionId): ChatMessage {
             Conversation::query()->whereKey($conversation->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($submissionId !== null && ($existing = $this->answerForSubmission($conversation, $submissionId)) !== null) {
+                return $existing;
+            }
+
             $next = ChatMessage::query()->where('conversation_id', $conversation->getKey())->count();
 
             ChatMessage::query()->create([
@@ -103,7 +116,7 @@ class ConversationService
                 'role' => MessageRole::Assistant,
                 'content' => $reply->text,
                 'model_label' => $reply->modelLabel,
-                'meta' => $reply->meta,
+                'meta' => $submissionId === null ? $reply->meta : [...$reply->meta, 'submission_id' => $submissionId],
                 'created_at' => now(),
             ]);
 

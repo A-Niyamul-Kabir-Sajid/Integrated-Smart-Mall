@@ -5,6 +5,7 @@ namespace Tests\Feature\Modules\ChatbotRag\Http;
 use App\Modules\AccountsAccess\Models\User;
 use App\Modules\ChatbotRag\Enums\AccessScope;
 use App\Modules\ChatbotRag\Exceptions\GenerationUnavailable;
+use App\Modules\ChatbotRag\Models\AssistantInteraction;
 use App\Modules\ChatbotRag\Models\ChatMessage;
 use App\Modules\ChatbotRag\Models\Conversation;
 use App\Modules\ChatbotRag\Models\KnowledgeDocument;
@@ -83,6 +84,35 @@ class CustomerAssistantTest extends TestCase
         $this->assertSame(1, Conversation::query()->count());
         $this->assertSame([0, 1, 2, 3], ChatMessage::query()->orderBy('sequence_no')->pluck('sequence_no')->all());
         $this->get($this->page())->assertSeeInOrder(['What does parking cost?', 'Parking costs BDT 30', 'Is there free Wi-Fi?', 'Connect to the network HM-Guest']);
+    }
+
+    public function test_reposting_a_form_creates_one_reply_but_a_fresh_form_can_repeat_the_question(): void
+    {
+        $model = $this->useModel(FakeAnswerGenerator::answering('Parking costs BDT 30 for the first two hours.'));
+        $question = 'What does parking cost?';
+        $url = route('assistant.messages.store', ['publicMall' => 'harbour-mall']);
+
+        $firstPage = $this->get($this->page())->assertOk()->getContent();
+        preg_match_all('/name="submission_id" value="([^"]+)"/', $firstPage, $firstFields);
+        $this->assertCount(5, $firstFields[1]);
+        $this->assertCount(1, array_unique($firstFields[1]));
+
+        $data = ['message' => $question, 'submission_id' => $firstFields[1][0]];
+        $this->post($url, $data)->assertRedirect($this->page().'#latest');
+        $this->post($url, $data)->assertRedirect($this->page().'#latest');
+
+        $this->assertCount(1, $model->requests);
+        $this->assertSame(2, ChatMessage::query()->count());
+        $this->assertSame(1, AssistantInteraction::query()->count());
+
+        $freshPage = $this->get($this->page())->assertOk()->assertSee('Parking costs BDT 30')->getContent();
+        preg_match('/name="submission_id" value="([^"]+)"/', $freshPage, $freshField);
+        $this->assertNotEmpty($freshField[1]);
+        $this->assertNotSame($data['submission_id'], $freshField[1]);
+
+        $this->post($url, ['message' => $question, 'submission_id' => $freshField[1]])->assertRedirect($this->page().'#latest');
+        $this->assertCount(2, $model->requests);
+        $this->assertSame(4, ChatMessage::query()->count());
     }
 
     public function test_a_question_nothing_answers_shows_no_guess_and_directions_to_the_information_desk(): void
