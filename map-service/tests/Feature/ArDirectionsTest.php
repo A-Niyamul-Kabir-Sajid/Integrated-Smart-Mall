@@ -8,7 +8,9 @@ use App\Models\MallMap;
 use App\Models\User;
 use App\Services\ApiKeyIssuer;
 use App\Services\CheckpointRegistry;
+use App\Services\MapEditService;
 use App\Services\MapPublisher;
+use Database\Factories\MallMapFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -167,6 +169,36 @@ class ArDirectionsTest extends TestCase
             ->assertSee('Print signs at real size')
             ->assertSee('data-width-cm="18"', false)
             ->assertSee('the black square is 18 cm wide. Hang it upright on floor G with its centre 1.40 m above the floor', false);
+    }
+
+    public function test_a_copied_wall_marker_follows_its_new_floor_elevation(): void
+    {
+        app(MapEditService::class)->createPoint($this->map, [
+            'kind' => 'checkpoint', 'floor_code' => '1', 'x' => 7, 'y' => 10,
+            'name' => 'Landing', 'checkpoint_code' => '1-C99', 'qr_yaw' => 90,
+        ]);
+        $package = MallMapFactory::pilotPackage();
+        foreach ($package['floors'] as &$floor) {
+            if ($floor['floor_code'] === '1') {
+                $floor['elevation_m'] += 1;
+            }
+        }
+        foreach ($package['nodes'] as &$node) {
+            if ($node['floor_code'] === '1') {
+                $node['z_m'] += 1;
+            }
+        }
+        foreach ($package['checkpoints'] as &$checkpoint) {
+            if ($checkpoint['floor_code'] === '1') {
+                $checkpoint['qr']['z_m'] += 1;
+            }
+        }
+        $version = $this->pilotMap(overrides: $package);
+        $codes = $this->withHeader('X-Embed-Token', $this->embedToken($version))
+            ->getJson(route('embed.data', $version))->assertOk()->json('data.qr_codes');
+        $marker = collect($codes)->firstWhere('checkpoint_code', '1-C99');
+        $this->assertEquals(1.4, $marker['qr']['height']);
+        $this->assertEquals(7.4, $marker['qr']['z']);
     }
 
     public function test_the_map_data_says_where_each_active_qr_code_hangs(): void

@@ -298,3 +298,7 @@ For the arrow check, lay a tape line on the floor along a straight piece of the 
 ## Result
 
 Date: ____  Tester: ____  Phone and Chrome version: ____  Pass / Fail: ____  Notes: ____
+
+### A revised floor level
+
+As the map administrator at <http://127.0.0.1:8100/admin/maps>, open **Points and paths** on the test map. On floor **1**, add a QR named **Landing** with code **1-C99**, x **7**, y **10**, facing **90**, height **1.4**. Import a revised copy of the setup package for the same mall with floor 1, its nodes and its exported wall codes raised by **1 m**, and publish. Open <http://127.0.0.1:8000/malls/niagara-city-mall/map> as a visitor. In the browser Network panel inspect the embed data response, then find **1-C99** in **qr_codes**. Its printed height must still read 1.4 m and its world z must equal the revised floor elevation plus 1.4 m. The old world elevation is a failure. Automated coverage is in ArDirectionsTest.
