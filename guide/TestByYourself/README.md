@@ -59,6 +59,7 @@ Every account password is `password`. The app runs at <http://127.0.0.1:8000>.
 | [48_map_service_look](48_map_service_look.md) | Map service look: the indoor layout in dark ember colours (near-black with orange glows and accents) on the sign-in page, admin pages with the sidebar, raw scans, the API docs, the 3D editor (orange walkways on a dark scene, white label tags) and the visitor's embedded map (orange route); phone widths and tool placement; the cyberpunk theme gone; printing stays plain | EPIC-15 |
 | [49_map_hide_and_hours](49_map_hide_and_hours.md) | Map service: hide signs, advertisements, shop doors, facilities and points; opening hours (always on, one time, every day, weekly, per day of the week), hide or show as closed outside them, the mall's time zone; what visitors, apps and routes see; the editor's back arrow and title link | EPIC-15 |
 | [50_map_admin_maps_page](50_map_admin_maps_page.md) | Map service Maps page: import a `.glb` scan as a draft map (name from the file, editable), rename with unique names, search, each map's QR codes and closures from its row (no Points and paths, Raw scans or QR codes section), every walkway on the Closures page with Close and Reopen | EPIC-15 |
+| [51_map_api_keys](51_map_api_keys.md) | Map service API keys for chosen maps: create with maps, mall name, abilities, expiry and sites; a key reaches only its maps, several keys share a map; rename, change maps and abilities, extend without a new key, revoke and re-issue, copy on click; the malls given each map on the Maps page | EPIC-15 |
 
 ## Helpers
 

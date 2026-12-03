@@ -6,6 +6,7 @@ use Database\Factories\MallMapFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
@@ -154,11 +155,25 @@ class MallMap extends Model
     }
 
     /**
-     * The published map of a Smart Mall app mall, if any.
+     * The API keys granted this map (ISM-194, D-030), in the order they were
+     * granted. Keys from before grants reach every map and are not listed.
+     *
+     * @return BelongsToMany<ApiKey, $this>
      */
-    public static function publishedFor(string $mallRef): ?self
+    public function apiKeys(): BelongsToMany
     {
-        return self::query()->where('mall_ref', $mallRef)->where('status', 'published')->first();
+        return $this->belongsToMany(ApiKey::class, 'api_key_map')->withTimestamps()->orderByPivot('created_at')->orderBy('api_keys.id');
+    }
+
+    /**
+     * The published map of a Smart Mall app mall, if any; with $key, only
+     * when that key may use it.
+     */
+    public static function publishedFor(string $mallRef, ?ApiKey $key = null): ?self
+    {
+        $map = self::query()->where('mall_ref', $mallRef)->where('status', 'published')->first();
+
+        return $map === null || ($key !== null && ! $key->allows($map)) ? null : $map;
     }
 
     public function isPublished(): bool

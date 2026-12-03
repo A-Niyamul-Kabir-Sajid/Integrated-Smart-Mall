@@ -170,7 +170,8 @@ class AdminTest extends TestCase
 
     public function test_an_admin_creates_a_key_sees_it_once_and_revokes_it(): void
     {
-        $response = $this->actingAs($this->admin)->post('/admin/api-keys', ['name' => 'Smart Mall app', 'abilities' => ['maps:read'], 'expires_in_days' => 30]);
+        $map = MallMap::factory()->create();
+        $response = $this->actingAs($this->admin)->post('/admin/api-keys', ['name' => 'Smart Mall app', 'maps' => [$map->id], 'abilities' => ['maps:read'], 'expires_in_days' => 30]);
         $plain = session('new_key');
 
         $response->assertRedirect('/admin/api-keys');
@@ -186,7 +187,7 @@ class AdminTest extends TestCase
         $this->assertNotNull($key->fresh()->revoked_at);
         $this->withToken($plain)->getJson('/api/v1/maps')->assertUnauthorized();
 
-        $this->actingAs($this->admin)->post('/admin/api-keys', ['name' => 'Bad', 'abilities' => ['admin:all']])->assertSessionHasErrors('abilities.0');
+        $this->actingAs($this->admin)->post('/admin/api-keys', ['name' => 'Bad', 'maps' => [$map->id], 'abilities' => ['admin:all']])->assertSessionHasErrors('abilities.0');
     }
 
     public function test_the_admin_command_creates_and_resets_an_administrator(): void

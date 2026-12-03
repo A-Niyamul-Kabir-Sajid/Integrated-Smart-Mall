@@ -35,13 +35,13 @@
 <h2 id="start">Getting started</h2>
 <ol>
     <li>An administrator of this service imports a map (a <code>.glb</code> scan on the Maps page, or a Blender package with <code>php artisan map:import</code>), sets its <b>mall</b> to the Smart Mall app's mall slug (for example <code>kuet-city-mall</code>) and publishes it. A mall has at most one published map; publishing a new one replaces the old one at once.</li>
-    <li>The administrator creates an <b>API key</b> for your app on the API keys page, with the abilities it needs and the web origins allowed to show the embedded map (for example <code>http://127.0.0.1:8000</code>). The key is shown once.</li>
+    <li>The administrator creates an <b>API key</b> for your mall on the API keys page, with the maps it may use, the abilities it needs and the web origins allowed to show the embedded map (for example <code>http://127.0.0.1:8000</code>). The key is shown once.</li>
     <li>Your server keeps the key (never put it in a web page) and calls this API. To show the map to a visitor, your server asks for an <a href="#embed">embed link</a> and puts it in an <code>&lt;iframe&gt;</code>.</li>
 </ol>
 <pre><code>curl -H "Authorization: Bearer ism_..." {{ $base }}/malls/kuet-city-mall</code></pre>
 
 <h2 id="auth">Keys and abilities</h2>
-<p>Send the key as <code>Authorization: Bearer ism_...</code> or <code>X-Api-Key: ism_...</code>. The key is checked before anything else, so a wrong key learns nothing about which maps exist. Only published maps are visible.</p>
+<p>Send the key as <code>Authorization: Bearer ism_...</code> or <code>X-Api-Key: ism_...</code>. The key is checked before anything else, so a wrong key learns nothing about which maps exist. Only published maps are visible, and only those given to your key: any other map answers 404 as if it did not exist. Several keys can be given the same map; they all read the same map, navigation and places. Changing a key's name, maps, abilities or expiry on the API keys page keeps the same key.</p>
 <x-scroll-table label="API key abilities">
     <thead><tr><th>Ability</th><th>Allows</th></tr></thead>
     <tbody>
@@ -184,7 +184,7 @@ window.addEventListener('message', (event) => {
     <tbody>
         <tr><td>401</td><td>No key, or a key that is unknown, revoked or expired</td></tr>
         <tr><td>403</td><td>The key lacks the ability; or a tampered or expired embed link</td></tr>
-        <tr><td>404</td><td>Unknown or unpublished map, a mall without a published map, an unknown QR code</td></tr>
+        <tr><td>404</td><td>Unknown or unpublished map, a map not given to the key, a mall without a published map (or whose map is not given to the key), an unknown QR code</td></tr>
         <tr><td>409, 410</td><td>A QR code not on the current map, or retired</td></tr>
         <tr><td>422</td><td>Validation failed (<code>errors</code> per field), with <code>reason</code> <code>unknown_place</code>, <code>unreachable</code>, <code>closed</code> (the destination is hidden, or closed now and hidden when closed) or <code>no_origins</code> where it applies</td></tr>
         <tr><td>429</td><td>Too many requests: {{ $perMinute }} per minute per key</td></tr>

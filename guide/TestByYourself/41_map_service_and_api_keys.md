@@ -99,13 +99,13 @@ Account (map service only): `admin@map.test`, password `password`, sign in at <h
 
 **Expect:** "“Test corridor” is now visible through the API." The status is **published**.
 
-2. Open **API keys**. Name `Smart Mall app`, leave only `maps:read` ticked, empty expiry, click **Create key**.
+2. Open **API keys**. Under **Maps this key may use** tick `Test corridor`, Mall name `Smart Mall app`, leave only `maps:read` ticked, empty expiry, click **Create key**.
 
-**Expect:** a box "Your new key" showing `ism_` plus 40 characters. Copy it into Notepad.
+**Expect:** a box "Your new key" showing `ism_` plus 40 characters. Click the key: it is copied. Paste it into Notepad.
 
 3. Reload the page.
 
-**Expect:** the key is **not** shown again; the table lists "Smart Mall app", `ism_` plus 8 more characters and …, **active**, `maps:read`.
+**Expect:** the key is **not** shown again; the table lists "Smart Mall app", `ism_` plus 8 more characters and …, **active**, "never expires", the map `Test corridor` with **Open map**, and `maps:read` ticked.
 
 ### 5. Call the API
 

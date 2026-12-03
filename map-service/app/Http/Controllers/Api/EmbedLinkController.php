@@ -36,10 +36,12 @@ class EmbedLinkController extends Controller
             'minutes' => ['nullable', 'integer', 'between:1,60'],
         ]);
 
+        /** @var ApiKey $key */
+        $key = $request->attributes->get('api_key');
         $map = isset($data['map_id'])
             ? MallMap::query()->whereKey($data['map_id'])->where('status', 'published')->first()
-            : MallMap::publishedFor((string) $data['mall_ref']);
-        if ($map === null) {
+            : MallMap::publishedFor((string) $data['mall_ref'], $key);
+        if ($map === null || ! $key->allows($map)) {
             return response()->json(['message' => 'There is no published map for this mall.', 'reason' => 'no_map'], 404);
         }
 
@@ -48,8 +50,6 @@ class EmbedLinkController extends Controller
             foreach ($data['to'] ?? [] as $index => $place) {
                 $this->embeds->assertPlaceSyntax($place, "to.{$index}");
             }
-            /** @var ApiKey $key */
-            $key = $request->attributes->get('api_key');
             $link = $this->embeds->link($key, $map, [
                 'from' => $data['from'] ?? null,
                 'to' => array_values($data['to'] ?? []),

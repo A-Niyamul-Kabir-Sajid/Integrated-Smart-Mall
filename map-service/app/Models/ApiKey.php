@@ -3,14 +3,20 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Carbon;
 
 /**
  * A key another app uses to call /api/v1. Only the SHA-256 hash of the key is
  * stored; the prefix is kept so people can tell keys apart.
  *
+ * The name is the mall (or app) the key was given to. A key reaches only the
+ * maps granted to it (ISM-194, D-030); every key granted a map uses the same
+ * map. A key with no grants is from before grants and reaches every map.
+ *
  * @property int $id
- * @property string $name
+ * @property string $name the mall or app the key was given to (the "mall name")
  * @property string $prefix
  * @property string $key_hash
  * @property list<string> $abilities
@@ -18,6 +24,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $last_used_at
  * @property Carbon|null $expires_at
  * @property Carbon|null $revoked_at
+ * @property int|null $reissued_from_id the revoked key this one replaces
  */
 class ApiKey extends Model
 {
@@ -27,9 +34,12 @@ class ApiKey extends Model
         'graph:write' => 'Close and reopen walkways of published maps',
     ];
 
-    protected $fillable = ['name', 'prefix', 'key_hash', 'abilities', 'allowed_origins', 'last_used_at', 'expires_at', 'revoked_at'];
+    protected $fillable = ['name', 'prefix', 'key_hash', 'abilities', 'allowed_origins', 'last_used_at', 'expires_at', 'revoked_at', 'reissued_from_id'];
 
     protected $hidden = ['key_hash'];
+
+    /** @var list<string>|null the granted map ids, loaded once per request */
+    private ?array $grantedMapIds = null;
 
     /**
      * @return array<string, string>
@@ -45,6 +55,24 @@ class ApiKey extends Model
         ];
     }
 
+    /**
+     * The maps this key may use, in the order they were granted.
+     *
+     * @return BelongsToMany<MallMap, $this>
+     */
+    public function maps(): BelongsToMany
+    {
+        return $this->belongsToMany(MallMap::class, 'api_key_map')->withTimestamps()->orderByPivot('created_at')->orderBy('mall_maps.name');
+    }
+
+    /**
+     * @return BelongsTo<ApiKey, $this>
+     */
+    public function reissuedFrom(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'reissued_from_id');
+    }
+
     public static function hashOf(string $plainKey): string
     {
         return hash('sha256', $plainKey);
@@ -53,6 +81,16 @@ class ApiKey extends Model
     public function isActive(): bool
     {
         return $this->revoked_at === null && ($this->expires_at === null || $this->expires_at->isFuture());
+    }
+
+    public function isRevoked(): bool
+    {
+        return $this->revoked_at !== null;
+    }
+
+    public function isExpired(): bool
+    {
+        return $this->expires_at !== null && ! $this->expires_at->isFuture();
     }
 
     /**
@@ -66,5 +104,48 @@ class ApiKey extends Model
     public function can(string $ability): bool
     {
         return in_array($ability, $this->abilities, true);
+    }
+
+    /**
+     * Ids of the maps granted to this key; empty for a key that reaches every map.
+     *
+     * @return list<string>
+     */
+    public function grantedMapIds(): array
+    {
+        return $this->grantedMapIds ??= $this->maps()->pluck('mall_maps.id')->all();
+    }
+
+    /**
+     * Whether this key reaches every map (a key from before grants).
+     */
+    public function reachesEveryMap(): bool
+    {
+        return $this->grantedMapIds() === [];
+    }
+
+    /**
+     * Whether this key may use $map.
+     */
+    public function allows(MallMap $map): bool
+    {
+        return $this->allowsId($map->id);
+    }
+
+    /**
+     * Whether this key may use the map with id $mapId.
+     */
+    public function allowsId(string $mapId): bool
+    {
+        return $this->reachesEveryMap() || in_array($mapId, $this->grantedMapIds(), true);
+    }
+
+    /**
+     * Forget the granted maps loaded for this request (after they change).
+     */
+    public function forgetGrants(): void
+    {
+        $this->grantedMapIds = null;
+        $this->unsetRelation('maps');
     }
 }
