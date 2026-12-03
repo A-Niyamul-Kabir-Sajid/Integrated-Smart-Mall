@@ -1,8 +1,8 @@
 # 44 The first real scan as the demo mall's ground floor (demo markers)
 
 **Covers:** EPIC-05 Maps & Navigation, Jira ISM-57, `tools/blender/samples/pilot_ground_markers.py`, the map service and the Smart Mall app's Map page (decisions D-019, D-020, D-021)
-**Automated tests:** none for this file's data: the scan is not in git (`tools/blender/work/` is ignored). The pipeline, import, routes and Map page it uses are covered by `tests/Blender/test_ism_map.py`, `map-service/tests/Feature/*` and `tests/Feature/Modules/MapsNavigation/*`.
-**Needs:** nothing else; this file is self-contained, but it needs the scan file `tools/blender/work/scans/Scaniverse 2026-11-22 151619.glb` on your computer (ask the team for it; it is not in git because it shows a real interior)
+**Automated tests:** none for this file's data: the scan is stored locally in the map service's ignored private storage. The pipeline, import, routes and Map page it uses are covered by `tests/Blender/test_ism_map.py`, `map-service/tests/Feature/*` and `tests/Feature/Modules/MapsNavigation/*`.
+**Needs:** nothing else; this file is self-contained, but it needs the scan file `map-service/storage/app/private/scans/Scaniverse 2026-11-22 151619.glb` on your computer (ask the team for it; it is not in git because it shows a real interior)
 **Time:** about 25 minutes
 
 ## What you are proving
@@ -12,7 +12,7 @@ The first real iPhone LiDAR scan becomes a routable ground floor: the pipeline p
 ## Setup
 
 1. PHP 8.3 or newer, Composer, Node, Chrome or Edge, and Blender 4.2 or newer at `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` (if missing: `winget install --id BlenderFoundation.Blender`).
-2. The scan file at `tools/blender/work/scans/Scaniverse 2026-11-22 151619.glb`.
+2. The scan file at `map-service/storage/app/private/scans/Scaniverse 2026-11-22 151619.glb`.
 3. Map service, in the project folder (`migrate:fresh` **deletes the map service's own data**):
 
 ```powershell
@@ -33,6 +33,14 @@ Accounts: visitors need none. Map service administrator: `admin@map.test`, passw
 
 ## Steps
 
+### Open the original scans in the map service
+
+1. With the map service running, sign in at <http://127.0.0.1:8100/login> as the seeded local administrator `admin@map.test` with password `password`. Open <http://127.0.0.1:8100/admin/maps>. Under **Raw scans**, select `Scaniverse 2026-11-22 151619.glb`. Expect the corridor to appear in 3D. Drag to rotate and scroll to zoom.
+2. If `2 floor with stairs demo.glb` is also present in `map-service/storage/app/private/scans/`, return to <http://127.0.0.1:8100/admin/maps> and select it. Expect the stairs scan to open before any Blender export or package import.
+3. In a signed-out window, visit <http://127.0.0.1:8100/admin/scans/Scaniverse%202026-11-22%20151619.glb/model>. Expect a redirect to sign-in. As the signed-in administrator, visit <http://127.0.0.1:8100/admin/scans/Missing.glb>. Expect HTTP 404.
+
+Automatic coverage for listing, previewing and serving private scans is in `map-service/tests/Feature/AdminTest.php`.
+
 ### 1. Prepare the scan and draft the graph
 
 In PowerShell, in the project folder:
@@ -41,7 +49,7 @@ In PowerShell, in the project folder:
 $blender = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
 $work = "tools/blender/work/real-ground"
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
-& $blender -b --factory-startup -P tools/blender/ism_map.py -- prepare --blend $work/mall.blend --scan "tools/blender/work/scans/Scaniverse 2026-11-22 151619.glb" --floor G --elevation 0 --name "Ground floor"
+& $blender -b --factory-startup -P tools/blender/ism_map.py -- prepare --blend $work/mall.blend --scan "map-service/storage/app/private/scans/Scaniverse 2026-11-22 151619.glb" --floor G --elevation 0 --name "Ground floor"
 & $blender -b --factory-startup -P tools/blender/ism_map.py -- draft-graph --blend $work/mall.blend --floor G
 ```
 
