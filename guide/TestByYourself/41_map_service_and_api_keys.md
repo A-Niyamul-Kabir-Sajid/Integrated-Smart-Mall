@@ -67,11 +67,11 @@ Account (map service only): `admin@map.test`, password `password`, sign in at <h
 
 1. Click **Open 3D editor** for Test corridor.
 
-**Expect:** the address becomes <http://127.0.0.1:8100/viewer/index.html?map=...>. A grey 3D corridor with pillars and a red navigation line appears. On the left: "← Back to maps", "Every change is saved to the map service automatically".
+**Expect:** the address becomes <http://127.0.0.1:8100/viewer/index.html?map=...>. A grey 3D corridor with pillars and an orange navigation line appears. On the left: "← Back to maps", "Every change is saved to the map service automatically".
 
 2. Click **＋ Shop sign**, then click a pillar face or a corridor wall.
 
-**Expect:** a dark blue sign "Shop name" lies flat on the wall with a yellow outline. The "Selected" panel opens.
+**Expect:** a dark blue sign "Shop name" lies flat on the wall with a white outline. The "Selected" panel opens.
 
 3. Type `Cafe Aroma` in **Text**, `Coffee · Bakery` in **Second line**, `G-101` in **Shop unit code**.
 

@@ -24,7 +24,7 @@ php artisan serve --host=127.0.0.1 --port=8100
 
 Open <http://127.0.0.1:8100> and sign in as `admin@map.test` with password `password`. To add another administrator, run `php artisan map:admin you@example.com`.
 
-Every page uses the light indoor theme in `public/theme/indoor.css` (decision D-027; switched on by `body.indoor`): a sidebar of sections, white rounded cards and one blue accent, with outline icons from `public/theme/icons.svg` (`<x-icon name="map" />` in Blade). Its `:root` colour tokens are shared: the 3D editor draws its scene with the `--map-*` tokens, and the embedded map loads them for its own look in `public/embed/embed.css`.
+Every page uses the indoor theme in `public/theme/indoor.css` (layout from decision D-027, ember colours from D-028; switched on by `body.indoor`): a sidebar of sections, dark see-through rounded cards on a near-black background lit by orange glows, and one orange accent, with outline icons from `public/theme/icons.svg` (`<x-icon name="map" />` in Blade). Its `:root` colour tokens are shared: the 3D editor draws its scene with the `--map-*` tokens, the raw scan and the visitor's 3D view take their background and route colour from them (`public/embed/floor-scene.js`), and the embedded map loads them for its own look in `public/embed/embed.css`.
 
 ## Use it
 
