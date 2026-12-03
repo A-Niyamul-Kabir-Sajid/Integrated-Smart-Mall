@@ -3,10 +3,10 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="light">
+    <meta name="color-scheme" content="dark">
     <title>{{ $title ?? 'Map service' }} · ISM Map Service</title>
-    {{-- Every page uses the indoor theme (decision D-027). --}}
-    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=1">
+    {{-- Every page uses the indoor theme (decision D-027) in ember colours (D-028). --}}
+    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=2">
 </head>
 <body class="{{ trim('indoor '.($bodyClass ?? '')) }}">
 @auth

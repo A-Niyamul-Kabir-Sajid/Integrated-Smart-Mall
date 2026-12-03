@@ -68,7 +68,7 @@ Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` and open <http://12
 
 2. Click **Map** (<http://127.0.0.1:8000/malls/niagara-city-mall/map>).
 
-**Expect:** "Scan the QR code nearest to you to start from where you are, or choose your start below." and, in a frame, the map: **From** "Where are you?", **To** "Where to?", tabs **Ground floor** and **First floor**, the plan of the ground floor with grey walkways, green shop dots (G-101, G-201), the orange "Toilets G West" and blue "QR" dots, and zoom buttons. The steps panel says "Choose where you are and where to go."
+**Expect:** "Scan the QR code nearest to you to start from where you are, or choose your start below." and, in a frame, the map: **From** "Where are you?", **To** "Where to?", tabs **Ground floor** and **First floor**, the dark plan of the ground floor with brown walkways, green shop dots (G-101, G-201), the yellow "Toilets G West" and light blue "QR" dots, and zoom buttons. The steps panel says "Choose where you are and where to go."
 
 3. Right-click the map frame, **View frame source** (or open the page source with Ctrl+U) and search for `ism_`.
 
@@ -80,11 +80,11 @@ Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` and open <http://12
 
 1. In the frame choose From "Pillar P3 north row, south face (G)", To "Shop 1-105", click **Show route**.
 
-**Expect:** above the frame on the right and in the frame: "2 min · 72 m"; in the frame "Ground floor → First floor". A blue line runs from the green "You are here" dot to the escalator, with a purple **↑ First floor** label. Both floor tabs have a dot. Steps: Start at Pillar P3 north row, south face. · Walk 28 m. · **Take East Escalator Up to First floor.** · Walk 34 m. · Turn left and walk 3 m. · Arrive at Shop 1-105.
+**Expect:** above the frame on the right and in the frame: "2 min · 72 m"; in the frame "Ground floor → First floor". An orange line runs from the green "You are here" dot to the escalator, with a purple **↑ First floor** label. Both floor tabs have a dot. Steps: Start at Pillar P3 north row, south face. · Walk 28 m. · **Take East Escalator Up to First floor.** · Walk 34 m. · Turn left and walk 3 m. · Arrive at Shop 1-105.
 
 2. Click **↑ First floor** (or the **First floor** tab).
 
-**Expect:** the first-floor plan with the rest of the blue line ending at a red dot by shop 1-105.
+**Expect:** the first-floor plan with the rest of the orange line ending at a red dot by shop 1-105.
 
 3. Tick **Step-free** and click **Show route**.
 
