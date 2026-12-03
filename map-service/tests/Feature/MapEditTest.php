@@ -409,6 +409,68 @@ class MapEditTest extends TestCase
         $this->edits()->updatePoint($toilet, ['name' => 'Toilets G']);
     }
 
+    public function test_redrawing_keeps_names_and_closures_on_the_original_corners(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $path = $this->edits()->createPath($this->map, 'G', [[20, 3], [30, 3], [40, 3]]);
+        $middle = "W-{$path->key}-2";
+        $end = "W-{$path->key}-3";
+        $this->postJson(route('admin.maps.node-names', $this->map), ['node_code' => $middle, 'name' => 'East lobby'])->assertOk();
+        app(EdgeStatusService::class)->set($this->map, $middle, $end, 'closed', 'Repairs');
+        $url = route('admin.maps.paths.update', [$this->map, $path]);
+        $this->patchJson($url, ['points' => [[20, 3], [25, 3], [30, 3], [40, 3]]])->assertOk();
+        $this->artisan('map:rebuild-graph', ['map' => $this->map->id])->assertSuccessful();
+        $this->assertUnreachable("node:{$middle}", "node:{$end}");
+        $this->assertSame(10.0, $this->route('node:E-G-101', "node:{$middle}")['total']['length_m']);
+        $this->patchJson($url, ['points' => [[20, 3], [30, 3], [35, 3], [40, 3]]])
+            ->assertUnprocessable()->assertJsonValidationErrors('path');
+        $this->assertUnreachable("node:{$end}", "node:{$middle}");
+        $version = $this->pilotMap();
+        $this->assertEquals(30, $version->nodes()->where('node_code', $middle)->sole()->x_m);
+        $this->assertSame('East lobby', $version->nodeNames()->where('node_code', $middle)->sole()->name);
+    }
+
+    public function test_merging_in_reverse_selection_order_keeps_the_shared_named_corner(): void
+    {
+        $west = $this->edits()->createPath($this->map, 'G', [[20, 3], [30, 3]]);
+        $east = $this->edits()->createPath($this->map, 'G', [[30.2, 3], [40, 3]]);
+        $shared = "W-{$west->key}-2";
+        $end = "W-{$east->key}-2";
+        app(EdgeStatusService::class)->set($this->map, $shared, $end, 'closed', 'Repairs');
+        $this->edits()->mergePaths($east, $west);
+        $this->assertEquals(30, $this->map->nodes()->where('node_code', $shared)->sole()->x_m);
+        $this->assertUnreachable("node:{$shared}", "node:{$end}");
+    }
+
+    public function test_an_invalid_point_edit_reopens_only_its_own_form_and_fields(): void
+    {
+        $point = $this->point(['x' => 2, 'y' => 1]);
+        $page = route('admin.maps.end-points', $this->map);
+        $this->actingAs(User::factory()->create())->from($page)
+            ->patch(route('admin.maps.end-points.update', [$this->map, $point]), [
+                '_point_form' => $point->key, 'kind' => 'checkpoint', 'name' => 'Landing sign', 'x' => 10001, 'height' => 2.1,
+            ])->assertRedirect($page)->assertSessionHasErrors('x');
+        $html = $this->get($page)->assertOk()->getContent();
+        $document = new \DOMDocument;
+        $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($document);
+        $this->assertSame(1, $xpath->query('//input[@value="Landing sign"]')->length);
+        $form = '//details[@open]//form[@data-point-form]';
+        $this->assertSame(1, $xpath->query($form.'//input[@name="name" and @value="Landing sign"]')->length);
+        $this->assertSame(1, $xpath->query($form.'//label[@data-kind-field="checkpoint" and not(@hidden)]/input[@name="checkpoint_code"]')->length);
+        $this->assertSame(1, $xpath->query($form.'//label[@data-kind-field="facility" and @hidden]')->length);
+    }
+
+    public function test_import_respects_an_empty_published_edit_set(): void
+    {
+        $original = $this->point(['x' => 3, 'y' => 1]);
+        $current = $this->pilotMap();
+        $copy = $current->endPoints()->where('key', $original->key)->sole();
+        $this->actingAs(User::factory()->create())
+            ->deleteJson(route('admin.maps.end-points.destroy', [$current, $copy]))->assertNoContent();
+        $this->assertSame(0, $this->pilotMap()->endPoints()->count());
+    }
+
     public function test_editing_a_path_redraws_it_and_changes_its_flags(): void
     {
         $point = $this->point(['x' => 30.0, 'y' => 5.0]);

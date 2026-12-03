@@ -159,7 +159,7 @@ class PackageImporter
             return;
         }
         $source = MallMap::query()->where('mall_ref', $map->mall_ref)->whereKeyNot($map->id)
-            ->where(fn ($query) => $query->whereHas('endPoints')->orWhereHas('paths')->orWhereHas('graphEdits')->orWhereHas('nodeNames'))
+            ->where(fn ($query) => $query->where('status', 'published')->orWhereHas('endPoints')->orWhereHas('paths')->orWhereHas('graphEdits')->orWhereHas('nodeNames'))
             ->orderByRaw("case when status = 'published' then 0 else 1 end")
             ->latest('created_at')
             ->first();
