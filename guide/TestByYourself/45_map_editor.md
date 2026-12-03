@@ -193,7 +193,7 @@ Date: ____  Tester: ____  Pass / Fail: ____  Notes: ____
 ### Redraw a used walkway and import after a deletion
 
 1. As the map administrator, open <http://127.0.0.1:8100/admin/maps>, select **Points and paths** for Test mall, and add a ground-floor path with corners `70, 30`, `80, 30`, `90, 30`. Use its displayed key in the following node codes. Name `W-<key>-2` **East lobby**. From **Closures**, close that node to `W-<key>-3` in both directions for **Repairs**.
-2. Edit the path to insert `75, 30` before `80, 30`. Expect East lobby to stay at 80 m and both directions from 80 m to 90 m to stay closed. Try inserting `85, 30` inside the closure. Expect a refusal, the previous corners, and the same closure.
+2. Edit the path to insert `75, 30` before `80, 30`. Expect East lobby to stay at 80 m and both directions from 80 m to 90 m to stay closed. Try inserting `85, 30` inside the closure. Expect a refusal, the previous corners, and the same closure. Also try moving the 80 m and 90 m corners sideways without changing the corner count. The editor must refuse to relocate the closed stretch. Reopen the stretch in Closures, then repeat the redraw and expect it to save.
 3. For a fresh mall slug `version-check`, import and publish the setup package from **Maps**. Add just one point named **Seasonal kiosk**, import and publish the same package again under that slug, then delete its copied kiosk. Import and publish a third version. Expect zero custom points in the third version. The old kiosk must stay deleted.
 
 Automatic coverage: `map-service/tests/Feature/MapEditTest.php`.

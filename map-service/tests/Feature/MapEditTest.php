@@ -442,6 +442,24 @@ class MapEditTest extends TestCase
         $this->assertUnreachable("node:{$shared}", "node:{$end}");
     }
 
+    public function test_a_redraw_cannot_relocate_a_closed_segment_with_the_same_corner_count(): void
+    {
+        $path = $this->edits()->createPath($this->map, 'G', [[20, 3], [30, 3], [40, 3]]);
+        $from = "W-{$path->key}-2";
+        $to = "W-{$path->key}-3";
+        $closures = app(EdgeStatusService::class);
+        $closures->set($this->map, $from, $to, 'closed', 'Repairs', bothWays: false);
+        $url = route('admin.maps.paths.update', [$this->map, $path]);
+        $redraw = ['points' => [[20, 3], [35, 8], [45, 8]]];
+        $this->actingAs(User::factory()->create())->patchJson($url, $redraw)
+            ->assertUnprocessable()->assertJsonValidationErrors('path');
+        $this->assertEquals([30, 3], $path->refresh()->points[1]);
+        $this->assertUnreachable("node:{$from}", "node:{$to}");
+        $this->assertSame(10.0, $this->route("node:{$to}", "node:{$from}")['total']['length_m']);
+        $closures->set($this->map, $from, $to, 'open');
+        $this->patchJson($url, $redraw)->assertOk();
+    }
+
     public function test_an_invalid_point_edit_reopens_only_its_own_form_and_fields(): void
     {
         $point = $this->point(['x' => 2, 'y' => 1]);
