@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 
 /**
  * Validates and stores shop signs and advertisements. Images arrive as data
@@ -18,6 +19,8 @@ use Illuminate\Validation\ValidationException;
 class AnnotationStore
 {
     private const MAX_IMAGE_BYTES = 1_000_000;
+
+    public function __construct(private AnnotationNodeTie $tie) {}
 
     /**
      * Validation rules for one annotation in the viewer's JSON shape.
@@ -31,6 +34,10 @@ class AnnotationStore
             $prefix.'kind' => ['required', Rule::in(Annotation::KINDS)],
             $prefix.'floor_code' => ['nullable', 'string', 'max:20'],
             $prefix.'unit_code' => ['nullable', 'string', 'max:40'],
+            $prefix.'node_code' => ['nullable', 'string', 'max:80'],
+            $prefix.'hidden' => ['nullable', 'boolean'],
+            $prefix.'when_closed' => ['nullable', Rule::in(Availability::WHEN_CLOSED)],
+            $prefix.'schedule' => ['nullable', 'array'],
             $prefix.'text' => ['required', 'string', 'max:60'],
             $prefix.'subtitle' => ['nullable', 'string', 'max:80'],
             $prefix.'background' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
@@ -156,11 +163,21 @@ class AnnotationStore
             throw ValidationException::withMessages([$imageField => 'Send a new image as a PNG, JPEG or WebP data URL.']);
         }
 
+        try {
+            $schedule = Availability::normaliseSchedule($item['schedule'] ?? null);
+        } catch (InvalidArgumentException $error) {
+            throw ValidationException::withMessages([preg_replace('/image$/', 'schedule', $imageField) => $error->getMessage()]);
+        }
+
         $annotation->fill([
             'code' => $code,
+            'hidden' => (bool) ($item['hidden'] ?? false),
+            'when_closed' => $item['when_closed'] ?? 'hide',
+            'schedule' => $schedule,
             'kind' => $item['kind'],
             'floor_code' => $item['floor_code'] ?? null,
             'unit_code' => ($item['unit_code'] ?? '') === '' ? null : $item['unit_code'],
+            'node_code' => $this->tie->nodeFor($map, $item['floor_code'] ?? null, $item['unit_code'] ?? null, $item['position'], $item['node_code'] ?? null),
             'text' => $item['text'],
             'subtitle' => $item['subtitle'] ?? '',
             'background' => strtolower($item['background']),

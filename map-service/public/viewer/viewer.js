@@ -11,6 +11,10 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import * as A from './annotations.js?v=2';
 import * as G from './graph-tools.js';
+import * as E from './edit-list.js';
+import * as V from './view-gizmo.js';
+import * as S from './schedule.js';
+import { pointHeightField, setMarkerHeight } from './point-height.js';
 
 /** The colours of the editor's drawing, from the indoor theme's --map-* tokens (decision D-027). */
 const COLOURS = G.sceneColours((token) => getComputedStyle(document.documentElement).getPropertyValue(token));
@@ -28,10 +32,13 @@ const service = params.get('map')
         pathsUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/paths`,
         graphUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/graph`,
         nodeNamesUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/node-names`,
+        nodeSettingsUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/node-settings`,
     }
     : null;
 
 const state = {
+    /** The mall's time zone; opening hours are read in it. */
+    timezone: 'Asia/Dhaka',
     points: [],
     paths: [],
     graph: null,
@@ -52,6 +59,7 @@ const state = {
     selectedId: null,
     tool: null,
     storageKey: null,
+    editFilter: { category: 'all', query: '' },
 };
 
 // ---------------------------------------------------------------------------
@@ -70,9 +78,15 @@ scene.fog = new THREE.FogExp2(COLOURS.scene, 0.004);
 const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 2000);
 camera.position.set(10, 12, 14);
 const controls = new OrbitControls(camera, renderer.domElement);
+/** The navigation globe's state (drawn by drawGizmo, bottom right). */
+const AXIS_COLOURS = { x: '#dc2626', y: '#16a34a', z: '#2563eb' };
+const gizmo = { canvas: $('gizmo-globe'), tips: [], drag: null, bars: {} };
 controls.enableDamping = true;
 controls.dampingFactor = 0.1;
-controls.addEventListener('change', () => scheduleDeclutter());
+controls.addEventListener('change', () => {
+    scheduleDeclutter();
+    drawGizmo();
+});
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa7ba, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4);
@@ -353,6 +367,7 @@ function buildCheckpoints(pkg) {
         const entry = state.floors.get(checkpoint.floor_code);
         const size = checkpoint.qr.physical_width_m;
         const group = new THREE.Group();
+        group.userData.nodeCode = checkpoint.node_code;
         group.add(...qrMarker(size, COLOURS.qr));
         group.position.copy(v3({ x: checkpoint.qr.x_m, y: checkpoint.qr.y_m, z: checkpoint.qr.z_m }));
         group.rotation.y = A.yawToRotationY(checkpoint.qr.yaw_deg);
@@ -549,7 +564,7 @@ function showStats() {
     let items = [['floors', s.floors], ['nodes', s.nodes], ['edges', s.edges], ['QR codes', s.checkpoints], ['entrances', s.shop_entrances], ['connectors', s.connectors]];
     if (state.graph) {
         const c = G.graphCounts(state.graph, state.pkg.floors.length, state.points, state.paths);
-        items = [['floors', c.floors], ['nodes', c.nodes], ['walkways', c.walkways], ['QR codes', c.qr], ['entrances', c.entrances], ['connectors', c.connectors], ['points', c.points], ['paths', c.paths]];
+        items = [['floors', c.floors], ['nodes', c.nodes], ['walkways', c.walkways], ['QR codes', c.qr], ['entrances', c.entrances], ['connectors', c.connectors], ['added points', c.points], ['drawn paths', c.paths]];
     }
     $('stats-title').textContent = state.graph ? 'Map now' : 'Map package';
     $('stats').replaceChildren(...items.map(([name, value]) => {
@@ -625,7 +640,220 @@ function fitView(mode) {
     }
     camera.lookAt(centre);
     controls.update();
+    drawGizmo();
 }
+
+// ---------------------------------------------------------------------------
+// Navigation globe (bottom right): turns with the camera; drag it, click an
+// axis or use the X tilt and Z heading bars to turn the view (view-gizmo.js).
+// ---------------------------------------------------------------------------
+
+
+/** The camera's right, up and back directions in the mall frame. */
+function cameraBasis() {
+    const along = (x, y, z) => A.threeToMall(new THREE.Vector3(x, y, z).applyQuaternion(camera.quaternion));
+    return { right: along(1, 0, 0), up: along(0, 1, 0), back: along(0, 0, 1) };
+}
+
+/** Heading, tilt and roll of the view now. */
+function currentView() {
+    const angles = V.viewAngles(A.threeToMall(camera.position.clone().sub(controls.target)));
+    const basis = cameraBasis();
+    const roll = V.rollOf({ x: -basis.back.x, y: -basis.back.y, z: -basis.back.z }, basis.up);
+    return { ...angles, roll, basis };
+}
+
+/** Turn the camera around the point it orbits to a heading and tilt, keeping its distance. */
+function setView(heading, tilt) {
+    const { distance } = currentView();
+    const offset = V.offsetFor(V.wrapDegrees(heading), tilt, distance || 10);
+    camera.up.set(0, 1, 0);
+    camera.position.copy(controls.target.clone().add(new THREE.Vector3(...A.mallToThree(offset))));
+    camera.lookAt(controls.target);
+    controls.update();
+    requestRender();
+    drawGizmo();
+}
+
+function buildGizmoBars() {
+    const make = (axis, label, min, max, step, onInput) => {
+        const row = Object.assign(document.createElement('label'), { className: 'gizmo-bar' });
+        row.style.setProperty('--axis', AXIS_COLOURS[axis]);
+        const name = document.createElement('span');
+        name.append(Object.assign(document.createElement('b'), { textContent: axis.toUpperCase() }), ` ${label}`);
+        const input = Object.assign(document.createElement('input'), { type: 'range', min, max, step });
+        input.setAttribute('aria-label', `${axis.toUpperCase()} ${label}`);
+        const value = document.createElement('output');
+        if (onInput) {
+            input.addEventListener('input', () => onInput(Number(input.value)));
+        } else {
+            input.disabled = true;
+            row.title = 'The view never rolls: the floor stays level (in Top, north is up).';
+        }
+        row.append(name, input, value);
+        gizmo.bars[axis] = { input, value };
+        return row;
+    };
+    $('gizmo-bars').replaceChildren(
+        make('x', 'tilt', V.MIN_TILT, V.MAX_TILT, 0.5, (tilt) => setView(currentView().heading, tilt)),
+        make('y', 'roll', -180, 180, 1, null),
+        make('z', 'heading', 0, 359, 1, (heading) => setView(heading, currentView().tilt)),
+    );
+}
+
+/** Draw the globe as the camera sees it, and sync the bars. */
+function drawGizmo() {
+    const canvas = gizmo.canvas;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const size = 120;
+    if (canvas.width !== size * ratio) {
+        canvas.width = canvas.height = size * ratio;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    const view = currentView();
+    const radius = 40;
+    const [cx, cy] = [size / 2, size / 2];
+    const at = (direction, r = radius) => {
+        const p = V.projectOnGlobe(direction, view.basis);
+        return { x: cx + p.x * r, y: cy - p.y * r, depth: p.depth };
+    };
+
+    const sphere = ctx.createRadialGradient(cx - 12, cy - 14, 6, cx, cy, radius);
+    sphere.addColorStop(0, '#ffffff');
+    sphere.addColorStop(1, '#dbe5f2');
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = sphere;
+    ctx.fill();
+    ctx.strokeStyle = '#b8c6d9';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // The equator and the two meridians through the axes, faint behind the globe.
+    const circles = [
+        [(a) => ({ x: Math.cos(a), y: Math.sin(a), z: 0 }), AXIS_COLOURS.z],
+        [(a) => ({ x: Math.cos(a), y: 0, z: Math.sin(a) }), AXIS_COLOURS.y],
+        [(a) => ({ x: 0, y: Math.cos(a), z: Math.sin(a) }), AXIS_COLOURS.x],
+    ];
+    for (const [point, colour] of circles) {
+        for (let i = 0; i < 48; i++) {
+            const a = at(point((i / 48) * Math.PI * 2));
+            const b = at(point(((i + 1) / 48) * Math.PI * 2));
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.globalAlpha = (a.depth + b.depth) / 2 >= 0 ? 0.55 : 0.14;
+            ctx.strokeStyle = colour;
+            ctx.stroke();
+        }
+    }
+    ctx.globalAlpha = 1;
+
+    // The axes, the far ones first.
+    const axes = [];
+    for (const [axis, direction] of [['x', { x: 1, y: 0, z: 0 }], ['y', { x: 0, y: 1, z: 0 }], ['z', { x: 0, y: 0, z: 1 }]]) {
+        axes.push({ axis, sign: 1, tip: at(direction, radius + 10) });
+        axes.push({ axis, sign: -1, tip: at({ x: -direction.x, y: -direction.y, z: -direction.z }, radius + 10) });
+    }
+    axes.sort((a, b) => a.tip.depth - b.tip.depth);
+    gizmo.tips = [];
+    for (const { axis, sign, tip } of axes) {
+        const colour = AXIS_COLOURS[axis];
+        ctx.globalAlpha = tip.depth >= -0.05 ? 1 : 0.55;
+        if (sign > 0) {
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(tip.x, tip.y);
+            ctx.strokeStyle = colour;
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(tip.x, tip.y, sign > 0 ? 9 : 6, 0, Math.PI * 2);
+        ctx.fillStyle = sign > 0 ? colour : '#ffffff';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = colour;
+        ctx.stroke();
+        if (sign > 0) {
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '700 11px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(axis.toUpperCase(), tip.x, tip.y + 0.5);
+        }
+        gizmo.tips.push({ axis, sign, x: tip.x, y: tip.y, depth: tip.depth });
+    }
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1;
+
+    for (const bar of V.barsFor(view)) {
+        const control = gizmo.bars[bar.axis];
+        if (!control) {
+            continue;
+        }
+        if (document.activeElement !== control.input) {
+            control.input.value = String(bar.value);
+        }
+        control.input.style.setProperty('--fill', `${(bar.fill * 100).toFixed(1)}%`);
+        control.value.textContent = `${Math.round(bar.value)}°`;
+    }
+}
+
+/** Look at the orbit point from an axis end: from above for +Z, level for X and Y. */
+function viewFromAxis(axis, sign) {
+    const view = currentView();
+    if (axis === 'z') {
+        setView(view.heading, sign > 0 ? V.MAX_TILT : V.MIN_TILT);
+    } else {
+        setView(axis === 'x' ? (sign > 0 ? 0 : 180) : (sign > 0 ? 90 : 270), 0);
+    }
+}
+
+gizmo.canvas.addEventListener('pointerdown', (event) => {
+    gizmo.canvas.setPointerCapture(event.pointerId);
+    const view = currentView();
+    gizmo.drag = { x: event.clientX, y: event.clientY, heading: view.heading, tilt: view.tilt, moved: false };
+});
+gizmo.canvas.addEventListener('pointermove', (event) => {
+    const drag = gizmo.drag;
+    if (!drag) {
+        return;
+    }
+    const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
+    if (Math.hypot(dx, dy) > 3) {
+        drag.moved = true;
+    }
+    if (drag.moved) {
+        setView(drag.heading - dx * 0.8, drag.tilt + dy * 0.8);
+    }
+});
+gizmo.canvas.addEventListener('pointerup', (event) => {
+    const drag = gizmo.drag;
+    gizmo.drag = null;
+    if (!drag || drag.moved) {
+        return;
+    }
+    const rect = gizmo.canvas.getBoundingClientRect();
+    const [x, y] = [(event.clientX - rect.left) * (120 / rect.width), (event.clientY - rect.top) * (120 / rect.height)];
+    const hit = [...gizmo.tips].sort((a, b) => b.depth - a.depth).find((tip) => Math.hypot(tip.x - x, tip.y - y) <= 11);
+    if (hit) {
+        viewFromAxis(hit.axis, hit.sign);
+    }
+});
+gizmo.canvas.addEventListener('pointercancel', () => { gizmo.drag = null; });
+gizmo.canvas.addEventListener('keydown', (event) => {
+    const view = currentView();
+    const turns = { ArrowLeft: [15, 0], ArrowRight: [-15, 0], ArrowUp: [0, 15], ArrowDown: [0, -15] }[event.key];
+    if (turns) {
+        event.preventDefault();
+        setView(view.heading + turns[0], view.tilt + turns[1]);
+    }
+});
+buildGizmoBars();
+drawGizmo();
 
 function focusOn(annotation) {
     const target = v3(annotation.position);
@@ -804,6 +1032,7 @@ function rebuildObject(annotation) {
         disposeObject(old);
     }
     const object = buildObject(annotation);
+    dimIfUnseen(object, annotation);
     annotationRoot.add(object);
     state.objects.set(annotation.id, object);
     applyVisibility();
@@ -917,6 +1146,10 @@ function drawnOnScreen() {
  * @returns {{ kind: 'node', node: object } | { kind: 'edge', edge: object, a: object, b: object } | { kind: 'point', point: object } | null}
  */
 function pickGraphAt(event) {
+    const label = pickLabel();
+    if (label) {
+        return label;
+    }
     const rect = renderer.domElement.getBoundingClientRect();
     const picked = G.pickOnScreen(drawnOnScreen(), event.clientX - rect.left, event.clientY - rect.top);
     if (!picked) {
@@ -933,6 +1166,59 @@ function pickGraphAt(event) {
     }
     const node = state.graphNodes.get(picked.code);
     return node ? { kind: 'node', node } : null;
+}
+
+/** Whether an object and every group it is in are shown. */
+function shownInScene(object) {
+    for (let current = object; current; current = current.parent) {
+        if (!current.visible) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** The node code or point key an object stands for, from itself or the marker group it is in. */
+function markerOwner(object) {
+    for (let current = object; current; current = current.parent) {
+        if (current.userData.nodeCode || current.userData.pointKey) {
+            return { nodeCode: current.userData.nodeCode, pointKey: current.userData.pointKey };
+        }
+    }
+    return null;
+}
+
+/**
+ * The node or point whose label (such as "Unit G-03 main door"), QR code
+ * square or point marker is under the pointer: labels are drawn over
+ * everything, so they are picked first.
+ */
+function pickLabel() {
+    const candidates = [];
+    for (const entry of state.floors.values()) {
+        for (const group of [entry.labels, entry.pointMarks, entry.checkpoints]) {
+            group?.traverse((child) => {
+                if ((child.isSprite || child.isMesh) && markerOwner(child) && shownInScene(child)) {
+                    candidates.push(child);
+                }
+            });
+        }
+    }
+    if (!candidates.length) {
+        return null;
+    }
+    const hit = raycaster.intersectObjects(candidates, false)[0];
+    if (!hit) {
+        return null;
+    }
+    const { nodeCode, pointKey } = markerOwner(hit.object);
+    if (pointKey) {
+        const node = state.graph?.nodes.find((n) => n.point_key === pointKey);
+        const point = state.points.find((p) => p.key === pointKey);
+        return node ? { kind: 'node', node, fromLabel: true } : point ? { kind: 'point', point } : null;
+    }
+    const node = state.graphNodes.get(nodeCode);
+    return node ? { kind: 'node', node, fromLabel: true } : null;
 }
 
 function pickAnnotation() {
@@ -979,6 +1265,66 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 });
 
 let lastHover = 0;
+
+/** The hover card of what the pointer is over. */
+function hoverCardOf(picked) {
+    if (picked.kind === 'node') {
+        const node = picked.node;
+        return G.nodeHoverCard(node, {
+            typeName: NODE_TYPE_NAMES[node.type] ?? node.type,
+            floorLevel: floorLevel(node.floor),
+            walkways: G.walkwaysOf(node.code, state.graph?.edges ?? [], state.graphNodes).length,
+            signs: annotationsAt(node.code).length,
+            visitors: node.visibility ? S.summary(S.state(node.visibility.hidden, node.visibility.when_closed, node.visibility.schedule, new Date(), state.timezone)) : '',
+        });
+    }
+    if (picked.kind === 'edge') {
+        return G.edgeHoverCard(picked.edge);
+    }
+    const point = picked.point;
+    return { title: point.name, lines: [`${point.kind_label} · ${point.key} · floor ${point.floor_code}`, `${Number(point.height_m).toFixed(2)} m above the floor`, `Route with point:${point.key}`] };
+}
+
+/** The hover card of the sign or advertisement under the pointer, if any. */
+function signHoverCard() {
+    const id = pickAnnotation();
+    const annotation = id && state.annotations.find((a) => a.id === id);
+    if (!annotation) {
+        return null;
+    }
+    const node = tiedNode(annotation);
+    return {
+        title: annotation.text,
+        lines: [
+            `${A.KINDS[annotation.kind].label} · ${annotation.id} · floor ${annotation.floor_code ?? '?'}${annotation.unit_code ? ` · unit ${annotation.unit_code}` : ''}`,
+            `${heightAboveFloor(annotation).toFixed(2)} m above the floor`,
+            node ? `Tied to ${node.label ?? node.code} (${node.code})` : 'Not tied to a node',
+            `Visitors: ${S.summary(signVisibility(annotation))}`,
+            'Click to edit',
+        ],
+    };
+}
+
+/** Show a hover card next to the pointer, or hide it (card null). */
+function showHoverCard(event, card) {
+    const box = $('hover-card');
+    if (!card) {
+        box.hidden = true;
+        return;
+    }
+    const title = Object.assign(document.createElement('b'), { textContent: card.title });
+    box.replaceChildren(title, ...card.lines.map((line) => Object.assign(document.createElement('span'), { textContent: line })));
+    box.hidden = false;
+    const area = box.parentElement.getBoundingClientRect();
+    const [x, y] = [event.clientX - area.left, event.clientY - area.top];
+    const left = x + 16 + box.offsetWidth > area.width ? x - 16 - box.offsetWidth : x + 16;
+    const top = y + 16 + box.offsetHeight > area.height ? y - 16 - box.offsetHeight : y + 16;
+    box.style.left = `${Math.max(4, left)}px`;
+    box.style.top = `${Math.max(4, top)}px`;
+}
+
+renderer.domElement.addEventListener('pointerleave', () => { $('hover-card').hidden = true; });
+renderer.domElement.addEventListener('pointerdown', () => { $('hover-card').hidden = true; });
 renderer.domElement.addEventListener('pointermove', (event) => {
     const now = performance.now();
     if (now - lastHover < 90 || !state.pkg) {
@@ -988,6 +1334,7 @@ renderer.domElement.addEventListener('pointermove', (event) => {
     setPointer(event);
     const picking = !state.tool || ['graph', 'graph-connect', 'graph-pick'].includes(state.tool);
     const picked = picking ? pickGraphAt(event) : null;
+    showHoverCard(event, picked ? hoverCardOf(picked) : (!state.tool ? signHoverCard() : null));
     if (picked) {
         renderer.domElement.style.cursor = 'pointer';
         if (picked.kind === 'node') {
@@ -1056,6 +1403,7 @@ function handleClick(event) {
             where.position.z = Math.max(where.position.z, floorLevel(where.floorCode));
         }
         const annotation = A.createAnnotation(state.tool, where.position, { yaw_deg: where.yaw, mount: where.mount, floor_code: where.floorCode, existing: state.annotations });
+        retie(annotation);
         state.annotations.push(annotation);
         const previous = selected();
         state.selectedId = annotation.id;
@@ -1079,12 +1427,20 @@ function handleClick(event) {
         if (annotation && surface) {
             const where = placement(surface);
             Object.assign(annotation, { position: where.position, mount: where.mount, yaw_deg: where.yaw, floor_code: where.floorCode, lift_m: A.defaultLift(annotation.kind, where.mount) });
+            retie(annotation);
             touch(annotation);
         }
         setTool(null);
         return;
     }
-    // No tool: a sign or advertisement first, then a node, walkway or point.
+    // No tool: a label first (it is drawn over everything), then a sign or
+    // advertisement, then a node, walkway or point.
+    const label = pickLabel();
+    if (label && !(state.pending && !state.pending.inspector)) {
+        select(null);
+        inspect(label);
+        return;
+    }
     const annotationId = pickAnnotation();
     select(annotationId);
     if (annotationId) {
@@ -1106,8 +1462,12 @@ function handleClick(event) {
 
 /** Open the details of what a click picked. */
 function inspect(picked) {
+    formAnchor = null;
     if (picked.kind === 'node') {
         openNodeForm(picked.node);
+        if (picked.fromLabel) {
+            focusOn({ position: { x: picked.node.x, y: picked.node.y, z: picked.node.z } });
+        }
     } else if (picked.kind === 'edge') {
         openEdgeForm(picked.edge, picked.a, picked.b);
     } else {
@@ -1154,6 +1514,7 @@ function selected() {
 function select(id) {
     const previous = state.selectedId;
     state.selectedId = id;
+    if (id) $('editor').querySelector('.panel-section').open = true;
     for (const changedId of new Set([previous, id])) {
         const annotation = state.annotations.find((a) => a.id === changedId);
         if (annotation) {
@@ -1164,12 +1525,79 @@ function select(id) {
     renderEditor();
 }
 
+/** The graph node a sign or advertisement is tied to, or null (no graph, or no node on its floor). */
+function tiedNode(annotation) {
+    const code = G.tieNodeFor(annotation, state.graph?.nodes);
+    return code ? state.graphNodes.get(code) ?? null : null;
+}
+
+/** Tie a sign again to the best node, after it moved or its unit changed. */
+function retie(annotation) {
+    if (state.graph) {
+        annotation.node_code = G.tieNodeFor({ ...annotation, node_code: null }, state.graph.nodes);
+    }
+}
+
+/** Height of the panel's centre above its floor, in metres. */
+function heightAboveFloor(annotation) {
+    return A.panelCentre(annotation).z - floorLevel(annotation.floor_code);
+}
+
+/** The annotations tied to a node. */
+function annotationsAt(code) {
+    return state.annotations.filter((annotation) => tiedNode(annotation)?.code === code);
+}
+
+const tieGroup = new THREE.Group();
+tieGroup.renderOrder = 5;
+scene.add(tieGroup);
+
+/** A dashed line from the selected sign down to its node, with a ring on the node. */
+function drawTie() {
+    disposeChildren(tieGroup);
+    const annotation = selected();
+    const node = annotation && tiedNode(annotation);
+    if (!node) {
+        requestRender();
+        return;
+    }
+    const colour = COLOURS.selected;
+    const centre = A.panelCentre(annotation);
+    const points = [v3({ x: node.x, y: node.y, z: node.z + 0.06 }), v3({ x: centre.x, y: centre.y, z: node.z + 0.06 }), v3(centre)];
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineDashedMaterial({ color: colour, dashSize: 0.18, gapSize: 0.1, depthTest: false, transparent: true, opacity: 0.85, fog: false }));
+    line.computeLineDistances();
+    line.renderOrder = 5;
+    tieGroup.add(line, haloDot(v3({ x: node.x, y: node.y, z: node.z + 0.08 }), colour, 0.2, 5));
+    requestRender();
+}
+
+function renderNodeTie(annotation) {
+    const node = tiedNode(annotation);
+    $('f-node-block').hidden = !state.graph;
+    if (!state.graph) {
+        return;
+    }
+    const options = G.nodesByDistance(state.graph.nodes, annotation.floor_code, annotation.position).slice(0, 30);
+    if (node && !options.some((option) => option.node.code === node.code)) {
+        options.unshift({ node, distance: Math.hypot(node.x - annotation.position.x, node.y - annotation.position.y) });
+    }
+    $('f-node').replaceChildren(...options.map(({ node: option, distance }) => new Option(`${option.code} · ${option.label ?? option.what ?? option.type} · ${distance.toFixed(1)} m away`, option.code)));
+    $('f-node').value = node?.code ?? '';
+    $('f-node').disabled = !options.length;
+    $('go-node').disabled = !node;
+    $('v-node').textContent = node
+        ? `${heightAboveFloor(annotation).toFixed(2)} m above floor ${annotation.floor_code}`
+        : `no node on floor ${annotation.floor_code ?? '?'}`;
+}
+
 function renderEditor() {
     const annotation = selected();
     $('editor').hidden = !annotation;
+    drawTie();
     if (!annotation) {
         return;
     }
+    renderNodeTie(annotation);
     $('f-kind').value = annotation.kind;
     $('f-mount').value = annotation.mount;
     $('f-text').value = annotation.text;
@@ -1181,7 +1609,163 @@ function renderEditor() {
     $('f-lift').value = annotation.lift_m;
     $('f-yaw').value = annotation.yaw_deg;
     $('clear-image').disabled = !annotation.image;
+    $('f-visibility').replaceChildren(visibilityControls(
+        { hidden: Boolean(annotation.hidden), when_closed: annotation.when_closed ?? 'hide', schedule: annotation.schedule ?? null },
+        (value) => {
+            Object.assign(annotation, value);
+            annotation.updated_at = new Date().toISOString();
+            rebuildObject(annotation);
+            renderList();
+            changed();
+        },
+        annotation.kind === 'advertisement' ? 'advertisement' : 'sign',
+    ));
     updateEditorLabels(annotation);
+}
+
+/** What visitors see of a sign or advertisement now. */
+function signVisibility(annotation) {
+    return S.state(Boolean(annotation.hidden), annotation.when_closed ?? 'hide', annotation.schedule ?? null, new Date(), state.timezone);
+}
+
+/** A sign visitors do not see now (hidden or closed) is drawn faint in the editor. */
+function dimIfUnseen(object, annotation) {
+    if (signVisibility(annotation).open_now) {
+        return;
+    }
+    object.traverse((child) => {
+        if (child.material) {
+            child.material.transparent = true;
+            child.material.opacity = (child.material.opacity ?? 1) * 0.35;
+        }
+    });
+}
+
+/**
+ * Hide, opening hours and what visitors see outside them, for a sign,
+ * advertisement, shop door, facility or point. onChange gets
+ * {hidden, when_closed, schedule} each time the controls hold a valid
+ * setting; a wrong one shows its problem and is not passed on.
+ */
+function visibilityControls(value, onChange, what = 'it') {
+    const box = document.createElement('div');
+    box.className = 'visibility';
+    let current = { hidden: value.hidden, when_closed: value.when_closed, schedule: value.schedule };
+    const [hideLabel, hide] = checkbox(`Hide this ${what} from visitors`, current.hidden);
+    hide.title = 'Visitors never see it and apps cannot route to it, whatever its hours.';
+    const type = document.createElement('select');
+    type.append(...S.TYPES.map((option) => new Option(option.label, option.value)));
+    type.value = current.schedule?.type ?? 'always';
+    const whenClosed = document.createElement('select');
+    whenClosed.append(...S.WHEN_CLOSED.map((option) => new Option(option.label, option.value)));
+    whenClosed.value = current.when_closed;
+    const hours = document.createElement('div');
+    hours.className = 'hours';
+    const status = textBlock('muted visibility-status', '');
+    const problem = textBlock('warn', '');
+
+    const timeInput = (time) => Object.assign(document.createElement('input'), { type: 'time', value: time, step: 60 });
+    const pair = (opens, closes) => {
+        const row = document.createElement('div');
+        row.className = 'grid2';
+        row.append(field('Opens', opens), field('Closes', closes));
+        return row;
+    };
+    const localNow = () => {
+        const parts = S.localParts(new Date(), state.timezone);
+        return `${parts.date}T${parts.time}`;
+    };
+    let read = () => null;
+
+    const drawHours = (schedule) => {
+        hours.replaceChildren();
+        const kind = type.value;
+        whenClosed.disabled = kind === 'always';
+        if (kind === 'always') {
+            read = () => null;
+            return;
+        }
+        if (kind === 'once') {
+            const start = Object.assign(document.createElement('input'), { type: 'datetime-local', value: schedule?.start ?? localNow() });
+            const endDefault = new Date(Date.now() + 7 * 86400000);
+            const endParts = S.localParts(endDefault, state.timezone);
+            const end = Object.assign(document.createElement('input'), { type: 'datetime-local', value: schedule?.end ?? `${endParts.date}T${endParts.time}` });
+            const row = document.createElement('div');
+            row.className = 'grid2';
+            row.append(field('Starts', start), field('Ends', end));
+            hours.append(row);
+            read = () => ({ type: 'once', start: start.value, end: end.value });
+            return;
+        }
+        if (kind === 'daily') {
+            const opens = timeInput(schedule?.opens ?? '10:00');
+            const closes = timeInput(schedule?.closes ?? '22:00');
+            hours.append(pair(opens, closes));
+            read = () => ({ type: 'daily', opens: opens.value, closes: closes.value });
+            return;
+        }
+        if (kind === 'weekly') {
+            const days = document.createElement('div');
+            days.className = 'days';
+            const chosen = new Set(schedule?.days ?? [5, 6]);
+            const boxes = S.DAY_NAMES.map((name, day) => {
+                const [label, box] = checkbox(name, chosen.has(day));
+                days.append(label);
+                return box;
+            });
+            const opens = timeInput(schedule?.opens ?? '10:00');
+            const closes = timeInput(schedule?.closes ?? '22:00');
+            hours.append(days, pair(opens, closes));
+            read = () => ({ type: 'weekly', days: boxes.flatMap((box, day) => (box.checked ? [day] : [])), opens: opens.value, closes: closes.value });
+            return;
+        }
+        const rows = S.DAY_NAMES.map((name, day) => {
+            const own = schedule?.hours?.[String(day)];
+            const row = document.createElement('div');
+            row.className = 'day-hours';
+            const [label, box] = checkbox(name, schedule ? Boolean(own) : true);
+            const opens = timeInput(own?.opens ?? '10:00');
+            const closes = timeInput(own?.closes ?? '22:00');
+            opens.setAttribute('aria-label', `${name} opens`);
+            closes.setAttribute('aria-label', `${name} closes`);
+            const sync = () => { opens.disabled = closes.disabled = !box.checked; };
+            box.addEventListener('change', sync);
+            sync();
+            row.append(label, opens, closes);
+            hours.append(row);
+            return { day, box, opens, closes };
+        });
+        read = () => ({
+            type: 'per_day',
+            hours: Object.fromEntries(rows.filter((row) => row.box.checked).map((row) => [String(row.day), { opens: row.opens.value, closes: row.closes.value }])),
+        });
+    };
+
+    const showStatus = () => {
+        status.textContent = `${S.summary(S.state(current.hidden, current.when_closed, current.schedule, new Date(), state.timezone))} (times in ${state.timezone})`;
+    };
+    const update = () => {
+        let schedule;
+        try {
+            schedule = S.normalise(read());
+        } catch (error) {
+            problem.textContent = error.message;
+            return;
+        }
+        problem.textContent = '';
+        current = { hidden: hide.checked, when_closed: whenClosed.value, schedule };
+        showStatus();
+        onChange(current);
+    };
+
+    drawHours(current.schedule);
+    showStatus();
+    type.addEventListener('change', () => { drawHours(null); update(); });
+    hide.addEventListener('change', update);
+    whenClosed.addEventListener('change', update);
+    hours.addEventListener('change', update);
+    box.append(hideLabel, field('Shown', type), hours, field('Outside its hours', whenClosed), status, problem);
+    return box;
 }
 
 function updateEditorLabels(annotation) {
@@ -1190,11 +1774,59 @@ function updateEditorLabels(annotation) {
     $('v-yaw').textContent = `${Math.round(annotation.yaw_deg)}°`;
     const p = annotation.position;
     $('f-where').textContent = `${annotation.id} · floor ${annotation.floor_code ?? '?'} · x ${p.x.toFixed(2)}, y ${p.y.toFixed(2)}, z ${p.z.toFixed(2)} m`;
+    if (state.graph) {
+        renderNodeTie(annotation);
+        drawTie();
+    }
+}
+
+const signFilter = { kind: 'all', floor: '', query: '' };
+
+function setupSignFilter() {
+    const buttons = A.SIGN_FILTERS.map(({ value, label }) => {
+        const control = button(label, () => {
+            signFilter.kind = value;
+            for (const other of buttons) {
+                other.classList.toggle('active', other === control);
+                other.setAttribute('aria-pressed', String(other === control));
+            }
+            renderList();
+        });
+        control.classList.toggle('active', value === signFilter.kind);
+        control.setAttribute('aria-pressed', String(value === signFilter.kind));
+        return control;
+    });
+    $('sign-kind').replaceChildren(...buttons);
+    $('sign-search').addEventListener('input', (event) => {
+        signFilter.query = event.target.value;
+        renderList();
+    });
+    $('sign-floor').addEventListener('change', (event) => {
+        signFilter.floor = event.target.value;
+        renderList();
+    });
+}
+setupSignFilter();
+
+/** The floor choices of the sign list: every floor of the package, then floors only signs name. */
+function renderSignFloors() {
+    const codes = [...new Set([...(state.pkg?.floors ?? []).map((floor) => floor.floor_code), ...state.annotations.map((a) => a.floor_code).filter(Boolean)])];
+    const select = $('sign-floor');
+    const current = [...select.options].slice(1).map((option) => option.value);
+    if (codes.join('|') !== current.join('|')) {
+        select.replaceChildren(new Option('All floors', ''), ...codes.map((code) => new Option(`Floor ${code}`, code)));
+        if (!codes.includes(signFilter.floor)) {
+            signFilter.floor = '';
+        }
+        select.value = signFilter.floor;
+    }
 }
 
 function renderList() {
-    $('count').textContent = state.annotations.length ? `(${state.annotations.length})` : '';
-    $('list').replaceChildren(...state.annotations.map((annotation) => {
+    renderSignFloors();
+    const shown = A.filterSigns(state.annotations, signFilter);
+    $('count').textContent = E.countLabel(shown.length, state.annotations.length);
+    $('list').replaceChildren(...shown.map((annotation) => {
         const li = document.createElement('li');
         li.classList.toggle('selected', annotation.id === state.selectedId);
         const swatch = document.createElement('span');
@@ -1205,7 +1837,11 @@ function renderList() {
         name.textContent = annotation.text;
         const meta = document.createElement('span');
         meta.className = 'muted';
-        meta.textContent = `${annotation.kind === 'shop_sign' ? 'sign' : 'ad'} · ${annotation.floor_code ?? ''}`;
+        const seen = signVisibility(annotation);
+        const shownAs = seen.state === 'hidden' ? ' · hidden' : (seen.open_now ? '' : (seen.visible ? ' · closed now' : ' · closed, hidden now'));
+        meta.textContent = `${annotation.kind === 'shop_sign' ? 'sign' : 'ad'} · ${annotation.floor_code ?? ''}${annotation.unit_code ? ` · ${annotation.unit_code}` : ''}${shownAs}`;
+        li.classList.toggle('unseen', !seen.open_now);
+        li.title = S.summary(seen);
         li.append(swatch, name, meta);
         li.addEventListener('click', () => {
             select(annotation.id);
@@ -1213,11 +1849,12 @@ function renderList() {
         });
         return li;
     }));
-    if (!state.annotations.length) {
+    if (!shown.length) {
         const li = document.createElement('li');
         li.className = 'muted';
         li.style.cursor = 'default';
-        li.textContent = 'None yet. Use “Add in 3D”.';
+        const words = signFilter.query.trim();
+        li.textContent = !state.annotations.length ? 'None yet. Use “Add in 3D”.' : words ? `Nothing here matches “${words}”.` : 'None of this kind on this floor.';
         $('list').append(li);
     }
 }
@@ -1247,7 +1884,18 @@ function bindField(id, apply, event = 'input') {
 
 bindField('f-text', (a, v) => { a.text = v.trim() === '' ? a.text : v.slice(0, 60); });
 bindField('f-subtitle', (a, v) => { a.subtitle = v.slice(0, 80); });
-bindField('f-unit', (a, v) => { a.unit_code = v.trim() === '' ? null : v.trim().slice(0, 40); });
+bindField('f-unit', (a, v) => {
+    a.unit_code = v.trim() === '' ? null : v.trim().slice(0, 40);
+    retie(a);
+});
+bindField('f-node', (a, v) => { a.node_code = v || null; }, 'change');
+$('go-node').addEventListener('click', () => {
+    const node = selected() && tiedNode(selected());
+    if (node) {
+        openNodeForm(node);
+        focusOn({ position: { x: node.x, y: node.y, z: node.z } });
+    }
+});
 bindField('f-background', (a, v) => { a.background = v; });
 bindField('f-color', (a, v) => { a.color = v; });
 bindField('f-width', (a, v) => { a.width_m = Number(v); });
@@ -1314,6 +1962,12 @@ $('duplicate').addEventListener('click', () => {
     select(copy.id);
     changed();
 });
+$('annotation-done').addEventListener('click', () => {
+    if (['move', 'shop_sign', 'advertisement'].includes(state.tool)) setTool(null);
+    select(null);
+    $('list').closest('details').querySelector('summary').focus({ preventScroll: true });
+});
+
 $('delete').addEventListener('click', deleteSelected);
 
 function deleteSelected() {
@@ -1543,6 +2197,9 @@ async function readAnnotations() {
     const response = await fetch(service.annotationsUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' });
     if (!response.ok) throw new Error('Could not read annotations (HTTP ' + response.status + ').');
     const document = await response.json();
+    if (typeof document.timezone === 'string' && document.timezone) {
+        state.timezone = document.timezone;
+    }
     const { annotations, errors } = A.parse(document);
     if (!Number.isInteger(document.revision) || errors.length) throw new Error('Could not load the complete annotation revision. Reload the editor.');
     return { revision: document.revision, annotations };
@@ -1740,6 +2397,7 @@ function showEditError(text) {
     box.textContent = text;
     box.hidden = !text;
     if (text) {
+        box.closest('.panel-section').open = true;
         message(text);
     }
 }
@@ -1774,9 +2432,49 @@ function button(text, onClick, className = '') {
     return element;
 }
 
+/**
+ * Where the edit form opens: under the list row whose Details or Edit was
+ * clicked ({ list: id of the list, key }), or, when null, at the top of the
+ * Map points and edits section (a click on the map).
+ */
+let formAnchor = null;
+
+/** Open a form from a list row, so it shows under that row. */
+function openFromRow(list, key, open) {
+    closeEditForm();
+    formAnchor = { list, key };
+    open();
+}
+
+/** Put the edit form back at the top of its section (before a list is redrawn). */
+function homeEditForm() {
+    const box = $('edit-form');
+    if (box.previousElementSibling !== $('edit-error')) {
+        $('edit-error').after(box);
+    }
+}
+
+/** Put the edit form under its row, if that row is listed now; otherwise at the top. */
+function placeEditForm(scroll = false) {
+    const box = $('edit-form');
+    document.querySelectorAll('#points li.open, #paths li.open, #graph-edits li.open').forEach((li) => li.classList.remove('open'));
+    const row = formAnchor && !box.hidden ? [...$(formAnchor.list).children].find((li) => li.dataset.key === formAnchor.key) : null;
+    if (row) {
+        row.classList.add('open');
+        row.after(box);
+    } else {
+        homeEditForm();
+    }
+    if (scroll && !box.hidden) {
+        box.scrollIntoView({ block: 'nearest' });
+    }
+}
+
 function closeEditForm() {
+    formAnchor = null;
     $('edit-form').replaceChildren();
     $('edit-form').hidden = true;
+    placeEditForm();
     state.pending = null;
     if (['move-edit', 'path', 'graph-move', 'graph-connect', 'graph-pick'].includes(state.tool)) {
         setTool(null);
@@ -1787,13 +2485,14 @@ function closeEditForm() {
 
 function showForm(title, fields, actions) {
     const box = $('edit-form');
+    box.closest('.panel-section').open = true;
     const heading = Object.assign(document.createElement('div'), { className: 'muted', id: 'edit-heading', textContent: title });
     const row = document.createElement('div');
     row.className = 'row';
     row.append(...actions);
     box.replaceChildren(heading, ...fields, row);
     box.hidden = false;
-    box.scrollIntoView({ block: 'nearest' });
+    placeEditForm(true);
 }
 
 function setHeading(text) {
@@ -1841,11 +2540,16 @@ function openPointForm(point, place) {
         x: point?.position.x ?? place.x,
         y: point?.position.y ?? place.y,
         yaw: point?.qr?.yaw_deg ?? place?.yaw ?? 0,
+        height: point?.height_m ?? (isQr ? DEFAULT_QR_HEIGHT : DEFAULT_HEIGHT),
     };
     showPendingPin();
 
     const name = textInput({ maxLength: 120, value: point?.name ?? '' });
-    const height = numberInput(point?.height_m ?? (isQr ? DEFAULT_QR_HEIGHT : DEFAULT_HEIGHT), { min: isQr ? '0.2' : '0', max: isQr ? '3' : '10' });
+    const height = pointHeightField(state.pending.height, isQr, value => {
+        state.pending.height = value;
+        setMarkerHeight(state.pending.previewStem, state.pending.previewHead, value);
+        requestRender();
+    });
     const fields = [];
     let collect;
 
@@ -1857,7 +2561,7 @@ function openPointForm(point, place) {
             setHeading(heading());
         });
         name.placeholder = 'e.g. Pillar by the lift, south face';
-        fields.push(field('QR code', code), field('Where (label)', name), field('Height above the floor (m)', height), field('Facing (degrees: 0 east, 90 north, 180 west, 270 south)', facing));
+        fields.push(field('QR code', code), field('Where (label)', name), height, field('Facing (degrees: 0 east, 90 north, 180 west, 270 south)', facing));
         collect = () => ({ kind: 'checkpoint', checkpoint_code: code.value.trim(), qr_yaw: Number(facing.value) || 0 });
         state.pending.facingInput = facing;
     } else {
@@ -1880,7 +2584,7 @@ function openPointForm(point, place) {
         };
         kind.addEventListener('change', sync);
         sync();
-        fields.push(field('What is it', kind), field('Name', name), unitField, primaryLabel, typeField, field('Marker height above the floor (m)', height));
+        fields.push(field('What is it', kind), field('Name', name), unitField, primaryLabel, typeField, height);
         collect = () => {
             const body = { kind: kind.value };
             if (kind.value === 'shop_entrance') {
@@ -1897,7 +2601,7 @@ function openPointForm(point, place) {
     const save = button(point ? 'Save changes' : isQr ? 'Save QR code' : 'Save point', async () => {
         save.disabled = true;
         try {
-            const body = { ...collect(), name: name.value.trim(), floor_code: state.pending.floorCode, x: state.pending.x, y: state.pending.y, height: Number(height.value) };
+            const body = { ...collect(), name: name.value.trim(), floor_code: state.pending.floorCode, x: state.pending.x, y: state.pending.y, height: state.pending.height };
             const saved = (await callEdits(point ? point.update_url : service.endPointsUrl, point ? 'PATCH' : 'POST', body)).data;
             closeEditForm();
             await afterSave(saved, Boolean(point));
@@ -1909,7 +2613,9 @@ function openPointForm(point, place) {
     const move = button(isQr ? 'Move (click a wall)' : 'Move (click the floor)', () => {
         setTool('move-edit');
     });
-    showForm(heading(), fields, [save, move, button('Cancel', closeEditForm)]);
+    const actions = [save, move];
+    if (point) actions.push(deletePointButton(point));
+    showForm(heading(), fields, [...actions, button('Cancel', closeEditForm)]);
     state.pending.heading = heading;
     (point ? name : isQr ? fields[0].querySelector('input') : name).focus();
 }
@@ -1941,7 +2647,13 @@ function moveEdited(surface) {
 function showPendingPin() {
     const pending = state.pending;
     clearPreview();
-    const pin = haloDot(v3({ x: pending.x, y: pending.y, z: floorLevel(pending.floorCode) + 0.2 }), KIND_COLOURS[pending.kind] ?? KIND_COLOURS.node, 0.2, 5);
+    const pin = new THREE.Group();
+    pin.position.copy(v3({ x: pending.x, y: pending.y, z: floorLevel(pending.floorCode) }));
+    const colour = KIND_COLOURS[pending.kind] ?? KIND_COLOURS.node;
+    pending.previewStem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.05, 1, 12), new THREE.MeshBasicMaterial({ color: colour }));
+    pending.previewHead = haloDot(new THREE.Vector3(), colour, 0.2, 5);
+    setMarkerHeight(pending.previewStem, pending.previewHead, pending.height);
+    pin.add(pending.previewStem, pending.previewHead);
     scene.add(pin);
     state.previewObjects.push(pin);
     requestRender();
@@ -2129,7 +2841,7 @@ async function afterSave(saved, edited) {
         showNewKey(saved);
     }
     message(`${saved.kind_label} “${saved.name}” ${edited ? 'saved' : `added with key ${saved.key}`}.${saved.link_m === null && !saved.connected ? ' It is not joined to a walkway yet: draw a path to it with ＋ Path.' : ''}`);
-    await loadEdits();
+    await reloadAll();
 }
 
 function showNewKey(point) {
@@ -2191,18 +2903,20 @@ function buildEditObjects() {
             state.markers.push({ point, qr: true, floor: point.floor_code, x: point.qr.x_m, y: point.qr.y_m, z: point.qr.z_m });
             continue;
         }
-        const height = Math.max(0.05, point.height_m ?? DEFAULT_HEIGHT);
+        const height = point.height_m ?? DEFAULT_HEIGHT;
         const group = new THREE.Group();
         // A thin light beam from the floor to a glowing head.
-        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.05, height, 12), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.75, fog: false }));
-        pin.position.y = height / 2;
-        const head = haloDot(new THREE.Vector3(0, height, 0), colour, 0.16, 5);
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.05, 1, 12), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.75, fog: false }));
+        const head = haloDot(new THREE.Vector3(), colour, 0.16, 5);
+        setMarkerHeight(pin, head, height);
         const base = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.24, 24), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, fog: false }));
         base.rotation.x = -Math.PI / 2;
         base.position.y = 0.03;
         const tag = makeTag(point.name, `${point.kind_label} · ${point.key}`, colour, 0.03, 40);
+        tag.userData.pointKey = point.key;
         tag.position.set(0, height + 0.25, 0);
         group.add(base, pin, head, tag);
+        group.userData.pointKey = point.key;
         group.position.copy(v3(point.position));
         layer(point.floor_code, 'pointMarks')?.add(group);
         state.markers.push({ point, qr: false, floor: point.floor_code, x: point.position.x, y: point.position.y, z: point.position.z + height });
@@ -2212,6 +2926,7 @@ function buildEditObjects() {
 
 function listItem(keyText, metaText, metaClass, actions, onClick) {
     const li = document.createElement('li');
+    li.dataset.key = keyText;
     const key = Object.assign(document.createElement('span'), { className: 'key', textContent: keyText });
     const box = Object.assign(document.createElement('span'), { className: 'actions' });
     box.append(...actions);
@@ -2221,74 +2936,183 @@ function listItem(keyText, metaText, metaClass, actions, onClick) {
     return li;
 }
 
-function removeButton(question, url, done) {
-    return button('Delete', async (event) => {
+function pointTypeLabel(point) {
+    return point.kind === 'node' ? 'point' : point.kind === 'checkpoint' ? 'QR code' : point.kind_label.toLowerCase();
+}
+
+function deletePointButton(point) {
+    return removeButton(`Delete ${point.name} (${point.key})? Links that use its key stop working.`, point.update_url, `${point.kind_label} ${point.key} deleted.`, `Delete ${pointTypeLabel(point)}`);
+}
+
+function removeButton(question, url, done, label = 'Delete') {
+    return button(label, async (event) => {
         event.stopPropagation();
         if (!window.confirm(question)) {
             return;
         }
+        const control = event.currentTarget;
+        control.disabled = true;
         try {
             await callEdits(url, 'DELETE');
             closeEditForm();
             message(done);
-            await loadEdits();
+            await reloadAll();
         } catch (error) {
+            control.disabled = false;
             showEditError(error.message);
         }
+    }, 'danger');
+}
+
+/** Text the search box looks in, per kind of list item. */
+const editSearchText = {
+    mapPoint: (entry) => entry.node
+        ? [entry.node.code, entry.node.label, entry.node.what, `floor ${entry.node.floor}`, ...(entry.node.places ?? [])].filter(Boolean).join(' ')
+        : editSearchText.point(entry.point),
+    point: (point) => [point.key, point.kind_label, point.name, `floor ${point.floor_code}`, point.unit_code, point.facility_type, point.checkpoint_code].filter(Boolean).join(' '),
+    path: (path) => [path.key, path.name ?? 'Path', `floor ${path.floor_code}`].join(' '),
+    graph: (edit) => [edit.key, edit.description, edit.node_code, edit.from_code, edit.to_code].filter(Boolean).join(' '),
+};
+
+/**
+ * Every point on the map: the points added in the editor, then the nodes of
+ * the navigation graph that are not an added point (imported from the scan or
+ * corners of drawn paths), each with when an administrator last edited it.
+ */
+function mapPoints() {
+    const added = state.points.map((point) => ({ point, edited_at: point.edited_at, created_at: point.created_at }));
+    const nodes = (state.graph?.nodes ?? []).filter((node) => !node.point_key)
+        .map((node) => ({ node, edited_at: node.edited_at }));
+    return [...added, ...nodes];
+}
+
+/** The items of one list that the All / Recently edited / Previously edited buttons and the search box let through. */
+function filteredEdits(items, kind) {
+    return E.filterEdits(items, { ...state.editFilter, text: editSearchText[kind] });
+}
+
+/** The message of a list with nothing to show: none at all, or none matching the filter. */
+function emptyEditItem(total, noneText) {
+    const text = total ? E.noMatchText(state.editFilter.category, state.editFilter.query) : noneText;
+    return Object.assign(document.createElement('li'), { className: 'muted', textContent: text });
+}
+
+function setupEditFilter() {
+    const buttons = E.CATEGORIES.map(({ value, label, title }) => {
+        const control = button(label, () => {
+            state.editFilter.category = value;
+            for (const other of buttons) {
+                other.classList.toggle('active', other === control);
+                other.setAttribute('aria-pressed', String(other === control));
+            }
+            renderEditLists();
+        });
+        control.classList.toggle('active', value === state.editFilter.category);
+        control.setAttribute('aria-pressed', String(value === state.editFilter.category));
+        control.title = title;
+        return control;
+    });
+    $('edit-category').replaceChildren(...buttons);
+    $('edit-search').addEventListener('input', (event) => {
+        state.editFilter.query = event.target.value;
+        renderEditLists();
     });
 }
 
-function renderEdits() {
-    $('points-count').textContent = state.points.length ? `(${state.points.length})` : '';
-    $('paths-count').textContent = state.paths.length ? `(${state.paths.length})` : '';
+/** Redraw the three lists only (the filter or search changed). */
+function renderEditLists() {
+    renderPointAndPathLists();
+    renderGraphEdits();
+}
 
-    const pointItems = state.points.map((point) => {
-        const copy = button('Copy', (event) => {
-            event.stopPropagation();
-            navigator.clipboard?.writeText(point.key).then(() => { copy.textContent = 'Copied'; });
-        });
-        const edit = button('Edit', (event) => {
-            event.stopPropagation();
-            closeEditForm();
-            openPointForm(point, null);
-            focusOn(point);
-        });
-        const detail = { shop_entrance: ` · unit ${point.unit_code}${point.is_primary ? ', main door' : ''}`, facility: ` · ${point.facility_type}`, checkpoint: ` · ${point.checkpoint_code}` }[point.kind] ?? '';
-        const status = point.problem ? ` · not applied: ${point.problem}` : point.connected ? '' : ' · not connected: draw a path to it';
-        return listItem(
-            point.key,
-            `${point.kind_label}${detail} · ${point.name} · floor ${point.floor_code} · ${Number(point.height_m).toFixed(2)} m high${status}`,
-            point.problem || !point.connected ? 'warn' : 'muted',
-            [edit, copy, removeButton(`Delete ${point.name} (${point.key})? Links that use its key stop working.`, point.update_url, `${point.kind_label} ${point.key} deleted.`)],
-            () => focusOn(point),
-        );
+function renderEdits() {
+    renderPointAndPathLists();
+    buildEditObjects();
+    if (state.pkg) {
+        showStats();
+    }
+}
+
+/** A row for a point added in the editor. */
+function addedPointItem(point) {
+    const copy = button('Copy', (event) => {
+        event.stopPropagation();
+        navigator.clipboard?.writeText(point.key).then(() => { copy.textContent = 'Copied'; });
     });
+    const edit = button('Edit', (event) => {
+        event.stopPropagation();
+        openFromRow('points', point.key, () => openPointForm(point, null));
+        focusOn(point);
+    });
+    const detail = { shop_entrance: ` · unit ${point.unit_code}${point.is_primary ? ', main door' : ''}`, facility: ` · ${point.facility_type}`, checkpoint: ` · ${point.checkpoint_code}` }[point.kind] ?? '';
+    const status = point.problem ? ` · not applied: ${point.problem}` : point.connected ? '' : ' · not connected: draw a path to it';
+    return listItem(
+        point.key,
+        `${point.kind_label}${detail} · ${point.name} · floor ${point.floor_code} · ${Number(point.height_m).toFixed(2)} m high${status}`,
+        point.problem || !point.connected ? 'warn' : 'muted',
+        [edit, copy, deletePointButton(point)],
+        () => focusOn(point),
+    );
+}
+
+/** A row for a node of the navigation graph that is not an added point. */
+function mapNodeItem(node) {
+    const show = () => {
+        focusOn({ position: { x: node.x, y: node.y, z: node.z } });
+        openFromRow('points', node.code, () => openNodeForm(node));
+    };
+    const place = node.places?.[0] ?? `node:${node.code}`;
+    const copy = button('Copy', (event) => {
+        event.stopPropagation();
+        navigator.clipboard?.writeText(place).then(() => { copy.textContent = 'Copied'; });
+    });
+    copy.title = `Copy ${place}`;
+    const details = button('Details', (event) => {
+        event.stopPropagation();
+        show();
+    });
+    const origin = node.added ? 'corner of a drawn path' : 'from the scan';
+    return listItem(
+        node.code,
+        `${node.what} · ${node.label ?? 'no name'} · floor ${node.floor} · ${origin}`,
+        'muted',
+        [details, copy],
+        show,
+    );
+}
+
+function renderPointAndPathLists() {
+    homeEditForm();
+    const everyPoint = mapPoints();
+    const points = filteredEdits(everyPoint, 'mapPoint');
+    const paths = filteredEdits(state.paths, 'path');
+    $('points-count').textContent = E.countLabel(points.length, everyPoint.length);
+    $('paths-count').textContent = E.countLabel(paths.length, state.paths.length);
+
+    const pointItems = points.map(({ point, node }) => node ? mapNodeItem(node) : addedPointItem(point));
     if (!pointItems.length) {
-        pointItems.push(Object.assign(document.createElement('li'), { className: 'muted', textContent: 'None yet. Use “＋ Point” or “＋ QR code”.' }));
+        pointItems.push(emptyEditItem(everyPoint.length, 'None yet. Use “＋ Point” or “＋ QR code”.'));
     }
     $('points').replaceChildren(...pointItems);
 
-    const pathItems = state.paths.map((path) => listItem(
+    const pathItems = paths.map((path) => listItem(
         path.key,
         `${path.name ?? 'Path'} · floor ${path.floor_code} · ${path.corners} corners · ${path.length_m} m${path.step_free ? '' : ' · not step-free'}${path.one_way ? ' · one way' : ''}${path.problem ? ` · ${path.problem}` : path.joined ? '' : ' · not joined to the map'}`,
         path.problem || !path.joined ? 'warn' : 'muted',
         [
             button('Edit', (event) => {
                 event.stopPropagation();
-                openPathForm(path);
+                openFromRow('paths', path.key, () => openPathForm(path));
             }),
             removeButton(`Delete path ${path.key}?`, path.update_url, `Path ${path.key} deleted.`),
         ],
         () => focusOn({ position: { x: path.points[0][0], y: path.points[0][1], z: floorLevel(path.floor_code) } }),
     ));
     if (!pathItems.length) {
-        pathItems.push(Object.assign(document.createElement('li'), { className: 'muted', textContent: 'None yet. Use “＋ Path”.' }));
+        pathItems.push(emptyEditItem(state.paths.length, 'None yet. Use “＋ Path”.'));
     }
     $('paths').replaceChildren(...pathItems);
-    buildEditObjects();
-    if (state.pkg) {
-        showStats();
-    }
+    placeEditForm();
 }
 
 // ---------------------------------------------------------------------------
@@ -2303,13 +3127,19 @@ const GRAPH_NODE_COLOURS = { junction: COLOURS.walk, checkpoint: COLOURS.qr, ent
 async function loadGraph() {
     try {
         state.graph = await callEdits(service.graphUrl);
+        if (state.graph.timezone) {
+            state.timezone = state.graph.timezone;
+        }
     } catch (error) {
         showEditError(error.message);
         return;
     }
     state.graphNodes = new Map(state.graph.nodes.map((node) => [node.code, node]));
     renderGraph();
-    renderGraphEdits();
+    renderEditLists();
+    if (selected()) {
+        renderEditor();
+    }
 }
 
 /**
@@ -2390,8 +3220,10 @@ function buildNodeLabels() {
 }
 
 function renderGraphEdits() {
-    const edits = state.graph?.edits ?? [];
-    $('graph-count').textContent = edits.length ? `(${edits.length})` : '';
+    homeEditForm();
+    const allEdits = state.graph?.edits ?? [];
+    const edits = filteredEdits(allEdits, 'graph');
+    $('graph-count').textContent = E.countLabel(edits.length, allEdits.length);
     const items = edits.map((edit) => listItem(
         edit.key,
         `${edit.description}${edit.problem ? ` · not applied: ${edit.problem}` : ''}`,
@@ -2399,7 +3231,7 @@ function renderGraphEdits() {
         [
             button('Edit', (event) => {
                 event.stopPropagation();
-                openGraphEditForm(edit);
+                openFromRow('graph-edits', edit.key, () => openGraphEditForm(edit));
             }),
             button('Undo', async (event) => {
                 event.stopPropagation();
@@ -2416,9 +3248,10 @@ function renderGraphEdits() {
         () => showGraphEdit(edit, true),
     ));
     if (!items.length) {
-        items.push(Object.assign(document.createElement('li'), { className: 'muted', textContent: 'No changes. Use “✎ Graph” and click a node or a walkway.' }));
+        items.push(emptyEditItem(allEdits.length, 'No changes. Use “✎ Graph” and click a node or a walkway.'));
     }
     $('graph-edits').replaceChildren(...items);
+    placeEditForm();
 }
 
 async function reloadAll() {
@@ -2480,6 +3313,9 @@ function textBlock(className, text) {
  * connecting or removing it.
  */
 function openNodeForm(node) {
+    if (formAnchor?.key !== node.code) {
+        formAnchor = null;
+    }
     showEditError('');
     state.pending = { graphNode: node, kind: node.type, inspector: true };
     highlight([highlightNode(node)]);
@@ -2491,8 +3327,13 @@ function openNodeForm(node) {
         field('Where', textBlock('', `x ${node.x.toFixed(2)} · y ${node.y.toFixed(2)} · z ${node.z.toFixed(2)} m · ${node.added ? 'added in this editor' : 'from the map package'}`)),
     ];
 
-    const name = textInput({ maxLength: 120, value: isPoint ? (node.label ?? '') : (node.name ?? ''), placeholder: !isPoint && node.label ? node.label : 'e.g. Atrium centre' });
+    const inherited = !isPoint && !node.name ? (node.label ?? '') : '';
+    const name = textInput({ maxLength: 120, value: isPoint ? (node.label ?? '') : (node.name ?? node.label ?? ''), placeholder: 'e.g. Atrium centre' });
     const saveName = async (value) => {
+        if (inherited && value === inherited) {
+            message(`“${inherited}” is already its name (from what stands on it). Type another name to show that instead.`);
+            return;
+        }
         try {
             const saved = (await callEdits(service.nodeNamesUrl, 'POST', { node_code: node.code, name: value })).data;
             message(saved.label ? `Node ${node.code} is now called “${saved.label}”.` : `Node ${node.code} has no name now.`);
@@ -2518,6 +3359,9 @@ function openNodeForm(node) {
         }
     });
     fields.push(field(isPoint ? 'Point name' : 'Name (shown over the node)', nameRow));
+    if (inherited) {
+        fields.push(textBlock('muted', `Named after what stands on it. Type another name to show that instead; Clear on a given name goes back to “${inherited}”.`));
+    }
 
     const walkways = G.walkwaysOf(node.code, state.graph?.edges ?? [], state.graphNodes);
     const list = document.createElement('ul');
@@ -2538,6 +3382,51 @@ function openNodeForm(node) {
     }
     fields.push(field(`Walkways (${walkways.length})`, walkways.length ? list : textBlock('warn', 'None: no route reaches this node.')));
 
+    const tied = annotationsAt(node.code);
+    if (tied.length) {
+        const signs = document.createElement('ul');
+        signs.className = 'walkways';
+        for (const annotation of tied) {
+            const item = document.createElement('li');
+            item.append(
+                button(annotation.text, () => {
+                    select(annotation.id);
+                    focusOn(annotation);
+                }, 'link'),
+                textBlock('muted', `${A.KINDS[annotation.kind].label} · ${heightAboveFloor(annotation).toFixed(2)} m above the floor · ${Math.hypot(annotation.position.x - node.x, annotation.position.y - node.y).toFixed(1)} m away`),
+            );
+            signs.append(item);
+        }
+        fields.push(field(`Signs and advertisements here (${tied.length})`, signs));
+    }
+
+    if (node.visibility && service) {
+        let wanted = { hidden: node.visibility.hidden, when_closed: node.visibility.when_closed, schedule: node.visibility.schedule };
+        const save = button('Save visibility', async () => {
+            try {
+                const saved = (await callEdits(service.nodeSettingsUrl, 'POST', { node_code: node.code, ...wanted })).data;
+                message(`${nodeTitle(node.code)}: ${S.summary(saved)}.`);
+                await reloadAll();
+                const fresh = state.graphNodes.get(node.code);
+                if (fresh) {
+                    openNodeForm(fresh);
+                }
+            } catch (error) {
+                showEditError(error.message);
+            }
+        }, 'primary');
+        save.disabled = true;
+        const controls = visibilityControls(wanted, (value) => {
+            wanted = value;
+            save.disabled = false;
+        }, node.type === 'facility' ? 'facility' : (node.type === 'entrance' ? 'door' : 'place'));
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.append(save);
+        controls.append(row);
+        fields.push(field('Visitors see it', controls));
+    }
+
     const places = document.createElement('div');
     places.className = 'places';
     for (const place of node.places ?? [`node:${node.code}`]) {
@@ -2551,20 +3440,25 @@ function openNodeForm(node) {
 
     const [stepFreeLabel, stepFree] = checkbox('New walkway is step-free', true);
     const [oneWayLabel, oneWay] = checkbox('New walkway is one way (from this node)');
-    if (node.holds) {
-        fields.push(textBlock('warn', `It ${node.holds}, so it cannot be removed here.`));
+    const heldByPoint = node.holds === 'belongs to a point';
+    if (node.holds && !isPoint) {
+        fields.push(textBlock('warn', heldByPoint
+            ? `It ${node.holds}, so it cannot be removed here: edit or delete the point.`
+            : `It ${node.holds}. Removing it also removes that (${removalEffect(node)}).`));
     }
     fields.push(stepFreeLabel, oneWayLabel);
 
     const actions = [];
     if (isPoint) {
         const point = state.points.find((p) => p.key === node.point_key);
-        actions.push(button('Edit point', () => {
-            closeEditForm();
-            if (point) {
+        if (point) {
+            actions.push(button(`Edit ${pointTypeLabel(point)}`, () => {
+                closeEditForm();
                 openPointForm(point, null);
-            }
-        }));
+            }), deletePointButton(point));
+        } else {
+            fields.push(textBlock('warn', 'Point details are unavailable. Reopen the map to refresh them.'));
+        }
     } else {
         actions.push(button('Move (click the new place)', () => {
             state.pending.graphAction = 'move';
@@ -2576,15 +3470,34 @@ function openNodeForm(node) {
         state.pending.connectOptions = () => ({ step_free: stepFree.checked, one_way: oneWay.checked });
         setTool('graph-connect');
     }));
-    const remove = button('Remove node', () => {
-        if (window.confirm(`Remove node ${nodeTitle(node.code)} and its walkways?`)) {
-            sendGraphChange({ action: 'remove_node', node_code: node.code }, `Node ${node.code} removed.`);
-        }
-    }, 'danger');
-    remove.disabled = Boolean(node.holds);
-    actions.push(remove, button('Close', closeEditForm));
+    if (!isPoint) {
+        const held = Boolean(node.holds);
+        const remove = button(held ? 'Remove anyway…' : 'Remove node', () => {
+            const question = held
+                ? `Remove node ${nodeTitle(node.code)}?\n\nIt ${node.holds}. Removing it also removes that: ${removalEffect(node)}.\n\nIts walkways go too. You can take this back with Undo in Graph changes.`
+                : `Remove node ${nodeTitle(node.code)} and its walkways?`;
+            if (window.confirm(question)) {
+                sendGraphChange({ action: 'remove_node', node_code: node.code, ...(held ? { force: true } : {}) }, `Node ${node.code} removed.`);
+            }
+        }, 'danger');
+        remove.disabled = heldByPoint;
+        actions.push(remove);
+    }
+    actions.push(button('Close', closeEditForm));
     showForm('Node', fields, actions);
     scheduleDeclutter();
+}
+
+/** What else stops working when a node that holds something is removed. */
+function removalEffect(node) {
+    const places = (node.places ?? []).filter((place) => !place.startsWith('node:'));
+    const routes = places.length ? `apps can no longer route to ${places.join(', ')} here` : 'apps can no longer route to it';
+    return {
+        'is a shop entrance': `the shop door; ${routes}`,
+        'is a facility': `the facility; ${routes}`,
+        'is where visitors stand at a QR code': `the QR code's standing place; scans of it no longer start a route here`,
+        'is a stop of a lift, escalator or stairs': 'this stop of the lift, escalator or stairs; with only one stop left, the whole link between floors goes',
+    }[node.holds] ?? routes;
 }
 
 function openEdgeForm(edge, a, b) {
@@ -2828,18 +3741,43 @@ function fail(error) {
     }));
 }
 
+/**
+ * With the map service: the title goes to the main menu (the maps list), and
+ * the back arrow to the page before, or the maps list when the editor was
+ * opened directly.
+ */
+function setupBackNavigation() {
+    const home = '/admin/maps';
+    $('home-link').href = home;
+    $('home-link').title = 'Back to the maps list';
+    $('back-button').hidden = false;
+    $('back-button').addEventListener('click', () => {
+        let cameFromHere = false;
+        try {
+            cameFromHere = document.referrer !== '' && new URL(document.referrer).origin === location.origin;
+        } catch {
+            cameFromHere = false;
+        }
+        if (cameFromHere && history.length > 1) {
+            history.back();
+        } else {
+            location.href = home;
+        }
+    });
+}
+
 renderList();
 const packageParam = params.get('package');
 if (service) {
     $('open-folder').hidden = true;
     $('package-name').after($('save-feedback'));
     $('save-note').textContent = 'Every change is saved to the map service automatically.';
-    const back = Object.assign(document.createElement('a'), { href: '/admin/maps', textContent: '← Back to maps', className: 'muted' });
-    $('package-name').before(back);
+    setupBackNavigation();
     for (const id of ['add-point', 'add-qr', 'add-path', 'edit-graph', 'edits-section']) {
         $(id).hidden = false;
     }
     $('points-page').href = service.endPointsUrl;
+    setupEditFilter();
     loadFromService().then(reloadAll).catch(fail);
 } else if (packageParam) {
     loadFromUrl(packageParam).catch(fail);

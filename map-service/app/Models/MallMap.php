@@ -24,13 +24,14 @@ use Illuminate\Support\Facades\Storage;
  * @property string $storage_dir
  * @property array<string, int> $stats
  * @property list<string> $floor_codes
+ * @property string|null $timezone The mall's time zone for opening hours (null: config('mapservice.timezone'))
  */
 class MallMap extends Model
 {
     /** @use HasFactory<MallMapFactory> */
     use HasFactory, HasUuids;
 
-    protected $fillable = ['name', 'mall_ref', 'status', 'format_version', 'package_generated_at', 'storage_dir', 'stats', 'floor_codes'];
+    protected $fillable = ['name', 'mall_ref', 'status', 'format_version', 'package_generated_at', 'storage_dir', 'stats', 'floor_codes', 'timezone'];
 
     /**
      * @return array<string, string>
@@ -140,6 +141,16 @@ class MallMap extends Model
     public function nodeNames(): HasMany
     {
         return $this->hasMany(MapNodeName::class)->orderBy('node_code');
+    }
+
+    /**
+     * Hide and opening hours of doors and facilities (Availability).
+     *
+     * @return HasMany<MapNodeSetting, $this>
+     */
+    public function nodeSettings(): HasMany
+    {
+        return $this->hasMany(MapNodeSetting::class)->orderBy('node_code');
     }
 
     /**

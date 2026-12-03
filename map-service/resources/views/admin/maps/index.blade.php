@@ -57,6 +57,11 @@
                             <input type="text" name="mall_ref" value="{{ $map->mall_ref }}" maxlength="100" placeholder="mall slug" list="mall-refs" aria-label="Mall slug of {{ $map->name }}">
                             <button type="submit">Set mall</button>
                         </form>
+                        <form method="post" action="{{ route('admin.maps.timezone', $map) }}" class="inline-mall">
+                            @csrf @method('patch')
+                            <input type="text" name="timezone" value="{{ $map->timezone }}" maxlength="64" placeholder="{{ config('mapservice.timezone') }} (default)" list="timezones" aria-label="Time zone of opening hours of {{ $map->name }}" title="Time zone that opening hours of signs, doors and facilities are read in ({{ $map->mall_ref === null ? 'this map' : 'every map of mall '.$map->mall_ref }})">
+                            <button type="submit">Set time zone</button>
+                        </form>
                     </td>
                     <td>
                         <span class="badge {{ $map->isPublished() ? 'ok' : 'off' }}">{{ $map->isPublished() ? 'published' : 'draft' }}</span>
@@ -98,6 +103,9 @@
     @foreach ($mallRefs as $mallRef)
         <option value="{{ $mallRef }}"></option>
     @endforeach
+</datalist>
+<datalist id="timezones">
+    @foreach (timezone_identifiers_list() as $zone)<option value="{{ $zone }}">@endforeach
 </datalist>
 <script>
     (function () {

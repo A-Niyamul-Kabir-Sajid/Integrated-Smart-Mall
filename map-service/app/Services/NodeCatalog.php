@@ -6,6 +6,7 @@ use App\Models\Checkpoint;
 use App\Models\MallMap;
 use App\Models\MapEndPoint;
 use App\Models\MapNodeName;
+use App\Models\MapNodeSetting;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -136,14 +137,27 @@ class NodeCatalog
     }
 
     /**
-     * Copy the node names of another map of the same mall into a new map version.
+     * Copy the node names, and the hide and opening hours of doors,
+     * facilities and points, of another map of the same mall into a new map
+     * version, with the times they were given (the 3D editor's recent edits).
      */
     public function copyInto(MallMap $from, MallMap $to): int
     {
         $copied = 0;
         foreach (MapNodeName::query()->where('mall_map_id', $from->id)->get() as $name) {
-            MapNodeName::query()->updateOrCreate(['mall_map_id' => $to->id, 'node_code' => $name->node_code], ['name' => $name->name]);
+            MapNodeName::query()->updateOrCreate(['mall_map_id' => $to->id, 'node_code' => $name->node_code], ['name' => $name->name])
+                ->forceFill(['created_at' => $name->created_at, 'updated_at' => $name->updated_at])->save();
             $copied++;
+        }
+        foreach (MapNodeSetting::query()->where('mall_map_id', $from->id)->get() as $setting) {
+            MapNodeSetting::query()->updateOrCreate(
+                ['mall_map_id' => $to->id, 'node_code' => $setting->node_code],
+                ['hidden' => $setting->hidden, 'when_closed' => $setting->when_closed, 'schedule' => $setting->schedule],
+            )->forceFill(['created_at' => $setting->created_at, 'updated_at' => $setting->updated_at])->save();
+            $copied++;
+        }
+        if ($to->timezone === null && $from->timezone !== null) {
+            $to->forceFill(['timezone' => $from->timezone])->save();
         }
 
         return $copied;

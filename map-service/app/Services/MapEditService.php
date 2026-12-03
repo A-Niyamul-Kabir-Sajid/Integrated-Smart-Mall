@@ -61,6 +61,7 @@ class MapEditService
                 'mall_map_id' => $map->id,
                 'key' => $this->newKey(),
                 'sequence' => $this->nextSequence($map),
+                'edited_at' => now(),
             ]);
             $this->applyPoint($point, $map, $this->settings($map));
             $this->syncCheckpoints($map);
@@ -100,7 +101,7 @@ class MapEditService
         $fields = $this->pointFields($map, array_merge($current, $changes), $point);
 
         return DB::transaction(function () use ($point, $map, $fields): MapEndPoint {
-            $point->forceFill($fields)->save();
+            $point->forceFill($fields + ['edited_at' => now()])->save();
             $this->applyAll($map);
             $point->refresh();
             if ($point->problem !== null) {
@@ -239,6 +240,7 @@ class MapEditService
                 'mall_map_id' => $map->id,
                 'key' => $this->newKey(),
                 'sequence' => $this->nextSequence($map),
+                'edited_at' => now(),
             ]);
             $this->applyPath($path, $map, $this->settings($map));
             if ($path->refresh()->problem !== null) {
@@ -266,7 +268,7 @@ class MapEditService
         return DB::transaction(function () use ($path, $map, $fields): MapPath {
             $closed = $this->closedEdges($map);
             $codes = $this->redrawnCornerCodes($path, $fields['floor_code'], $fields['points']);
-            $path->forceFill($fields + ['corner_codes' => $codes])->save();
+            $path->forceFill($fields + ['corner_codes' => $codes, 'edited_at' => now()])->save();
             $this->applyAll($map);
             $this->restoreClosures($map, $closed, requireAll: true);
             $path->refresh();
@@ -367,6 +369,7 @@ class MapEditService
                 'corner_codes' => array_column($corners, 2),
                 'is_accessible' => $first->is_accessible && $second->is_accessible,
                 'name' => $first->name ?? $second->name,
+                'edited_at' => now(),
             ])->save();
             $second->delete();
             $this->applyAll($map);
@@ -454,6 +457,7 @@ class MapEditService
                 'mall_map_id' => $map->id,
                 'key' => $this->newKey(),
                 'sequence' => $this->nextSequence($map),
+                'edited_at' => now(),
             ]);
             $this->applyGraphEdit($edit, $map, $this->settings($map));
             $this->syncCheckpoints($map);
@@ -482,7 +486,7 @@ class MapEditService
 
         try {
             return DB::transaction(function () use ($edit, $map, $fields): MapGraphEdit {
-                $edit->forceFill($fields)->save();
+                $edit->forceFill($fields + ['edited_at' => now()])->save();
                 $this->applyAll($map);
                 $edit->refresh();
                 if ($edit->problem !== null) {
@@ -533,6 +537,9 @@ class MapEditService
                 throw new InvalidArgumentException('Give the code of the node.');
             }
             $fields['node_code'] = $code('node_code');
+            if ($action === 'remove_node' && ! empty($data['force'])) {
+                $fields['data'] = ['force' => true];
+            }
             if ($action === 'move_node') {
                 if (! is_numeric($data['x'] ?? null) || ! is_numeric($data['y'] ?? null)) {
                     throw new InvalidArgumentException('Give the new position as x and y in metres.');
@@ -586,11 +593,12 @@ class MapEditService
                 $problem = "Node {$edit->node_code} belongs to a point; edit or delete the point instead.";
             } elseif ($edit->action === 'move_node') {
                 $this->moveNode($map, $node, (float) $edit->data['x'], (float) $edit->data['y'], $settings);
-            } elseif (($why = $this->nodeHolds($map, (int) $node->id)) !== null) {
-                $problem = "Node {$edit->node_code} {$why}; remove that first.";
+            } elseif (($why = $this->nodeHolds($map, (int) $node->id)) !== null && ($why === 'belongs to a point' || empty($edit->data['force']))) {
+                $problem = $why === 'belongs to a point'
+                    ? "Node {$edit->node_code} {$why}; edit or delete the point first."
+                    : "Node {$edit->node_code} {$why}; remove that first, or remove the node anyway.";
             } else {
-                DB::table('map_nodes')->where('id', $node->id)->delete();
-                $this->removeOrphanHalves($map);
+                $this->removeNodeWithWhatStandsOnIt($map, (int) $node->id);
             }
         } else {
             $from = $nodes[$edit->from_code] ?? null;
@@ -714,6 +722,30 @@ class MapEditService
         $this->deleteEdges($map, array_map(fn (object $edge): int => (int) $edge->id, $edges));
 
         return null;
+    }
+
+    /**
+     * Remove a node with its walkways and whatever stands on it: a shop
+     * entrance, a facility, the place visitors stand at a QR code, or a stop
+     * of a lift, escalator or stairs (a connector left with fewer than two
+     * stops goes too, with its walkways).
+     */
+    private function removeNodeWithWhatStandsOnIt(MallMap $map, int $nodeId): void
+    {
+        foreach (['map_shop_entrances', 'map_facility_anchors', 'map_checkpoint_anchors'] as $table) {
+            DB::table($table)->where('mall_map_id', $map->id)->where('map_node_id', $nodeId)->delete();
+        }
+        $connectors = DB::table('map_connector_stops')->where('mall_map_id', $map->id)->where('map_node_id', $nodeId)->pluck('map_connector_id')->all();
+        DB::table('map_connector_stops')->where('mall_map_id', $map->id)->where('map_node_id', $nodeId)->delete();
+        DB::table('map_nodes')->where('id', $nodeId)->delete();
+        foreach ($connectors as $connectorId) {
+            if (DB::table('map_connector_stops')->where('map_connector_id', $connectorId)->count() < 2) {
+                $this->deleteEdges($map, DB::table('map_edges')->where('mall_map_id', $map->id)->where('map_connector_id', $connectorId)->pluck('id')->map(fn ($id): int => (int) $id)->all());
+                DB::table('map_connector_stops')->where('map_connector_id', $connectorId)->delete();
+                DB::table('map_connectors')->where('id', $connectorId)->delete();
+            }
+        }
+        $this->removeOrphanHalves($map);
     }
 
     /**
@@ -843,13 +875,14 @@ class MapEditService
 
     /**
      * Copy every edit of another map of the same mall into a new map version,
-     * with the same keys, and apply them there.
+     * with the same keys, creation and edit times (the 3D editor groups recent
+     * edits by them), and apply them there.
      */
     public function copyInto(MallMap $from, MallMap $to): int
     {
         $copied = 0;
         foreach (MapEndPoint::query()->where('mall_map_id', $from->id)->get() as $point) {
-            MapEndPoint::query()->create([
+            MapEndPoint::query()->make([
                 'mall_map_id' => $to->id,
                 'key' => $point->key,
                 'kind' => $point->kind,
@@ -865,11 +898,11 @@ class MapEditService
                 'checkpoint_code' => $point->checkpoint_code,
                 'qr' => $point->qr,
                 'height_m' => $point->height_m ?? ($point->qr === null ? null : $point->qr['z_m'] - $point->z_m),
-            ]);
+            ])->forceFill(['created_at' => $point->created_at, 'edited_at' => $point->edited_at])->save();
             $copied++;
         }
         foreach (MapGraphEdit::query()->where('mall_map_id', $from->id)->get() as $graphEdit) {
-            MapGraphEdit::query()->create([
+            MapGraphEdit::query()->make([
                 'mall_map_id' => $to->id,
                 'key' => $graphEdit->key,
                 'sequence' => $graphEdit->sequence,
@@ -878,11 +911,11 @@ class MapEditService
                 'from_code' => $graphEdit->from_code,
                 'to_code' => $graphEdit->to_code,
                 'data' => $graphEdit->data,
-            ]);
+            ])->forceFill(['created_at' => $graphEdit->created_at, 'edited_at' => $graphEdit->edited_at])->save();
             $copied++;
         }
         foreach (MapPath::query()->where('mall_map_id', $from->id)->get() as $path) {
-            MapPath::query()->create([
+            MapPath::query()->make([
                 'mall_map_id' => $to->id,
                 'key' => $path->key,
                 'sequence' => $path->sequence,
@@ -892,7 +925,7 @@ class MapEditService
                 'corner_codes' => $path->corner_codes,
                 'is_accessible' => $path->is_accessible,
                 'one_way' => $path->one_way,
-            ]);
+            ])->forceFill(['created_at' => $path->created_at, 'edited_at' => $path->edited_at])->save();
             $copied++;
         }
         if ($copied > 0) {

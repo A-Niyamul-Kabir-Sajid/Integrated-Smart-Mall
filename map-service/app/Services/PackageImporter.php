@@ -150,8 +150,9 @@ class PackageImporter
 
     /**
      * A new version of a mall's map keeps the administrators' points, paths,
-     * changes to the graph (and their keys) and node names of the mall's
-     * published map, or else of its newest map that has any.
+     * changes to the graph (and their keys), node names, hide and opening
+     * hours of doors and facilities, and time zone of the mall's published
+     * map, or else of its newest map that has any.
      */
     private function copyEndPoints(MallMap $map): void
     {
@@ -159,7 +160,7 @@ class PackageImporter
             return;
         }
         $source = MallMap::query()->where('mall_ref', $map->mall_ref)->whereKeyNot($map->id)
-            ->where(fn ($query) => $query->where('status', 'published')->orWhereHas('endPoints')->orWhereHas('paths')->orWhereHas('graphEdits')->orWhereHas('nodeNames'))
+            ->where(fn ($query) => $query->where('status', 'published')->orWhereHas('endPoints')->orWhereHas('paths')->orWhereHas('graphEdits')->orWhereHas('nodeNames')->orWhereHas('nodeSettings'))
             ->orderByRaw("case when status = 'published' then 0 else 1 end")
             ->latest('created_at')
             ->first();

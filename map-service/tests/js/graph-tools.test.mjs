@@ -122,3 +122,47 @@ test('the indoor theme defines every scene colour token as a #rrggbb colour', as
 
     assert.deepEqual(missing, []);
 });
+
+test('a sign is tied like the map service does: chosen node on its floor, else its unit door, else the nearest node', () => {
+    const nodes = [
+        { code: 'G-N1', floor: 'G', type: 'junction', x: 10, y: 0 },
+        { code: 'G-N2', floor: 'G', type: 'junction', x: 20, y: 0 },
+        { code: 'E-G-101', floor: 'G', type: 'entrance', x: 20, y: 3, places: ['node:E-G-101', 'unit:G-101'] },
+        { code: 'E-G-101-B', floor: 'G', type: 'entrance', x: 12, y: 9, places: ['node:E-G-101-B', 'unit:G-101'] },
+        { code: '1-N1', floor: '1', type: 'junction', x: 19, y: 0.5 },
+    ];
+    const sign = (extra) => ({ floor_code: 'G', unit_code: null, node_code: null, position: { x: 19, y: 0.5, z: 1 }, ...extra });
+
+    assert.deepEqual(G.nodesByDistance(nodes, 'G', { x: 19, y: 0.5 }).map(({ node }) => node.code), ['G-N2', 'E-G-101', 'G-N1', 'E-G-101-B']);
+    assert.equal(G.tieNodeFor(sign({}), nodes), 'G-N2');
+    assert.equal(G.tieNodeFor(sign({ unit_code: 'G-101' }), nodes), 'E-G-101', 'its unit door, though G-N2 is nearer');
+    assert.equal(G.tieNodeFor(sign({ unit_code: 'G-101', position: { x: 13, y: 8 } }), nodes), 'E-G-101-B');
+    assert.equal(G.tieNodeFor(sign({ unit_code: 'Z-9' }), nodes), 'G-N2');
+    assert.equal(G.tieNodeFor(sign({ node_code: 'G-N1' }), nodes), 'G-N1');
+    assert.equal(G.tieNodeFor(sign({ node_code: '1-N1' }), nodes), 'G-N2', 'a node of another floor is not kept');
+    assert.equal(G.tieNodeFor(sign({ floor_code: '2' }), nodes), null);
+    assert.equal(G.tieNodeFor(sign({}), null), null);
+});
+
+test('the hover cards of a node and a walkway say what they are and where', () => {
+    const node = { code: 'F1-F-Prayer-Room', floor: 'F1', type: 'facility', x: 3.27, y: -2.4, z: 3.36, label: 'Prayer Room', what: 'Facility “Prayer Room” (prayer room)', places: ['node:F1-F-Prayer-Room', 'facility:Prayer Room'] };
+    const card = G.nodeHoverCard(node, { typeName: 'facility', floorLevel: 3.36, walkways: 1, signs: 2 });
+    assert.equal(card.title, 'Prayer Room');
+    assert.deepEqual(card.lines, [
+        'F1-F-Prayer-Room · facility · floor F1',
+        'Facility “Prayer Room” (prayer room)',
+        'On the floor: x 3.27, y -2.40, 0.00 m above floor F1',
+        '1 walkway · 2 signs or ads tied here',
+        'Route with node:F1-F-Prayer-Room, facility:Prayer Room',
+    ]);
+    assert.equal(G.nodeHoverCard({ ...node, label: null, places: undefined }, { walkways: 3 }).title, 'F1-F-Prayer-Room');
+    assert.equal(G.nodeHoverCard({ ...node, places: undefined }, { walkways: 3 }).lines[3], '3 walkways');
+    const closed = G.nodeHoverCard(node, { walkways: 1, visitors: 'Closed now · shown as closed · Fri 12:00–14:00' });
+    assert.equal(closed.lines.at(-1), 'Visitors: Closed now · shown as closed · Fri 12:00–14:00');
+    assert.equal(G.nodeHoverCard(node, { walkways: 1 }).lines.length, closed.lines.length - 1, 'no Visitors line without settings');
+
+    assert.deepEqual(G.edgeHoverCard({ from: 'A', to: 'B', direction: 'forward', step_free: false, closed: true, connector: false, length_m: 4.25 }),
+        { title: 'Walkway A – B', lines: ['4.3 m · one way A → B', 'not step-free · closed now'] });
+    assert.deepEqual(G.edgeHoverCard({ from: 'A', to: 'L', direction: 'both', step_free: true, closed: false, connector: true, length_m: 5 }).lines,
+        ['Lift, escalator or stairs · both ways', 'step-free']);
+});
