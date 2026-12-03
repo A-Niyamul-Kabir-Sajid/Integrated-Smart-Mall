@@ -101,6 +101,12 @@ class ProductQueryParser
         $min = $this->take($text, "/(?:over|above|more than|at least|minimum|min|starting from|not less than)\s+(?:{$currency}\s*)?{$number}(?:\s*{$currency})?/u")
             ?? $this->take($text, "/{$number}\s*{$currency}\s*(?:উপরে|বেশি)/u");
 
+        if ($min === null && $max === null) {
+            $amount = '([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,})';
+            $max = $this->take($text, "/(?<!\S){$amount}\s+(?=phone chargers?\b)/u")
+                ?? $this->take($text, "/\bphone chargers?\s+\K{$amount}(?=\s*[?!.]?\s*$)/u");
+        }
+
         return [$min === null ? null : $this->amount($min[1]), $max === null ? null : $this->amount($max[1])];
     }
 

@@ -118,9 +118,7 @@
 
             <p class="text-xs text-slate-400">
                 {{ $message['time']->format('H:i') }}
-                @if ($message['driver'] === 'gemini')
-                    · {{ __('Worded by an AI model from the sources') }}
-                @elseif ($message['citations'] !== [])
+                @if ($message['driver'] !== 'gemini' && $message['citations'] !== [])
                     · {{ __('Quoted from the sources') }}
                 @endif
             </p>

@@ -41,6 +41,11 @@ class ToolRouter
 
     public function __construct(private TextAnalyzer $analyzer, private FacilityTool $facilities) {}
 
+    public function asksWhereToBuy(string $message): bool
+    {
+        return preg_match('/\bwhere\b[^.!?]{0,45}\bbuy\b|(?:কোথায়|কোথা)[^।?!]{0,45}(?:কিনতে|কিনব)|(?:কিনতে|কিনব)[^।?!]{0,45}(?:কোথায়|কোথা)/u', $this->analyzer->normalise($message)) === 1;
+    }
+
     public function route(string $message, AccessScope $scope): AssistantTool
     {
         $text = $this->analyzer->normalise($message);

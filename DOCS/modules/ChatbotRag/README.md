@@ -32,7 +32,9 @@ Status: implemented for EPIC-13 (decision D-018): knowledge documents and captur
 
 ### Configuration
 
-`config/assistant.php` (driver `auto`/`gemini`/`template`, thresholds, retention, limits) and `config/services.php` `gemini` (`GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_BASE_URL`, `GEMINI_TIMEOUT`). Without a key every answer is written by the templates.
+`config/assistant.php` sets the driver (`auto`, `gemini` or `template`), thresholds, retention and limits. `config/services.php` reads `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_BASE_URL` and `GEMINI_TIMEOUT`. Gemini can phrase replies from public knowledge passages when a key is configured. The app formats catalogue, facility and opening-hours lists directly from tool results. Generated numeric figures must appear in cited source text. If generation fails or a reply fails validation, the templates quote the available sources.
+
+Customer product replies show a short summary and offer cards with current prices, availability and directions. When a budgeted request has no matching offer within the limit, the assistant may show the cheapest available match above it with an explicit budget label. FAQ and catalogue evidence stay under Sources. The Gemini privacy notice is shown near the question form when the driver is active.
 
 ### Contracts used and offered
 

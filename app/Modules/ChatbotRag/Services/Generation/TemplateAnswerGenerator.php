@@ -24,8 +24,7 @@ class TemplateAnswerGenerator implements AnswerGenerator
     private const QUOTE_SENTENCES = 3;
 
     /**
-     * A second passage is quoted too when its score is within this margin of the best one, that
-     * is when the two are equally good answers.
+     * A second passage can be quoted when its score is within this margin of the best one.
      */
     private const SECOND_PASSAGE_MARGIN = 0.01;
 
@@ -57,7 +56,9 @@ class TemplateAnswerGenerator implements AnswerGenerator
         $quoted = [$best];
         $second = $request->sources[1] ?? null;
 
-        if ($second !== null && $best->score !== null && $second->score !== null && $second->score >= $best->score - self::SECOND_PASSAGE_MARGIN) {
+        if ($second !== null && $best->score !== null && $second->score !== null
+            && $second->score >= $best->score - self::SECOND_PASSAGE_MARGIN
+            && array_intersect($this->analyzer->terms($request->question), $this->analyzer->terms($second->title.' '.$second->text)) !== []) {
             $quoted[] = $second;
         }
 

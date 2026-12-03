@@ -24,7 +24,7 @@ class QueryExpander
         ['hours', 'hour', 'timing', 'timings', 'time', 'times', 'schedule', 'open', 'opens', 'opening', 'close', 'closes', 'closing', 'closed', 'সময়', 'সময়সূচি', 'খোলা', 'খোলে', 'বন্ধ'],
         ['wifi', 'internet', 'ওয়াইফাই', 'ইন্টারনেট'],
         ['refund', 'return', 'returns', 'exchange', 'ফেরত', 'বদল'],
-        ['price', 'prices', 'cost', 'costs', 'fee', 'fees', 'charge', 'charges', 'দাম', 'মূল্য', 'খরচ', 'ফি'],
+        ['price', 'prices', 'cost', 'costs', 'fee', 'fees', 'charge', 'charges', 'দাম', 'মূল্য', 'খরচ', 'ফি', 'টাকা'],
         ['shop', 'shops', 'store', 'stores', 'outlet', 'দোকান', 'দোকানে'],
         ['floor', 'level', 'storey', 'তলা', 'তলায়', 'ফ্লোর'],
         ['discount', 'discounts', 'offer', 'offers', 'sale', 'deal', 'deals', 'promotion', 'ছাড়', 'অফার'],
