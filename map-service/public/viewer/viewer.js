@@ -9,7 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import * as A from './annotations.js';
+import * as A from './annotations.js?v=2';
 import * as G from './graph-tools.js';
 
 /** The neon palette of the editor's drawing (ISM-191). */
@@ -1340,14 +1340,117 @@ async function shrinkImage(file, maxSide) {
 // ---------------------------------------------------------------------------
 
 let saveTimer = null;
-let saving = Promise.resolve();
+let saving = false;
+let editNumber = 0;
+let savedNumber = 0;
+let baseline = null;
+let conflict = null;
+let drafts = null;
+if (service) {
+    try {
+        drafts = new A.AnnotationDrafts(localStorage, service.mapId, crypto.randomUUID?.() ?? (Date.now() + '-' + Math.random()));
+    } catch { /* The server and unload warning still work when local storage is disabled. */ }
+}
+let recoveredDraft = null;
+
+function saveStatus(text) {
+    $('save-note').textContent = text;
+    $('retry-save').hidden = !text.startsWith('Not saved');
+    message(text);
+}
+
+function guardExit(event) {
+    event.preventDefault();
+    event.returnValue = '';
+}
+
+function keepDraft() {
+    if (!service || !baseline || editNumber === savedNumber) return;
+    try {
+        if (!drafts) throw new Error('Storage unavailable');
+        drafts.keep(baseline, state.annotations);
+    } catch {
+        saveStatus('Browser storage is full or unavailable. Keep this tab open or use Save annotations to export your edits.');
+    }
+}
+
+function offerDraft() {
+    try {
+        $('recover-draft').hidden = !drafts?.otherKeys().length;
+    } catch {
+        $('recover-draft').hidden = true;
+    }
+}
+
+function showMerged(items) {
+    const selectedId = state.selectedId;
+    setAnnotations(items);
+    if (items.some((item) => item.id === selectedId)) select(selectedId);
+    requestRender();
+}
+
+function reconcile(base, latest, choice = null) {
+    const result = A.mergeAnnotations(base.annotations, state.annotations, latest.annotations, choice);
+    if (result.conflicts.length && !choice) {
+        conflict = { base, latest };
+        $('save-conflict').hidden = false;
+        saveStatus('Both editors changed ' + result.conflicts.join(', ') + '. Choose which edits to keep.');
+        keepDraft();
+        return false;
+    }
+    baseline = latest;
+    conflict = null;
+    $('save-conflict').hidden = true;
+    showMerged(result.annotations);
+    return true;
+}
+
+$('retry-save').addEventListener('click', () => void saveToService());
+
+for (const [button, choice] of [['keep-local', 'local'], ['use-remote', 'remote']]) {
+    $(button).addEventListener('click', () => {
+        if (conflict && reconcile(conflict.base, conflict.latest, choice)) changed();
+    });
+}
+
+$('recover-draft').addEventListener('click', () => {
+    if (!baseline || editNumber !== savedNumber) return;
+    try {
+        const entry = drafts?.latest();
+        if (!entry) return offerDraft();
+        const { draft, key, raw } = entry;
+        const latest = baseline;
+        recoveredDraft = { key, raw };
+        baseline = draft.baseline;
+        showMerged(draft.annotations);
+        changed();
+        reconcile(draft.baseline, latest);
+    } catch (error) {
+        saveStatus('Could not restore the draft: ' + error.message);
+    }
+});
+
+if (service) {
+    window.addEventListener('pagehide', keepDraft);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden && editNumber !== savedNumber) {
+            keepDraft();
+            clearTimeout(saveTimer);
+            void saveToService();
+        }
+    });
+}
+
 function changed() {
     clearTimeout(saveTimer);
     if (service) {
-        message('Saving…');
-        saveTimer = setTimeout(() => {
-            saving = saving.then(saveToService);
-        }, 600);
+        editNumber++;
+        window.addEventListener('beforeunload', guardExit);
+        $('recover-draft').hidden = true;
+        if (!conflict) {
+            saveStatus('Unsaved edits. Saving…');
+            saveTimer = setTimeout(saveToService, 350);
+        }
         return;
     }
     saveTimer = setTimeout(() => {
@@ -1365,51 +1468,83 @@ function xsrfToken() {
 }
 
 async function saveToService() {
-    const sent = state.annotations.map((a) => ({ ...a, position: { ...a.position } }));
+    if (saving || conflict || !baseline || editNumber === savedNumber) return;
+    saving = true;
+    const sending = editNumber;
+    const sent = structuredClone(state.annotations);
+    let retry = false;
     try {
         const response = await fetch(service.annotationsUrl, {
             method: 'PUT',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-XSRF-TOKEN': xsrfToken() },
-            body: JSON.stringify({ annotations: sent }),
+            body: JSON.stringify({ revision: baseline.revision, annotations: sent }),
         });
+        if (response.status === 409) {
+            const latest = await readAnnotations();
+            retry = reconcile(baseline, latest);
+            return;
+        }
         if (response.status === 422) {
             const body = await response.json();
-            message(`Not saved: ${Object.values(body.errors ?? {}).flat().join(' ') || body.message}`);
+            saveStatus(`Not saved: ${Object.values(body.errors ?? {}).flat().join(' ') || body.message}`);
             return;
         }
         if (response.status === 401 || response.status === 419) {
-            message('Not saved: your sign-in expired. Sign in again in another tab, then change anything to save.');
+            saveStatus('Not saved: your sign-in expired. Sign in again in another tab, then retry the save.');
             return;
         }
         if (!response.ok) {
-            message(`Not saved: the map service answered HTTP ${response.status}.`);
+            saveStatus(`Not saved: the map service answered HTTP ${response.status}.`);
             return;
         }
-        const saved = A.parse(await response.json()).annotations;
+        const document = await response.json();
+        const saved = A.parse(document).annotations;
+        baseline = { revision: document.revision, annotations: saved };
+        savedNumber = sending;
         const byId = new Map(saved.map((a) => [a.id, a]));
+        const sentImages = new Map(sent.map((a) => [a.id, a.image]));
         for (const annotation of state.annotations) {
             const stored = byId.get(annotation.id);
-            if (stored && annotation.image && annotation.image.startsWith('data:') && stored.image) {
+            if (stored?.image && annotation.image?.startsWith('data:') && annotation.image === sentImages.get(annotation.id)) {
                 state.images.set(stored.image, state.images.get(annotation.image));
                 annotation.image = stored.image;
             }
         }
-        message(`Saved ${saved.length} item(s) to the map service at ${new Date().toLocaleTimeString()}.`);
+        if (editNumber === savedNumber) {
+            window.removeEventListener('beforeunload', guardExit);
+            try {
+                drafts?.saved(recoveredDraft);
+                recoveredDraft = null;
+                offerDraft();
+            } catch { /* Server save succeeded even if browser storage is unavailable. */ }
+            saveStatus('Saved ' + saved.length + ' item(s) at ' + new Date().toLocaleTimeString() + '.');
+        }
     } catch (error) {
-        message(`Not saved: ${error.message}`);
+        saveStatus('Not saved: ' + error.message + '. Retry the save or export your changes.');
+    } finally {
+        saving = false;
+        if (!conflict && (retry || editNumber !== sending)) {
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(saveToService, 150);
+        }
     }
+}
+
+async function readAnnotations() {
+    const response = await fetch(service.annotationsUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) throw new Error('Could not read annotations (HTTP ' + response.status + ').');
+    const document = await response.json();
+    const { annotations, errors } = A.parse(document);
+    if (!Number.isInteger(document.revision) || errors.length) throw new Error('Could not load the complete annotation revision. Reload the editor.');
+    return { revision: document.revision, annotations };
 }
 
 async function loadInitialAnnotations() {
     if (service) {
-        const response = await fetch(service.annotationsUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-        if (!response.ok) {
-            message(`Could not read the signs and advertisements (HTTP ${response.status}).`);
-            return;
-        }
-        applyParsed(A.parse(await response.json()), '');
-        message(`Editing “${state.pkg.map?.name ?? 'map'}” on the map service: every change is saved automatically.`);
+        baseline = await readAnnotations();
+        setAnnotations(structuredClone(baseline.annotations));
+        offerDraft();
         return;
     }
     const param = new URLSearchParams(location.search).get('annotations');

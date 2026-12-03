@@ -449,3 +449,5 @@ Future entries should record date, module, requirement/task, changed files/contr
 ISM-114 gives redrawn path corners persistent codes, refuses a redraw that would discard a closure, and uses the published map as the source even after its final edit was deleted. Point and graph fields follow the selected action. A failed point edit returns to its own form with the attempted values. See manual check 45 and MapEditTest.
 
 ISM-65 recalculates edited QR marker world heights during graph replay from the current floor elevation and the mounting height. ArDirectionsTest checks the data delivered to the AR page. See manual check 46.
+
+ISM-185 checks annotation revisions on save. The editor reconciles edits to different signs, asks about conflicting edits to the same sign, warns on leaving with pending edits, and offers recovery of a locally retained draft. See manual check 41, AdminTest and the viewer annotation tests.

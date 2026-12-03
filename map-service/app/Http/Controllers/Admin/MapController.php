@@ -86,9 +86,16 @@ class MapController extends Controller
 
     public function saveAnnotations(Request $request, MallMap $mallMap): JsonResponse
     {
-        $this->store->replaceAll($mallMap, $request->input('annotations', []));
+        $data = $request->validate([
+            'revision' => ['required', 'integer', 'min:0'],
+            'annotations' => ['present', 'array', 'max:500'],
+        ]);
 
-        return response()->json($this->document($mallMap->refresh()));
+        return DB::transaction(function () use ($mallMap, $data): JsonResponse {
+            $this->store->replaceAll($mallMap, $data['annotations'], (int) $data['revision']);
+
+            return response()->json($this->document($mallMap->refresh()));
+        }, attempts: 3);
     }
 
     public function status(Request $request, MallMap $mallMap): RedirectResponse
@@ -156,6 +163,7 @@ class MapController extends Controller
             'format_version' => 1,
             'coordinate_frame' => 'ism-mall-local-v1 (same as map_package.json)',
             'map_id' => $mallMap->id,
+            'revision' => $mallMap->annotation_revision,
             'annotations' => $mallMap->annotations()->with('mallMap')->get()
                 ->map(fn (Annotation $annotation): array => $this->presenter->annotation($annotation))->values(),
         ];

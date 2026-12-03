@@ -222,7 +222,13 @@
                 <input id="annotations-input" type="file" accept="application/json,.json" hidden>
             </div>
             <p class="muted" style="margin:8px 0 0" id="save-note">Changes are also kept in this browser automatically.</p>
-            <div id="messages"></div>
+            <div id="save-conflict" hidden>
+                <button id="keep-local">Keep my conflicting edits</button>
+                <button id="use-remote">Use saved edits for conflicts</button>
+            </div>
+            <button id="retry-save" hidden>Retry save</button>
+            <button id="recover-draft" hidden>Restore unsaved edits</button>
+            <div id="messages" role="status"></div>
         </section>
     </aside>
 
@@ -244,6 +250,6 @@
         </div>
     </main>
 </div>
-<script type="module" src="./viewer.js?v=4"></script>
+<script type="module" src="./viewer.js?v=5"></script>
 </body>
 </html>
