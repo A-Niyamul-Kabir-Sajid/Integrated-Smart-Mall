@@ -30,7 +30,8 @@ class AuthenticateApiKey
             return response()->json(['message' => 'The API key is unknown, revoked or expired.'], 401);
         }
         if (! $key->can($ability)) {
-            return response()->json(['message' => "This API key may not do this (needs {$ability})."], 403);
+            // The reason lets a client tell a key made only to view (ISM-197) from other refusals.
+            return response()->json(['message' => "This API key may not do this (needs {$ability}).", 'reason' => 'missing_ability', 'ability' => $ability], 403);
         }
 
         // A key reaches only the maps granted to it (ISM-194, D-030); another map does not exist for it.

@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\ShopSyncRefused;
 use App\Http\Controllers\Controller;
+use App\Models\ApiKey;
 use App\Models\MallMap;
 use App\Services\ShopDirectory;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
@@ -14,7 +16,7 @@ use Illuminate\Validation\ValidationException;
  * The 3D editor's Shop selector (ISM-197): the shops attached to a map, and
  * assigning a shop entrance to one of them or clearing it. Shops are
  * attached and kept in step by the Smart Mall app (shops:sync); here they
- * are only chosen.
+ * are only chosen. The Maps page hands a map's shop list to another mall.
  */
 class MapShopController extends Controller
 {
@@ -51,5 +53,24 @@ class MapShopController extends Controller
         }
 
         return response()->json(['data' => collect($this->shops->entrances($mallMap))->firstWhere('node_code', $nodeCode)]);
+    }
+
+    /**
+     * Hand the map's shop list to a Smart Mall app mall, by its stable id, or
+     * to nobody (the next mall to change it takes it). Its shops and their
+     * entrances stay; every other key granted the map only views them.
+     */
+    public function editor(Request $request, MallMap $mallMap): RedirectResponse
+    {
+        $data = $request->validate(
+            ['shop_editor_mall_id' => ['nullable', 'string', 'regex:/^'.ApiKey::ID_PATTERN.'$/']],
+            ['shop_editor_mall_id.regex' => 'A mall id is 1 to 64 letters, digits, dots, colons, dashes or underscores, as the Smart Mall app gives it.'],
+        );
+        $mallId = $data['shop_editor_mall_id'] ?? null;
+        $this->shops->setEditor($mallMap, $mallId);
+
+        return back()->with('status', $mallId === null
+            ? "No mall edits the shops of “{$mallMap->name}” now: the next mall to change them takes the list."
+            : "Mall {$mallId} now edits the shops of “{$mallMap->name}”; its shops and their entrances stayed. Other keys only view them.");
     }
 }

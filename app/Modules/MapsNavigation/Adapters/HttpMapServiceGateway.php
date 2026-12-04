@@ -10,15 +10,21 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 
 /**
- * Calls the map service's /api/v1 with the key from MAP_SERVICE_KEY; shop
- * sync calls use the key of the shop's mall from MAP_SERVICE_SYNC_KEYS.
+ * Calls the map service's /api/v1 with the key from MAP_SERVICE_KEY, or with
+ * a mall's own key from MAP_SERVICE_KEYS (forMall()). Shop calls use only the
+ * mall's own key; its abilities on the map service decide what it may do.
  */
 class HttpMapServiceGateway implements MapServiceGateway
 {
     /**
-     * @param  array{url?: string|null, key?: string|null, timeout?: int, sync_keys?: array<string, string>}  $config  config('services.map_service')
+     * @param  array{url?: string|null, key?: string|null, timeout?: int, mall_keys?: array<string, string>}  $config  config('services.map_service')
      */
     public function __construct(private array $config) {}
+
+    public function forMall(string $mallId): MapServiceGateway
+    {
+        return new self(['key' => $this->config['mall_keys'][$mallId] ?? $this->config['key'] ?? null] + $this->config);
+    }
 
     public function maps(): array
     {
@@ -71,42 +77,47 @@ class HttpMapServiceGateway implements MapServiceGateway
         return $this->send('post', '/api/v1/embed-links', $body)['data'] ?? [];
     }
 
-    public function canSyncShops(string $mallId): bool
+    public function hasMallKey(string $mallId): bool
     {
-        return filled($this->config['sync_keys'][$mallId] ?? null);
+        return filled($this->config['mall_keys'][$mallId] ?? null);
     }
 
     public function syncShop(string $mallId, string $shopId, array $details): array
     {
-        $answer = $this->send('patch', '/api/v1/shops/'.rawurlencode($shopId), $details, $this->syncKey($mallId));
+        $answer = $this->send('patch', '/api/v1/shops/'.rawurlencode($shopId), $details, $this->mallKey($mallId));
 
         return ['details' => (string) ($answer['details'] ?? ''), 'maps' => $answer['maps'] ?? []];
     }
 
     public function attachShop(string $mallId, string $mapId, string $shopId, array $details): array
     {
-        $answer = $this->send('put', '/api/v1/maps/'.rawurlencode($mapId).'/shops/'.rawurlencode($shopId), $details, $this->syncKey($mallId));
+        $answer = $this->send('put', '/api/v1/maps/'.rawurlencode($mapId).'/shops/'.rawurlencode($shopId), $details, $this->mallKey($mallId));
 
         return ['attached' => (bool) ($answer['attached'] ?? false), 'details' => (string) ($answer['details'] ?? ''), 'shop' => $answer['data'] ?? []];
     }
 
     public function detachShop(string $mallId, string $mapId, string $shopId): void
     {
-        $this->send('delete', '/api/v1/maps/'.rawurlencode($mapId).'/shops/'.rawurlencode($shopId), [], $this->syncKey($mallId));
+        $this->send('delete', '/api/v1/maps/'.rawurlencode($mapId).'/shops/'.rawurlencode($shopId), [], $this->mallKey($mallId));
     }
 
     public function mapShops(string $mallId, string $mapId): array
     {
-        return $this->send('get', '/api/v1/maps/'.rawurlencode($mapId).'/shops', [], $this->syncKey($mallId))['data'] ?? [];
+        $answer = $this->send('get', '/api/v1/maps/'.rawurlencode($mapId).'/shops', [], $this->mallKey($mallId));
+
+        return ['shops' => $answer['data'] ?? [], 'editor_mall_id' => is_string($answer['editor_mall_id'] ?? null) ? $answer['editor_mall_id'] : null];
     }
 
-    private function syncKey(string $mallId): string
+    /**
+     * The mall's own key: shops are never sent with another mall's key or with MAP_SERVICE_KEY.
+     */
+    private function mallKey(string $mallId): string
     {
-        if (! $this->canSyncShops($mallId)) {
-            throw new MapServiceUnavailable("No map service key with shops:sync is set for mall {$mallId}: add mall-id=key to MAP_SERVICE_SYNC_KEYS in .env.");
+        if (! $this->hasMallKey($mallId)) {
+            throw new MapServiceUnavailable("Mall {$mallId} has no map service key of its own: add mall-id=key to MAP_SERVICE_KEYS in .env, with a key that has shops:sync.");
         }
 
-        return (string) $this->config['sync_keys'][$mallId];
+        return (string) $this->config['mall_keys'][$mallId];
     }
 
     /**
@@ -121,7 +132,7 @@ class HttpMapServiceGateway implements MapServiceGateway
     /**
      * @param  'get'|'post'|'put'|'patch'|'delete'  $method
      * @param  array<string, mixed>  $data
-     * @param  string|null  $key  another key than MAP_SERVICE_KEY, for shop sync calls
+     * @param  string|null  $key  a mall's own key, for shop calls
      * @return array<string, mixed>
      */
     private function send(string $method, string $path, array $data = [], ?string $key = null): array

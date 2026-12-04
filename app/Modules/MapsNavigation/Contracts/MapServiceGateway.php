@@ -6,13 +6,21 @@ namespace App\Modules\MapsNavigation\Contracts;
  * Access to the separate map service (map-service/, decisions D-020 and
  * D-021): published maps, their map package, shop signs and advertisements,
  * QR checkpoints, routes and links to the embedded map, and the mall's shops
- * on its maps (ISM-197, D-032: a key with shops:sync for each mall,
- * MAP_SERVICE_SYNC_KEYS).
+ * on its maps (ISM-197, D-032). Each mall may have its own key
+ * (MAP_SERVICE_KEYS); its abilities on the map service decide whether the
+ * mall only views its map or also keeps its shops there (shops:sync).
+ * MAP_SERVICE_KEY serves the malls without one, for viewing only.
  * Floor files and images come back as temporary signed URLs that a browser
  * can load directly; the API key never leaves the server.
  */
 interface MapServiceGateway
 {
+    /**
+     * The same access with the mall's own key from MAP_SERVICE_KEYS, or with
+     * MAP_SERVICE_KEY when the mall has none.
+     */
+    public function forMall(string $mallId): MapServiceGateway;
+
     /**
      * Published maps: id, name, floor_codes, stats, annotations_count, ...
      *
@@ -63,7 +71,8 @@ interface MapServiceGateway
 
     /**
      * A route on the mall's published map. Places are written kind:value
-     * (checkpoint:, unit:, facility:, facility-type:, node:).
+     * (checkpoint:, unit:, shop:, facility:, facility-type:, node:, point:).
+     * A unit or shop stands for all its doors: the route goes to the nearest.
      *
      * @param  list<string>  $to  destinations, visited in order
      * @param  'time'|'distance'  $cost
@@ -84,9 +93,10 @@ interface MapServiceGateway
     public function embedLink(string $mallSlug, array $options = []): array;
 
     /**
-     * Whether a key with shops:sync is set for the mall (MAP_SERVICE_SYNC_KEYS).
+     * Whether the mall has its own key (MAP_SERVICE_KEYS). Only a mall's own
+     * key sends its shops, and only when the map service gave it shops:sync.
      */
-    public function canSyncShops(string $mallId): bool;
+    public function hasMallKey(string $mallId): bool;
 
     /**
      * Sends a shop's name, unit codes, opening schedule, time zone and version to every map
@@ -96,7 +106,7 @@ interface MapServiceGateway
      * @param  array{name: string, codes: list<string>, schedule: array<string, mixed>|null, timezone: string, version: int}  $details
      * @return array{details: string, maps: list<string>}
      *
-     * @throws MapServiceUnavailable reason not_attached (404) when no map of the key has the shop
+     * @throws MapServiceUnavailable reason not_attached (404) when no map of the key has the shop, missing_ability (403) when the key only views
      */
     public function syncShop(string $mallId, string $shopId, array $details): array;
 
@@ -106,21 +116,22 @@ interface MapServiceGateway
      * @param  array{name: string, codes: list<string>, schedule: array<string, mixed>|null, timezone: string, version: int}  $details
      * @return array{attached: bool, details: string, shop: array<string, mixed>}
      *
-     * @throws MapServiceUnavailable reason other_mall (409) when the map holds another mall's shops
+     * @throws MapServiceUnavailable reason not_editor (403) when another mall edits the map's shop list
      */
     public function attachShop(string $mallId, string $mapId, string $shopId, array $details): array;
 
     /**
      * Detaches a shop from a map; nothing happens when it is not attached.
      *
-     * @throws MapServiceUnavailable reason still_assigned (409) while entrances are assigned to it
+     * @throws MapServiceUnavailable reason still_assigned (409) while entrances are assigned to it, not_editor (403)
      */
     public function detachShop(string $mallId, string $mapId, string $shopId): void;
 
     /**
-     * The shops attached to a map: shop_id, name, codes, schedule, version, entrances, ...
+     * The shops attached to a map (shop_id, name, codes, schedule, version,
+     * entrances, ...) and the mall that edits the list; other malls view it.
      *
-     * @return list<array<string, mixed>>
+     * @return array{shops: list<array<string, mixed>>, editor_mall_id: string|null}
      *
      * @throws MapServiceUnavailable
      */

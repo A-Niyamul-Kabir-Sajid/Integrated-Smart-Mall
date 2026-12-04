@@ -20,8 +20,9 @@ use Tests\TestCase;
 /**
  * ISM-197 in the 3D editor: a shop entrance is assigned to one of the shops
  * the Smart Mall app attached to the map (or left Unassigned), the server
- * refuses shops of other maps or malls, coded doors stay "not linked" until
- * an administrator links them, and links survive rebuilds and new versions.
+ * refuses shops of other maps or malls, a shop may have several main doors
+ * (routes go to the nearest door), coded doors stay "not linked" until an
+ * administrator links them, and links survive rebuilds and new versions.
  */
 class ShopEntranceEditorTest extends TestCase
 {
@@ -103,21 +104,36 @@ class ShopEntranceEditorTest extends TestCase
         $this->assertSame(['node:E-G-101', 'shop:tech-galaxy', 'unit:G-101'], $node['places']);
     }
 
-    public function test_two_entrances_share_one_shop_with_one_main_door(): void
+    public function test_a_shop_may_have_several_main_doors_and_a_route_goes_to_the_nearest(): void
     {
         $this->attachShop('tech-galaxy', 'Tech Galaxy');
 
-        $main = $this->addEntrance(['shop_id' => 'tech-galaxy', 'name' => 'Front', 'is_primary' => true])->assertCreated()->json('data');
-        $this->addEntrance(['shop_id' => 'tech-galaxy', 'name' => 'Back', 'x' => 20, 'is_primary' => true])
-            ->assertUnprocessable()->assertJsonValidationErrors(['point' => '“Tech Galaxy” already has a main door on this map.']);
-        $side = $this->addEntrance(['shop_id' => 'tech-galaxy', 'name' => 'Back', 'x' => 20])->assertCreated()->json('data');
-        // The main door may stay the main door when it is saved again.
-        $this->patchJson($main['update_url'], ['name' => 'Front door', 'is_primary' => true])->assertOk()->assertJsonPath('data.shop_id', 'tech-galaxy');
+        $front = $this->addEntrance(['shop_id' => 'tech-galaxy', 'name' => 'Front', 'is_primary' => true])->assertCreated()->json('data');
+        $back = $this->addEntrance(['shop_id' => 'tech-galaxy', 'name' => 'Back', 'x' => 16, 'is_primary' => true])->assertCreated()->json('data');
+        $side = $this->addEntrance(['shop_id' => 'tech-galaxy', 'name' => 'Side', 'x' => 6])->assertCreated()->json('data');
+        // Saved again, a main door stays one; a main door of the map package (unit G-101) joins them.
+        $this->patchJson($front['update_url'], ['name' => 'Front door', 'is_primary' => true])->assertOk()->assertJsonPath('data.shop_id', 'tech-galaxy');
+        $this->putJson(route('admin.maps.entrances.shop', [$this->map, 'E-G-101']), ['shop_id' => 'tech-galaxy'])->assertOk()->assertJsonPath('data.main_door', true);
 
         $this->assertEqualsCanonicalizing([
-            ['node_code' => 'P-'.$main['key'], 'floor_code' => 'G', 'main_door' => true],
+            ['node_code' => 'P-'.$front['key'], 'floor_code' => 'G', 'main_door' => true],
+            ['node_code' => 'P-'.$back['key'], 'floor_code' => 'G', 'main_door' => true],
             ['node_code' => 'P-'.$side['key'], 'floor_code' => 'G', 'main_door' => false],
+            ['node_code' => 'E-G-101', 'floor_code' => 'G', 'main_door' => true],
         ], $this->getJson(route('admin.maps.shops', $this->map))->assertOk()->json('data.0.entrances'));
+        $this->assertTrue($this->graphNode('P-'.$back['key'])['entrance']['main_door']);
+
+        // One place, shop:tech-galaxy, stands for all its doors: the route goes to whichever is nearest from the start.
+        [, $reader] = $this->apiKey();
+        $nearest = fn (string $from): string => $this->withToken($reader)->getJson('/api/v1/malls/demo-mall/routes?'.http_build_query(['from' => $from, 'to' => 'shop:tech-galaxy']))
+            ->assertOk()->json('data.to.0.node_code');
+        $this->assertSame('P-'.$side['key'], $nearest('node:G-C01'));
+        $this->assertSame('P-'.$front['key'], $nearest('node:G-N0001'));
+        $this->assertSame('E-G-101', $nearest('node:G-N0002'));
+
+        // A door that is no shop's keeps the old rule: a unit has one main door.
+        $this->addEntrance(['unit_code' => 'G-101', 'name' => 'Unit door', 'x' => 14, 'is_primary' => true])
+            ->assertUnprocessable()->assertJsonValidationErrors(['point' => 'Unit G-101 already has a main door on this map.']);
     }
 
     public function test_reopening_an_entrance_changes_or_clears_its_shop_and_keeps_its_place_and_walkways(): void
@@ -217,6 +233,7 @@ class ShopEntranceEditorTest extends TestCase
 
         $next = $this->pilotMap(publish: false);
 
+        $this->assertSame(self::MALL, $next->refresh()->shop_editor_mall_id);
         $shops = $this->getJson(route('admin.maps.shops', $next))->assertOk()->assertJsonPath('data.0.shop_id', 'tech-galaxy')->json('data.0.entrances');
         $this->assertEqualsCanonicalizing(['E-G-101', 'P-'.$point['key']], array_column($shops, 'node_code'));
     }
@@ -226,5 +243,7 @@ class ShopEntranceEditorTest extends TestCase
         auth()->logout();
         $this->getJson(route('admin.maps.shops', $this->map))->assertUnauthorized();
         $this->putJson(route('admin.maps.entrances.shop', [$this->map, 'E-G-101']), ['shop_id' => null])->assertUnauthorized();
+        $this->patch(route('admin.maps.shop-editor', $this->map), ['shop_editor_mall_id' => self::MALL])->assertRedirect(route('login'));
+        $this->assertNull($this->map->refresh()->shop_editor_mall_id);
     }
 }

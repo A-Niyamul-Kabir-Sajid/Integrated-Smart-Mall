@@ -11,9 +11,10 @@ use Carbon\CarbonInterface;
  *
  * Business rules: no schedule means closed; a closing time before the
  * opening time runs past midnight; touching intervals read as one stretch,
- * so a day open round the clock shows as "Open 24 hours". Holiday
- * exceptions are not part of the baseline and are never inferred; a
- * one-time schedule ({type: once}) is the way to open only on given dates.
+ * so a day open round the clock shows as "Open 24 hours". A weekly day off
+ * is a day without hours; a closure on one date is the shop suspended by the
+ * mall (status closed), and a one-time schedule ({type: once}) opens a shop
+ * only on given dates. Nothing is inferred.
  */
 class OpeningStatusService
 {

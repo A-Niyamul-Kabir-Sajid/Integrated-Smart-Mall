@@ -2722,6 +2722,7 @@ function openPointForm(point, place) {
         kind.value = state.pending.kind;
         const shop = shopSelector(point?.shop_id ?? '', point?.unit_code ?? null);
         const [primaryLabel, primary] = checkbox('Main door', point?.is_primary ?? false);
+        primaryLabel.title = 'A shop may have several main doors: a route goes to whichever of its doors is nearest.';
         const type = document.createElement('select');
         type.innerHTML = Object.entries(FACILITY_TYPES).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
         type.value = point?.facility_type ?? 'toilet';

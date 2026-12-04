@@ -26,13 +26,14 @@ use Illuminate\Support\Facades\Storage;
  * @property array<string, int> $stats
  * @property list<string> $floor_codes
  * @property string|null $timezone The mall's time zone for opening hours (null: config('mapservice.timezone'))
+ * @property string|null $shop_editor_mall_id the Smart Mall app mall that edits the map's shop list (ISM-197, D-032); other keys only view it. Null: the first mall to attach a shop takes it
  */
 class MallMap extends Model
 {
     /** @use HasFactory<MallMapFactory> */
     use HasFactory, HasUuids;
 
-    protected $fillable = ['name', 'mall_ref', 'status', 'format_version', 'package_generated_at', 'storage_dir', 'stats', 'floor_codes', 'timezone'];
+    protected $fillable = ['name', 'mall_ref', 'status', 'format_version', 'package_generated_at', 'storage_dir', 'stats', 'floor_codes', 'timezone', 'shop_editor_mall_id'];
 
     /**
      * @return array<string, string>

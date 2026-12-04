@@ -23,6 +23,11 @@ use Illuminate\Support\Facades\DB;
  * Attaching, updating, assigning and detaching are separate. Updates carry a
  * version that only grows: a repeat (same version) or an older update that
  * arrives late changes nothing. Updating never attaches a shop to a map.
+ *
+ * A map has one shop list, edited by one mall (mall_maps.shop_editor_mall_id):
+ * the first mall to change it, until an administrator hands it to another.
+ * Every other key granted the map only views it. The editor attaches its own
+ * mall's shops and assigns, clears and detaches any shop of the list.
  */
 class ShopDirectory
 {
@@ -36,14 +41,12 @@ class ShopDirectory
      * @param  array{name: string, codes: list<string>|null, schedule: array<string, mixed>|null, timezone: string}  $details
      * @return array{shop: MapShop, attached: bool, details: 'created'|'updated'|'unchanged'|'stale'}
      *
-     * @throws ShopSyncRefused other_mall when the map holds another mall's shops
+     * @throws ShopSyncRefused not_editor when another mall edits the map's shop list
      */
     public function attach(MallMap $map, string $mallId, string $shopId, array $details, int $version): array
     {
         return DB::transaction(function () use ($map, $mallId, $shopId, $details, $version): array {
-            if ($map->shops()->where('map_shops.mall_id', '!=', $mallId)->exists()) {
-                throw new ShopSyncRefused('other_mall', 'This map holds the shops of another mall; a map shows one mall\'s shops.');
-            }
+            $this->takeEditor($map, $mallId);
             [$shop, $status] = $this->take($mallId, $shopId, $details, $version);
             $now = now();
             $attached = DB::table('map_shop_attachments')->insertOrIgnore([
@@ -131,6 +134,32 @@ class ShopDirectory
     }
 
     /**
+     * Let the mall change the map's shop list: it is the editor, or the map
+     * has none yet and the mall becomes it.
+     *
+     * @throws ShopSyncRefused not_editor when another mall edits it
+     */
+    public function takeEditor(MallMap $map, string $mallId): void
+    {
+        // Of two malls changing a map with no editor at the same moment, only one takes it.
+        MallMap::query()->whereKey($map->getKey())->whereNull('shop_editor_mall_id')->update(['shop_editor_mall_id' => $mallId]);
+        $editor = MallMap::query()->whereKey($map->getKey())->value('shop_editor_mall_id');
+        $map->forceFill(['shop_editor_mall_id' => $editor])->syncOriginalAttribute('shop_editor_mall_id');
+        if ($editor !== $mallId) {
+            throw new ShopSyncRefused('not_editor', "Mall {$editor} edits the shops of this map; this key may only view them. An administrator can hand the shop list to another mall on the Maps page of the map service.");
+        }
+    }
+
+    /**
+     * Hand the map's shop list to a mall, or to nobody (the next mall to
+     * change it takes it). Its shops and their entrances stay.
+     */
+    public function setEditor(MallMap $map, ?string $mallId): void
+    {
+        $map->forceFill(['shop_editor_mall_id' => $mallId])->save();
+    }
+
+    /**
      * A mall's shop by the app's ids.
      */
     public function find(string $mallId, string $shopId, bool $lock = false): ?MapShop
@@ -153,8 +182,9 @@ class ShopDirectory
 
     /**
      * Every shop entrance of the map now, with the shop it is assigned to.
-     * The main door of a shop is its first entrance marked main door; a coded
-     * entrance with no shop is shown as "unit G-07 (not linked)".
+     * A shop may have several main doors (a route goes to whichever door is
+     * nearest); a unit with no shop has one, its first entrance marked main
+     * door. A coded entrance with no shop is shown as "unit G-07 (not linked)".
      *
      * @return list<array{node_code: string, floor_code: string, name: string|null, unit_code: string|null, main_door: bool, point_key: string|null, shop_id: string|null, shop_name: string|null, assignment: string}>
      */
@@ -174,7 +204,7 @@ class ShopDirectory
             $shop = $shops[(int) $row->node_id] ?? null;
             $point = $points[(int) $row->node_id] ?? null;
             $owner = $shop !== null ? 'shop:'.$shop->id : ($row->unit_code !== null ? 'unit:'.$row->unit_code : null);
-            $mainDoor = (bool) $row->is_primary && $owner !== null && ! isset($mainDoorTaken[$owner]);
+            $mainDoor = (bool) $row->is_primary && $owner !== null && ($shop !== null || ! isset($mainDoorTaken[$owner]));
             if ($mainDoor) {
                 $mainDoorTaken[$owner] = true;
             }
@@ -252,10 +282,14 @@ class ShopDirectory
 
     /**
      * A new version of a mall's map keeps the shops attached to the version
-     * it is made from, and the assignments of the entrances it still has.
+     * it is made from, its shop editor, and the assignments of the entrances
+     * it still has.
      */
     public function copyInto(MallMap $from, MallMap $to): void
     {
+        if ($to->shop_editor_mall_id === null && $from->shop_editor_mall_id !== null) {
+            $this->setEditor($to, $from->shop_editor_mall_id);
+        }
         $now = now();
         foreach (DB::table('map_shop_attachments')->where('mall_map_id', $from->id)->pluck('map_shop_id') as $shopId) {
             DB::table('map_shop_attachments')->insertOrIgnore(['mall_map_id' => $to->id, 'map_shop_id' => $shopId, 'created_at' => $now, 'updated_at' => $now]);

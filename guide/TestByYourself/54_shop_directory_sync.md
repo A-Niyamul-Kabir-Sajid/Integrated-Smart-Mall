@@ -1,16 +1,17 @@
 # 54 Shops on the map: directory sync, entrance assignment and shared opening hours
 
 **Covers:** EPIC-15, Jira ISM-197, decision D-032: MallShopDirectory (shop hours), ShopOwnerOperations (the owner's hours form), MapsNavigation (sync to the map service) and the separate app `map-service/` (attached shops, the 3D editor's **Shop** selector, the `shops:sync` API)
-**Automated tests:** Smart Mall app: `tests/Feature/Modules/MallShopDirectory/Services/ShopScheduleTest.php` (the shared schedule contract, saved weekly hours converted), `ShopDirectoryVersionTest.php` (versions raised and announced after commit), `OpeningStatusServiceTest.php`, `ShopOpeningHoursTest.php`, `tests/Feature/Modules/MallShopDirectory/Models/OpeningScheduleMigrationTest.php`, `tests/Feature/Modules/ShopOwnerOperations/ShopProfileTest.php` (the five types and refusals), `tests/Feature/Modules/MallShopDirectory/Http/ShopDetailTest.php`, `MallHomeTest.php`, `tests/Feature/Modules/MapsNavigation/ShopSyncTest.php` (queued sync, retries, late jobs, refusals, the gateway, `maps:shops`). Map service: `map-service/tests/Feature/ShopSyncApiTest.php`, `ShopEntranceEditorTest.php`, `ApiKeyGrantTest.php`, `map-service/tests/Unit/ScheduleContractTest.php`, `map-service/tests/js/schedule.test.mjs` and `map-lists.test.mjs`
+**Automated tests:** Smart Mall app: `tests/Feature/Modules/MallShopDirectory/Services/ShopScheduleTest.php` (the shared schedule contract, saved weekly hours converted), `ShopDirectoryVersionTest.php` (versions raised and announced after commit), `OpeningStatusServiceTest.php`, `ShopOpeningHoursTest.php`, `tests/Feature/Modules/MallShopDirectory/Models/OpeningScheduleMigrationTest.php`, `tests/Feature/Modules/ShopOwnerOperations/ShopProfileTest.php` (the five types and refusals), `tests/Feature/Modules/MallShopDirectory/Http/ShopDetailTest.php`, `MallHomeTest.php`, `tests/Feature/Modules/MapsNavigation/ShopSyncTest.php` (queued sync, retries, late jobs, refusals, a view-only key, the gateway, `maps:shops`), `MallMapPageTest.php` (each mall's own key). Map service: `map-service/tests/Feature/ShopSyncApiTest.php`, `ShopEntranceEditorTest.php`, `ApiKeyGrantTest.php`, `map-service/tests/Unit/ScheduleContractTest.php`, `map-service/tests/js/schedule.test.mjs` and `map-lists.test.mjs`
 **Needs:** nothing else; this file is self-contained
-**Time:** about 45 minutes
+**Time:** about 60 minutes
 
 ## What you are proving
 
 - The Smart Mall app attaches its mall's shops to a map of the map service. Each shop is known by its stable id; names and unit codes are only labels.
-- In the 3D editor a shop entrance gets its shop from a searchable **Shop** list of the attached shops, or stays **Unassigned**. An empty list says so. Two entrances can share a shop, and an old entrance with only a unit code shows "unit G-101 (not linked)" and keeps working.
+- In the 3D editor a shop entrance gets its shop from a searchable **Shop** list of the attached shops, or stays **Unassigned**. An empty list says so. Several entrances can share a shop and several can be its main door; a route to the shop goes to whichever door is nearest. An old entrance with only a unit code shows "unit G-101 (not linked)" and keeps working.
+- One mall edits a map's shop list; another mall's key given the same map only views it, until the map service's administrator hands the list over. Each mall of the Smart Mall app uses its own key, and that key's abilities decide whether the mall only views its map or also sends its shops.
 - A shop owner keeps opening hours in one of five forms (always, one time, every day, weekly, each day its own), up to four intervals a day, or none (closed). After the save, a queued job sends the name, unit codes, hours, time zone and a version to the map service, which works out open or closed when visitors ask.
-- Renames and new hours keep the assignments; retries, repeats and late, older updates do no harm; clearing and detaching keep the entrance and its walkways; keys without `shops:sync`, for other maps or for another mall are refused.
+- Renames and new hours keep the assignments; retries, repeats and late, older updates do no harm; clearing and detaching keep the entrance and its walkways; keys without `shops:sync`, for other maps or for a mall that does not edit the map are refused. A closure on one date is the mall suspending the shop. The hours form speaks Bangla.
 
 ## Setup
 
@@ -50,7 +51,7 @@ php artisan api-key:create "Other mall" --ability=shops:sync --map=$map --mall-i
 php artisan serve --host=127.0.0.1 --port=8100
 ```
 
-Replace `<MALL_ID>` with the id from window 1. **Expect:** two "Imported …" lines, `MAP_ID` and `OTHER_MAP_ID`, and three keys starting with `ism_`, each shown once; the first also prints "Smart Mall app mall: <MALL_ID>". Note them as `SYNC_KEY`, `READ_KEY` and `OTHER_KEY`. Keep this window open.
+Replace `<MALL_ID>` with the id from window 1. **Expect:** two "Imported …" lines, `MAP_ID` and `OTHER_MAP_ID`, and three keys starting with `ism_`, each shown once; the first also prints "Smart Mall app mall: <MALL_ID>". Note them as `SYNC_KEY` (Niagara's own key, it may view and send shops), `READ_KEY` (may only view) and `OTHER_KEY` (another mall's key for the same map). Keep this window open.
 
 The map has three shop entrances from its package, none linked to a shop: `E-G-101` (unit G-101, main door) and `E-G-101-B` (unit G-101, side door) on floor G, and `E-1-205` (unit 1-205, main door) on floor 1.
 
@@ -60,10 +61,12 @@ The map has three shop entrances from its package, none linked to a shop: `E-G-1
 
 ```text
 MAP_SERVICE_URL=http://127.0.0.1:8100
-MAP_SERVICE_KEY=<SYNC_KEY>
-MAP_SERVICE_SYNC_KEYS=<MALL_ID>=<SYNC_KEY>
+MAP_SERVICE_KEY=<READ_KEY>
+MAP_SERVICE_KEYS=<MALL_ID>=<SYNC_KEY>
 QUEUE_CONNECTION=database
 ```
+
+`MAP_SERVICE_KEYS` gives Niagara City Mall its own key; `MAP_SERVICE_KEY` serves malls without one and never sends shops.
 
 2. `php artisan config:clear`, then `php artisan serve` and keep it running (<http://127.0.0.1:8000>).
 
@@ -81,7 +84,7 @@ $otherMall = @{ Authorization = "Bearer <OTHER_KEY>"; Accept = "application/json
 $map = "<MAP_ID>"; $otherMap = "<OTHER_MAP_ID>"; $cafe = "<CAFE_ID>"; $food = "<FOOD_ID>"
 ```
 
-Accounts: Smart Mall app `owner@demo.test` (owner of Cafe Brew), password `password`, sign in at <http://127.0.0.1:8000/login>. Map service `admin@map.test`, password `password`, sign in at <http://127.0.0.1:8100/login>.
+Accounts: Smart Mall app `owner@demo.test` (owner of Cafe Brew) and `mall.admin@demo.test` (administrator of Niagara City Mall), password `password`, sign in at <http://127.0.0.1:8000/login>. Map service `admin@map.test`, password `password`, sign in at <http://127.0.0.1:8100/login>.
 
 ## Steps
 
@@ -108,7 +111,7 @@ Accounts: Smart Mall app `owner@demo.test` (owner of Cafe Brew), password `passw
 
 3. `php artisan maps:shops list <MAP_ID> niagara-city-mall`.
 
-**Expect:** the 13 shops with unit codes, hours (for example Cafe Brew "Every day 08:00–23:00", Food Court "Every day 11:00–15:00, 17:00–23:30", Pharma Care "Always open", Sports Zone "No opening hours (closed)"), version 1 and 0 entrances.
+**Expect:** "This mall edits this map's shops." (the first mall to attach became the editor), then the 13 shops with unit codes, hours (for example Cafe Brew "Every day 08:00–23:00", Food Court "Every day 11:00–15:00, 17:00–23:30", Pharma Care "Always open", Sports Zone "No opening hours (closed)"), version 1 and 0 entrances.
 
 ### 3. Assign entrances in the 3D editor
 
@@ -124,13 +127,13 @@ Accounts: Smart Mall app `owner@demo.test` (owner of Cafe Brew), password `passw
 
 **Expect:** the label **Cafe Brew door**: two entrances for one shop are allowed.
 
-4. Click **＋ Point**, set **What is it** to **Shop entrance**, click a floor spot of floor G near a walkway, give the **Name** `Food Court gate`, choose **Food Court (F1-05, F1-06)** in **Shop**, tick **Main door**, save.
+4. Click **＋ Point**, set **What is it** to **Shop entrance**, click a floor spot of floor G about a metre from the label **Cafe Brew main door** (`E-G-101`, by its walkway), give the **Name** `Food Court gate`, choose **Food Court (F1-05, F1-06)** in **Shop**, tick **Main door**, save. Hover **Main door** first: its tip says "A shop may have several main doors: a route goes to whichever of its doors is nearest."
 
-**Expect:** the point is saved and joins the nearest walkway; its row says "Food Court (F1-05, F1-06)".
+**Expect:** the point is saved and joins the nearest walkway; its row ends with "Food Court (F1-05, F1-06), main door".
 
-5. Add a second point the same way, `Food Court back gate`, **Food Court**, **Main door** ticked.
+5. Add a second point the same way, `Food Court back gate`, **Food Court**, **Main door** ticked, this time about a metre from the label **Cafe Brew door** (`E-G-101-B`, the other side of the floor).
 
-**Must be refused:** "“Food Court” already has a main door on this map. Untick “Main door”, or change the other one first." Untick **Main door** and save: it is saved.
+**Expect:** it is saved too: a shop may have two main doors. Both rows end with "Food Court (F1-05, F1-06), main door". Note each gate's node code from its panel (`P-…`) as `GATE_1` (the first) and `GATE_2`.
 
 6. Leave `E-1-205` as it is.
 
@@ -150,7 +153,15 @@ Accounts: Smart Mall app `owner@demo.test` (owner of Cafe Brew), password `passw
 
 **Expect:** a route (`total`, `steps`) ending at a Cafe Brew entrance. `to = 'unit:G-101'` still works too.
 
-3. In Chrome open <http://127.0.0.1:8000/malls/niagara-city-mall/map> (signed out).
+3. The nearest of two main doors:
+
+```powershell
+foreach ($start in 'node:E-G-101', 'node:E-G-101-B') { (Invoke-RestMethod "$api/malls/niagara-city-mall/routes" -Method Post -Headers $read -ContentType 'application/json' -Body (@{ from = $start; to = "shop:$food" } | ConvertTo-Json)).data.to[0].node_code }
+```
+
+**Expect:** two different codes: `GATE_1` from `E-G-101` and `GATE_2` from `E-G-101-B`. The same place, `shop:<FOOD_ID>`, stands for both doors, and each route goes to the nearer one.
+
+4. In Chrome open <http://127.0.0.1:8000/malls/niagara-city-mall/map> (signed out). The page asks for its map with Niagara's own key (`SYNC_KEY`).
 
 **Expect:** the embedded map's **From** and **To** lists have a **Shops** group with "Cafe Brew (G-01)" and "Food Court (F1-05, F1-06)", and unit 1-205, which no shop is linked to, by its code.
 
@@ -226,16 +237,59 @@ $old = @{ name = 'Old name'; codes = @('G-01'); schedule = $null; timezone = 'As
 
 **Expect:** the first answers the entrance with `shop_id` empty and `unit_code` G-101; the second prints "Detached Cafe Brew & Bakery." In the editor `E-G-101` says "unit G-101 (not linked)" again and the walkways are unchanged; `unit:G-101` routes still work.
 
+### 9. Hours in Bangla, and a closed day
+
+1. Signed in as `owner@demo.test`, open `http://127.0.0.1:8000/workspace/shops/<CAFE_ID>/profile` and click **বাং** in the top bar.
+
+**Expect:** the hours part reads "দোকান কখন খোলা থাকে?" with the choices "বন্ধ (খোলার সময় নেই)", "সব সময় খোলা", "শুধু একবার", "প্রতিদিন", "প্রতি সপ্তাহে, বেছে নেওয়া দিনে" and "প্রতিটি দিনের আলাদা সময়", the line starting "এখন:", and the button "আরেকটি সময়সীমা যোগ করুন". No English is left in that part.
+
+2. Choose **প্রতিদিন**, **খোলে 1** `10:00`, **বন্ধ হয় 1** empty, click **খোলার সময় সংরক্ষণ**.
+
+**Must be refused:** "খোলা ও বন্ধ দুটো সময়ই দিন, অথবা সারিটি খালি রাখুন।" Then **সব সময় খোলা**, save: "খোলার সময় সংরক্ষণ করা হয়েছে।" Click **EN** to switch back.
+
+3. A weekly day off: choose **Each day its own hours**, give every day except Friday `10:00`–`20:00`, leave Friday empty, save. **Expect:** "Now:" lists every day but Fri.
+
+4. A closure on one date. Step 8 detached Cafe, so attach it again in the repository root: `php artisan maps:shops attach <MAP_ID> niagara-city-mall --shop=cafe-brew` (**Expect:** Cafe Brew & Bakery `attached`). Sign out, sign in as `mall.admin@demo.test`, open `http://127.0.0.1:8000/admin/malls/<MALL_ID>/shop-applications`. Under **Shops in the mall**, next to Cafe Brew & Bakery, write the reason `Closed for the holiday`, click **Suspend**.
+
+**Expect:** Cafe Brew & Bakery shows "Suspended". After window 3's worker line, `php artisan maps:shops list <MAP_ID> niagara-city-mall` shows Cafe "No opening hours (closed)". Click **Reactivate** (the next day in real use; now, for the check): after the worker line the list shows the hours of 9.3 again.
+
+### 10. One mall edits the shop list, another mall only views it
+
+1. Window 4: `$list = Invoke-RestMethod "$api/maps/$map/shops" -Headers $otherMall; $list.editor_mall_id; $list.data.Count`
+
+**Expect:** `<MALL_ID>` and 13, the same shops `maps:shops list` shows: the other mall's key reads the same list.
+
+2. `Invoke-RestMethod "$api/maps/$map/entrances/<GATE_1>/shop" -Method Delete -Headers $otherMall`
+
+**Must be refused:** 403 with `reason` `not_editor` ("Mall <MALL_ID> edits the shops of this map; this key may only view them. …"). The gate keeps Food Court (check in the editor).
+
+3. In the map service open <http://127.0.0.1:8100/admin/maps>. On "Sync mall map" the line under **Set shop editor** says "Shops edited by Niagara City Mall; other malls view them" (the names of the mall's keys). Write `other-mall` in that field, click **Set shop editor**.
+
+**Expect:** "Mall other-mall now edits the shops of “Sync mall map”; its shops and their entrances stayed. Other keys only view them." `php artisan maps:shops list <MAP_ID> niagara-city-mall` now starts with "Mall other-mall edits this map's shops; this mall only views them." and still lists the shops; `php artisan maps:shops attach <MAP_ID> niagara-city-mall --shop=cafe-brew` prints "The API key lacks permission for this request: Mall other-mall edits the shops of this map; this key may only view them. …" and changes nothing.
+
+4. Write `<MALL_ID>` in the field again, **Set shop editor**. **Expect:** "Mall <MALL_ID> now edits the shops of “Sync mall map”; …", and `maps:shops list` says "This mall edits this map's shops." again.
+
+### 11. A mall whose key may only view
+
+1. In window 1 change the `.env` line to `MAP_SERVICE_KEYS=<MALL_ID>=<READ_KEY>`, run `php artisan config:clear`, and restart window 3's worker (Ctrl+C, `php artisan queue:work --tries=6`).
+2. As `owner@demo.test`, change Cafe's hours on its profile page to **Always open** and save.
+
+**Expect:** window 3 shows the job DONE, not FAILED, and `php artisan queue:failed` lists nothing new: the mall's key only views, so nothing is sent. `php artisan maps:shops list <MAP_ID> niagara-city-mall` (reading the list needs `shops:sync` too) prints "The API key lacks permission for this request: This API key may not do this (needs shops:sync)."
+
+3. Put the line back to `MAP_SERVICE_KEYS=<MALL_ID>=<SYNC_KEY>`, `php artisan config:clear`, restart the worker.
+
 ## Things that must be refused
 
 | Account | Try | Expect |
 |---|---|---|
-| Window 4, `READ_KEY` (no `shops:sync`) | `Invoke-RestMethod "$api/maps/$map/shops/$cafe" -Method Put -Headers $read -ContentType 'application/json' -Body $old` | 403; nothing attached |
+| Window 4, `READ_KEY` (no `shops:sync`) | `Invoke-RestMethod "$api/maps/$map/shops/$cafe" -Method Put -Headers $read -ContentType 'application/json' -Body $old` | 403 `missing_ability`; nothing attached |
 | Window 4, `SYNC_KEY` | the same `PUT` on `$otherMap` | 404: the key has no grant for that map |
-| Window 4, `OTHER_KEY` (mall `other-mall`) | `Invoke-RestMethod "$api/maps/$map/shops/someone-else" -Method Put -Headers $otherMall -ContentType 'application/json' -Body $old` | 409 `other_mall`: the map holds Niagara's shops |
+| Window 4, `OTHER_KEY` (mall `other-mall`) | `Invoke-RestMethod "$api/maps/$map/shops/someone-else" -Method Put -Headers $otherMall -ContentType 'application/json' -Body $old` | 403 `not_editor`: Niagara edits this map's shops; nothing attached |
 | Window 4, `SYNC_KEY` | `Invoke-RestMethod "$api/maps/$map/entrances/E-1-205/shop" -Method Put -Headers $sync -ContentType 'application/json' -Body (@{ shop_id = 'not-attached-shop' } | ConvertTo-Json)` | 422 `not_attached`; E-1-205 stays not linked |
 | Window 4, `SYNC_KEY` | `PATCH $api/shops/$cafe` with `schedule = @{ type = 'daily'; opens = '10:00'; closes = '10:00' }` | 422, `errors.schedule` "The opening and closing times must differ …" |
 | `admin@map.test` | <http://127.0.0.1:8100/admin/api-keys>, create a key with `shops:sync` and no mall id | "A key with shops:sync needs the Smart Mall app mall id it serves."; no key |
+| `admin@map.test` | <http://127.0.0.1:8100/admin/maps>, **Set shop editor** with `not a mall id!` | "A mall id is 1 to 64 letters, …"; the editor stays |
+| `admin@map.test` | `http://127.0.0.1:8100/admin/maps/<MAP_ID>/end-points`, **Add a point**: What is it `Shop entrance`, Name `Unit door`, Shop unit code `G-101`, **Main door** ticked, Floor `G`, x `21`, y `3` | "Unit G-101 already has a main door on this map. …"; no point added (a door without a shop keeps one main door per unit) |
 | `owner@demo.test` | Hours form, **Every day**, Opens 1 `10:00` and Closes 1 empty | "Enter both an opening and a closing time, or leave the row empty."; the saved hours stay |
 | `owner@demo.test` | **Every day** 10:00–15:00 and 14:00–20:00 | "The hours of … overlap: 10:00–15:00 and 14:00–20:00."; nothing saved, nothing sent |
 | `owner@demo.test` | **Weekly, on chosen days** with no day ticked | "Choose at least one day of the week." |
@@ -244,14 +298,14 @@ $old = @{ name = 'Old name'; codes = @('G-01'); schedule = $null; timezone = 'As
 
 ## If something looks wrong
 
-- Nothing reaches the map service: is window 3's worker running, and did you run `php artisan config:clear` after editing `.env`? The mall id in `MAP_SERVICE_SYNC_KEYS` must be the one `maps:shops` prints.
-- `maps:shops` says "No map service key with shops:sync is set for mall …": the `MAP_SERVICE_SYNC_KEYS` line is missing or has another mall id.
+- Nothing reaches the map service: is window 3's worker running, and did you run `php artisan config:clear` (and restart the worker) after editing `.env`? The mall id in `MAP_SERVICE_KEYS` must be the one `maps:shops` prints, and its key needs `shops:sync`.
+- `maps:shops` says "Mall … has no map service key of its own": the `MAP_SERVICE_KEYS` line is missing or has another mall id.
 - 401 from the map service: the key was mistyped or the throw-away database was replaced (each new `New-TemporaryFile` starts empty); create the keys again.
 - A failed job: `php artisan queue:failed` lists it, `php artisan queue:retry all` sends it again.
 
 ## Clean up
 
-Remove the four lines from `.env`, `php artisan config:clear`, stop the three windows.
+Remove the four lines from `.env`, `php artisan config:clear`, stop the three windows. Signed in as `owner@demo.test` in English, nothing else needs undoing: the throw-away map database goes with window 2.
 
 ## Result
 

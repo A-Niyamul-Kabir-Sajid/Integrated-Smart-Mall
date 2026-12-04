@@ -6,21 +6,23 @@ use App\Exceptions\ShopSyncRefused;
 use App\Http\Controllers\Controller;
 use App\Models\ApiKey;
 use App\Models\MallMap;
-use App\Models\MapShop;
 use App\Services\Availability;
 use App\Services\ShopDirectory;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 /**
  * The shops of a mall on its maps, for the Smart Mall app (ability
  * shops:sync, ISM-197, D-032). Every call checks the key's mall id and its
- * grants: a key changes only its own mall's shops on the maps granted to it.
- * Attaching, updating, assigning and detaching are separate calls; none of
- * them moves an entrance or changes a walkway or a sign.
+ * grants. A map's shop list is changed only by its editor mall (the first to
+ * change it, or the one an administrator chose); other malls' keys may read
+ * it. A key sends only its own mall's shop details. Attaching, updating,
+ * assigning and detaching are separate calls; none of them moves an entrance
+ * or changes a walkway or a sign.
  */
 class ShopController extends Controller
 {
@@ -33,7 +35,7 @@ class ShopController extends Controller
     {
         $this->mallOf($request);
 
-        return response()->json(['data' => $this->shops->list($mallMap)]);
+        return response()->json(['data' => $this->shops->list($mallMap), 'editor_mall_id' => $mallMap->shop_editor_mall_id]);
     }
 
     /**
@@ -44,7 +46,7 @@ class ShopController extends Controller
     {
         $this->mallOf($request);
 
-        return response()->json(['data' => $this->shops->entrances($mallMap)]);
+        return response()->json(['data' => $this->shops->entrances($mallMap), 'editor_mall_id' => $mallMap->shop_editor_mall_id]);
     }
 
     /**
@@ -89,19 +91,23 @@ class ShopController extends Controller
     }
 
     /**
-     * Detach a shop from the map. Refused (409) while entrances are assigned
-     * to it; the answer names them.
+     * Detach a shop of the list from the map. Refused (409) while entrances
+     * are assigned to it; the answer names them.
      */
     public function detach(Request $request, MallMap $mallMap, string $shopId): JsonResponse|Response
     {
         $mallId = $this->mallOf($request);
-        $shop = $this->shops->find($mallId, $shopId);
-        if ($shop !== null) {
-            try {
-                $this->shops->detach($mallMap, $shop);
-            } catch (ShopSyncRefused $refused) {
-                return $this->refused($refused);
-            }
+        try {
+            // A refusal undoes everything, also taking the map's shop list.
+            DB::transaction(function () use ($mallMap, $mallId, $shopId): void {
+                $this->shops->takeEditor($mallMap, $mallId);
+                $shop = $this->shops->attachedShop($mallMap, $shopId);
+                if ($shop !== null) {
+                    $this->shops->detach($mallMap, $shop);
+                }
+            });
+        } catch (ShopSyncRefused $refused) {
+            return $this->refused($refused);
         }
 
         return response()->noContent();
@@ -114,12 +120,8 @@ class ShopController extends Controller
     {
         $mallId = $this->mallOf($request);
         $data = $request->validate(['shop_id' => ['required', 'string', 'max:64']]);
-        $shop = $this->shops->attachedShop($mallMap, $data['shop_id']);
-        if ($shop === null || $shop->mall_id !== $mallId) {
-            return $this->refused(new ShopSyncRefused('not_attached', 'This shop is not attached to this map. Attach it first.'));
-        }
 
-        return $this->assignment($mallMap, $nodeCode, $shop);
+        return $this->assignment($mallMap, $mallId, $nodeCode, $data['shop_id']);
     }
 
     /**
@@ -127,15 +129,20 @@ class ShopController extends Controller
      */
     public function clear(Request $request, MallMap $mallMap, string $nodeCode): JsonResponse
     {
-        $this->mallOf($request);
-
-        return $this->assignment($mallMap, $nodeCode, null);
+        return $this->assignment($mallMap, $this->mallOf($request), $nodeCode, null);
     }
 
-    private function assignment(MallMap $map, string $nodeCode, ?MapShop $shop): JsonResponse
+    private function assignment(MallMap $map, string $mallId, string $nodeCode, ?string $shopId): JsonResponse
     {
         try {
-            $this->shops->assign($map, $nodeCode, $shop);
+            DB::transaction(function () use ($map, $mallId, $nodeCode, $shopId): void {
+                $this->shops->takeEditor($map, $mallId);
+                $shop = $shopId === null ? null : $this->shops->attachedShop($map, $shopId);
+                if ($shopId !== null && $shop === null) {
+                    throw new ShopSyncRefused('not_attached', 'This shop is not attached to this map. Attach it first.');
+                }
+                $this->shops->assign($map, $nodeCode, $shop);
+            });
         } catch (ShopSyncRefused $refused) {
             return $this->refused($refused);
         }

@@ -52,6 +52,14 @@
                             <input type="text" name="timezone" value="{{ $map->timezone }}" maxlength="64" placeholder="{{ config('mapservice.timezone') }} (default)" list="timezones" aria-label="Time zone of opening hours of {{ $map->name }}" title="Time zone that opening hours of signs, doors and facilities are read in ({{ $map->mall_ref === null ? 'this map' : 'every map of mall '.$map->mall_ref }})">
                             <button type="submit">Set time zone</button>
                         </form>
+                        <form method="post" action="{{ route('admin.maps.shop-editor', $map) }}" class="inline-mall">
+                            @csrf @method('patch')
+                            <input type="text" name="shop_editor_mall_id" value="{{ $map->shop_editor_mall_id }}" maxlength="64" placeholder="first mall to attach a shop" list="mall-ids" aria-label="Mall that edits the shops of {{ $map->name }}" title="The Smart Mall app mall (its id) that attaches shops to this map and links them to entrances. Every other key given this map only views them.">
+                            <button type="submit">Set shop editor</button>
+                        </form>
+                        @if ($map->shop_editor_mall_id !== null)
+                            <div class="muted" style="font-size:12px">Shops edited by {{ implode(', ', $mallNames[$map->shop_editor_mall_id] ?? ['mall '.$map->shop_editor_mall_id]) }}; other malls view them</div>
+                        @endif
                     </td>
                     <td>
                         <span class="badge {{ $map->isPublished() ? 'ok' : 'off' }}">{{ $map->isPublished() ? 'published' : 'draft' }}</span>
@@ -96,6 +104,9 @@
         </x-scroll-table>
     @endif
 </div>
+<datalist id="mall-ids">
+    @foreach ($mallNames as $mallId => $names)<option value="{{ $mallId }}">{{ implode(', ', $names) }}</option>@endforeach
+</datalist>
 <datalist id="mall-refs">
     @foreach ($mallRefs as $mallRef)
         <option value="{{ $mallRef }}"></option>

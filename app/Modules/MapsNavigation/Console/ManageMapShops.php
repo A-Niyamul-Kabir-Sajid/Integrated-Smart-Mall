@@ -35,7 +35,7 @@ class ManageMapShops extends Command
             return self::FAILURE;
         }
 
-        // The map service's key for this mall needs this id (shops:sync).
+        // The mall's own key (MAP_SERVICE_KEYS) is made on the map service with this id.
         $this->line("Mall “{$mall->name}”, id {$mall->getKey()}");
         $mapId = (string) $this->argument('map');
 
@@ -98,7 +98,12 @@ class ManageMapShops extends Command
 
     private function list(MapServiceGateway $maps, string $mallId, string $mapId): int
     {
-        $shops = $maps->mapShops($mallId, $mapId);
+        ['shops' => $shops, 'editor_mall_id' => $editor] = $maps->mapShops($mallId, $mapId);
+        $this->line(match ($editor) {
+            null => "No mall edits this map's shops yet: the first to attach one does.",
+            $mallId => "This mall edits this map's shops.",
+            default => "Mall {$editor} edits this map's shops; this mall only views them.",
+        });
 
         if ($shops === []) {
             $this->warn('No shop is attached to this map yet. Attach them with: php artisan maps:shops attach '.$mapId.' '.$this->argument('mall'));

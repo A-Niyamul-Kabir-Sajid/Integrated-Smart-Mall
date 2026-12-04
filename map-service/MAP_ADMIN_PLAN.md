@@ -79,6 +79,16 @@ Read first: the MallShopDirectory, ShopOwnerOperations and MapsNavigation module
 - [x] **Visitor map.** It shows the synced name and open or closed status for linked entrances. Hand-written sign text stays editable.
 - [x] **Tests and checks.** Both apps: an empty list, an unassigned save, attach and select, another map or mall refused, two entrances for one shop, rename and new hours keeping both assignments, the visitor map's name and status, the five types with the same rules in both apps, unauthorised calls refused and a multi-map key accepted, retries, duplicates and stale updates, clear and detach keeping geometry, old maps, codes, links and schedules kept. Manual check, `update_map Logic.md`, API docs (map-service README, `/docs`, DOCS/07_API_CONTRACTS.md).
 
+### ISM-197 follow-up (review of the first commit, 2026-12-04)
+
+- [x] **Bangla.** The new screen text (the hours form, its refusals and answers, the one-time hours note) and the older text on the same pages in `lang/bn.json`.
+- [x] **Holidays.** No new feature: a weekly day off is a day without hours (weekly or per day); a closure on one date is the mall suspending the shop, which reaches the map as no hours.
+- [x] **One shop list per map, one editor.** The list may hold any mall's shops; one mall edits it (`mall_maps.shop_editor_mall_id`: the first to change it, or the one chosen with **Set shop editor** on the Maps page). Other malls' keys only view it (403 `not_editor`). Maps that already had shops are edited by their mall.
+- [x] **Each mall's own key.** `MAP_SERVICE_KEYS=mall-id=key,…` in the Smart Mall app replaces `MAP_SERVICE_SYNC_KEYS`; the key's abilities decide whether the mall views (`maps:read`) or also syncs (`shops:sync`). A view-only key's `missing_ability` answer ends the sync job without a failure. The visitor map pages use the mall's own key too.
+- [x] **Several main doors.** A shop may have several; `shop:` and `unit:` stand for all its doors and a route goes to the nearest (a unit with no shop keeps one main door).
+- [x] **Plain message boxes.** The map service's messages, errors, selected rows and hints lose their coloured left stripe.
+- [x] Tests in both apps, guide 54, docs, one more ISM-197 commit (no push, no merge).
+
 ## Finish
 
 - [x] DECISIONS D-029 to D-032, map-service README, `update_map Logic.md`, PROGRESS entry, guide index
