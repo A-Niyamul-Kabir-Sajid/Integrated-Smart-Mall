@@ -330,8 +330,9 @@ class MapEditTest extends TestCase
         $this->assertContains('path', array_column($index->json('overlay.edges'), 'kind'));
         $this->assertContains('link', array_column($index->json('overlay.edges'), 'kind'));
 
+        // ISM-197: a shop entrance needs no unit code; without a shop it is saved unassigned.
         $this->postJson(route('admin.maps.end-points.store', $this->map), ['kind' => 'shop_entrance', 'name' => 'Door', 'floor_code' => 'G', 'x' => 1, 'y' => 1])
-            ->assertUnprocessable()->assertJsonValidationErrors('unit_code');
+            ->assertCreated()->assertJsonPath('data.unit_code', null)->assertJsonPath('data.shop_id', null)->assertJsonPath('data.assignment', 'Unassigned');
         $this->postJson(route('admin.maps.end-points.store', $this->map), ['kind' => 'checkpoint', 'name' => 'QR', 'floor_code' => 'G', 'x' => 1, 'y' => 1])
             ->assertUnprocessable()->assertJsonValidationErrors(['checkpoint_code', 'qr_yaw']);
         $this->postJson(route('admin.maps.end-points.store', $this->map), ['kind' => 'statue', 'name' => 'X', 'floor_code' => 'G', 'x' => 1, 'y' => 1])

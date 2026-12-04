@@ -13,7 +13,14 @@
         #viewer-sidebar h1 { padding-left: 42px; }
         .visibility { display: flex; flex-direction: column; gap: 6px; }
         .visibility .days { display: flex; flex-wrap: wrap; gap: 4px 10px; }
-        .visibility .day-hours { display: grid; grid-template-columns: 70px 1fr 1fr; gap: 6px; align-items: center; }
+        .visibility .day-hours { display: grid; grid-template-columns: 70px 1fr; gap: 6px; align-items: start; }
+        .visibility .day-hours > .check { padding-top: 6px; }
+        .visibility .intervals { display: flex; flex-direction: column; gap: 4px; }
+        .visibility .interval, .visibility .interval-head { display: grid; grid-template-columns: 1fr 1fr 28px; gap: 6px; align-items: center; }
+        .visibility .interval-head { font-size: 12px; }
+        .visibility .interval-head.indented { margin-left: 76px; }
+        .visibility .interval > button { padding: 2px 0; }
+        .visibility .more-hours { align-self: flex-start; padding: 2px 8px; font-size: 12px; }
         .visibility .hours { display: flex; flex-direction: column; gap: 6px; }
         .visibility-section > summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
         #list li.unseen { opacity: .6; }
@@ -61,6 +68,8 @@
         button.link { background: none; border: 0; padding: 0; color: var(--accent); text-align: left; font-weight: 600; }
         button.link:hover { text-decoration: underline; }
         .places { display: flex; flex-wrap: wrap; gap: 4px; }
+        .shop-selector { display: flex; flex-direction: column; gap: 6px; }
+        .shop-selector select { width: 100%; }
         button.chip { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 3px 7px; border-radius: 999px; }
         .stat { background: var(--bg); border-radius: 6px; padding: 6px; text-align: center; }
         .stat b { display: block; font-size: 16px; }
@@ -384,6 +393,6 @@
     </main>
 </div>
 <script src="./sidebar.js?v=1"></script>
-<script type="module" src="./viewer.js?v=11"></script>
+<script type="module" src="./viewer.js?v=12"></script>
 </body>
 </html>

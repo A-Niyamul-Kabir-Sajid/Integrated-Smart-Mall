@@ -8,9 +8,12 @@ use App\Models\MapEndPoint;
 use App\Models\MapGraphEdit;
 use App\Models\MapNodeName;
 use App\Models\MapNodeSetting;
+use App\Models\MapShop;
 use App\Services\Availability;
+use App\Services\EntranceShops;
 use App\Services\MapEditService;
 use App\Services\NodeCatalog;
+use App\Services\ShopDirectory;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,7 +30,7 @@ use InvalidArgumentException;
  */
 class GraphController extends Controller
 {
-    public function __construct(private MapEditService $edits, private NodeCatalog $catalog, private Availability $availability) {}
+    public function __construct(private MapEditService $edits, private NodeCatalog $catalog, private Availability $availability, private ShopDirectory $shops, private EntranceShops $entranceShops) {}
 
     /**
      * The graph as it is now: every node (with its name and what it is), every
@@ -42,6 +45,8 @@ class GraphController extends Controller
         $edited = $this->editedAt($mallMap);
         $settings = $this->availability->nodeSettings($mallMap);
         $settable = $this->settableNodeIds($mallMap);
+        $linkedShops = $this->entranceShops->byNodeCode($mallMap);
+        $entrances = collect($this->shops->entrances($mallMap))->keyBy('node_code');
 
         $pairs = [];
         foreach (DB::table('map_edges')->where('mall_map_id', $mallMap->id)->whereNull('parent_edge_id')->orderBy('id')->get() as $edge) {
@@ -70,7 +75,8 @@ class GraphController extends Controller
                 'places' => $catalog[$node->node_code]['places'] ?? ["node:{$node->node_code}"],
                 'point_key' => $catalog[$node->node_code]['point_key'] ?? null,
                 'edited_at' => $edited[$node->node_code] ?? null,
-                'visibility' => isset($settable[$node->id]) ? $this->visibility($mallMap, $settings[$node->node_code] ?? null) : null,
+                'visibility' => isset($settable[$node->id]) ? $this->visibility($mallMap, $settings[$node->node_code] ?? null, $linkedShops[$node->node_code] ?? null) : null,
+                'entrance' => $entrances->has($node->node_code) ? array_intersect_key($entrances[$node->node_code], array_flip(['unit_code', 'main_door', 'shop_id', 'shop_name', 'assignment'])) : null,
             ])->values(),
             'timezone' => $this->availability->timezone($mallMap),
             'edges' => collect($pairs)->map(fn (array $pair): array => [
@@ -219,6 +225,11 @@ class GraphController extends Controller
         }
         $hidden = (bool) ($data['hidden'] ?? false);
         $whenClosed = $data['when_closed'] ?? 'hide';
+        // A door of a synced shop keeps the shop's hours (ISM-197); its own stay stored for when it is cleared.
+        $shop = $this->entranceShops->byNodeCode($mallMap)[$data['node_code']] ?? null;
+        if ($shop !== null) {
+            $schedule = MapNodeSetting::query()->where('mall_map_id', $mallMap->id)->where('node_code', $data['node_code'])->first()?->schedule;
+        }
 
         $setting = null;
         if (! $hidden && $schedule === null && $whenClosed === 'hide') {
@@ -230,7 +241,7 @@ class GraphController extends Controller
             );
             $setting->touch();
         }
-        $visibility = $this->visibility($mallMap, $setting);
+        $visibility = $this->visibility($mallMap, $setting, $shop);
 
         if ($request->wantsJson()) {
             return response()->json(['data' => ['node_code' => $data['node_code']] + $visibility]);
@@ -240,19 +251,24 @@ class GraphController extends Controller
     }
 
     /**
-     * A node's hide and hours, and what visitors see now.
+     * A node's hide and hours, and what visitors see now. A door of a synced
+     * shop shows the shop's hours (shop) in place of its own (ISM-197).
      *
-     * @return array{hidden: bool, when_closed: string, schedule: array<string, mixed>|null, state: string, visible: bool, open_now: bool, hours: string, updated_at: string|null}
+     * @return array{hidden: bool, when_closed: string, schedule: array<string, mixed>|null, state: string, visible: bool, open_now: bool, hours: string, updated_at: string|null, shop: array{shop_id: string, name: string, schedule: array<string, mixed>|null, timezone: string}|null}
      */
-    private function visibility(MallMap $map, ?MapNodeSetting $setting): array
+    private function visibility(MallMap $map, ?MapNodeSetting $setting, ?MapShop $shop = null): array
     {
         $hidden = $setting?->hidden ?? false;
         $whenClosed = $setting?->when_closed ?? 'hide';
         $schedule = $setting?->schedule;
+        $state = $shop === null ? $this->availability->state($map, $hidden, $whenClosed, $schedule) : $this->availability->shopState($shop, $hidden, $whenClosed);
 
         return ['hidden' => $hidden, 'when_closed' => $whenClosed, 'schedule' => $schedule]
-            + $this->availability->state($map, $hidden, $whenClosed, $schedule)
-            + ['updated_at' => $setting?->updated_at?->toIso8601String()];
+            + $state
+            + [
+                'updated_at' => $setting?->updated_at?->toIso8601String(),
+                'shop' => $shop === null ? null : ['shop_id' => $shop->shop_id, 'name' => $shop->name, 'schedule' => $shop->schedule, 'timezone' => $shop->timezone],
+            ];
     }
 
     /**

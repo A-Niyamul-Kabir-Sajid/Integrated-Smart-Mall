@@ -4,8 +4,10 @@ namespace App\Services;
 
 use App\Models\MallMap;
 use App\Models\MapEndPoint;
+use App\Models\MapEntranceShop;
 use App\Models\MapGraphEdit;
 use App\Models\MapPath;
+use App\Models\MapShop;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -48,15 +50,16 @@ class MapEditService
      * The height (of the point's marker, or of the QR code) is above the floor:
      * 1.5 m for a point and 1.4 m for a QR code unless another is given.
      *
-     * @param  array<string, mixed>  $data  kind, name, floor_code, x, y and, by kind, height, unit_code, is_primary, facility_type, checkpoint_code, qr_yaw (qr_height and qr_z also set a QR code's height)
+     * @param  array<string, mixed>  $data  kind, name, floor_code, x, y and, by kind, height, shop_id (a shop attached to the map, or empty), unit_code (optional), is_primary, facility_type, checkpoint_code, qr_yaw (qr_height and qr_z also set a QR code's height)
      *
      * @throws InvalidArgumentException when the point cannot be added
      */
     public function createPoint(MallMap $map, array $data): MapEndPoint
     {
-        $fields = $this->pointFields($map, $data);
+        $shop = $this->pointShop($map, $data);
+        $fields = $this->pointFields($map, $data, null, $shop);
 
-        return DB::transaction(function () use ($map, $fields): MapEndPoint {
+        return DB::transaction(function () use ($map, $fields, $shop): MapEndPoint {
             $point = MapEndPoint::query()->create($fields + [
                 'mall_map_id' => $map->id,
                 'key' => $this->newKey(),
@@ -64,6 +67,7 @@ class MapEditService
                 'edited_at' => now(),
             ]);
             $this->applyPoint($point, $map, $this->settings($map));
+            $this->linkShop($map, $point, $shop);
             $this->syncCheckpoints($map);
 
             return $point->refresh();
@@ -98,11 +102,13 @@ class MapEditService
         if (isset($changes['kind']) && ($changes['kind'] === 'checkpoint') !== ($point->kind === 'checkpoint') && ! isset($changes['height'])) {
             $current['height'] = null;
         }
-        $fields = $this->pointFields($map, array_merge($current, $changes), $point);
+        $shop = $this->pointShop($map, array_merge($current, $changes), $point);
+        $fields = $this->pointFields($map, array_merge($current, $changes), $point, $shop);
 
-        return DB::transaction(function () use ($point, $map, $fields): MapEndPoint {
+        return DB::transaction(function () use ($point, $map, $fields, $shop): MapEndPoint {
             $point->forceFill($fields + ['edited_at' => now()])->save();
             $this->applyAll($map);
+            $this->linkShop($map, $point, $shop);
             $point->refresh();
             if ($point->problem !== null) {
                 throw new InvalidArgumentException($point->problem);
@@ -116,6 +122,7 @@ class MapEditService
     {
         $map = $point->mallMap;
         DB::transaction(function () use ($point, $map): void {
+            MapEntranceShop::query()->where('mall_map_id', $map->id)->where('node_code', 'P-'.$point->key)->delete();
             $point->delete();
             $this->applyAll($map);
         });
@@ -125,11 +132,12 @@ class MapEditService
      * Check a point's data and turn it into column values.
      *
      * @param  array<string, mixed>  $data
+     * @param  MapShop|null  $shop  the shop a shop entrance is assigned to (ISM-197)
      * @return array<string, mixed>
      *
      * @throws InvalidArgumentException
      */
-    private function pointFields(MallMap $map, array $data, ?MapEndPoint $existing = null): array
+    private function pointFields(MallMap $map, array $data, ?MapEndPoint $existing = null, ?MapShop $shop = null): array
     {
         $kind = (string) ($data['kind'] ?? '');
         if (! array_key_exists($kind, MapEndPoint::KINDS)) {
@@ -180,14 +188,18 @@ class MapEditService
         ];
 
         if ($kind === 'shop_entrance') {
+            // ISM-197: the shop comes from the Shop selector; a unit code is optional and kept for unit: links.
             $unit = trim((string) ($data['unit_code'] ?? ''));
-            if ($unit === '' || strlen($unit) > 40) {
-                throw new InvalidArgumentException('Give the shop unit code, for example G-05.');
+            if (strlen($unit) > 40) {
+                throw new InvalidArgumentException('A shop unit code has at most 40 characters.');
             }
-            if (! empty($data['is_primary']) && $this->unitHasPrimary($map, $unit, $except)) {
+            if (! empty($data['is_primary']) && $unit !== '' && $this->unitHasPrimary($map, $unit, $except)) {
                 throw new InvalidArgumentException("Unit {$unit} already has a main door on this map. Untick “Main door”, or change the other one first.");
             }
-            $fields['unit_code'] = $unit;
+            if (! empty($data['is_primary']) && $shop !== null && $this->shopHasPrimary($map, $shop, $existing === null ? null : 'P-'.$existing->key)) {
+                throw new InvalidArgumentException("“{$shop->name}” already has a main door on this map. Untick “Main door”, or change the other one first.");
+            }
+            $fields['unit_code'] = $unit === '' ? null : $unit;
             $fields['is_primary'] = ! empty($data['is_primary']);
         } elseif ($kind === 'facility') {
             $type = trim((string) ($data['facility_type'] ?? ''));
@@ -1284,6 +1296,60 @@ class MapEditService
         $elevation = DB::table('map_floors')->where('mall_map_id', $map->id)->where('floor_code', $floorCode)->value('elevation_m');
 
         return $elevation === null ? null : (float) $elevation;
+    }
+
+    /**
+     * The shop a shop entrance point is assigned to: the one named by
+     * shop_id (a shop attached to the map; empty for Unassigned), else the
+     * point's current one.
+     *
+     * @param  array<string, mixed>  $data
+     *
+     * @throws InvalidArgumentException when the shop is not attached to the map
+     */
+    private function pointShop(MallMap $map, array $data, ?MapEndPoint $existing = null): ?MapShop
+    {
+        if (($data['kind'] ?? null) !== 'shop_entrance') {
+            return null;
+        }
+        if (! array_key_exists('shop_id', $data)) {
+            return $existing === null ? null : MapEntranceShop::query()->where('mall_map_id', $map->id)->where('node_code', 'P-'.$existing->key)->first()?->shop;
+        }
+        $shopId = trim((string) $data['shop_id']);
+        if ($shopId === '') {
+            return null;
+        }
+
+        return $map->shops()->where('map_shops.shop_id', $shopId)->first()
+            ?? throw new InvalidArgumentException('Choose a shop attached to this map, or Unassigned. A shop of another map or mall cannot be chosen here.');
+    }
+
+    /**
+     * Keep a shop entrance point's shop by its node code; any other point
+     * has none.
+     */
+    private function linkShop(MallMap $map, MapEndPoint $point, ?MapShop $shop): void
+    {
+        $link = ['mall_map_id' => $map->id, 'node_code' => 'P-'.$point->key];
+        if ($shop === null || $point->kind !== 'shop_entrance') {
+            MapEntranceShop::query()->where($link)->delete();
+
+            return;
+        }
+        MapEntranceShop::query()->updateOrCreate($link, ['map_shop_id' => $shop->id]);
+    }
+
+    /**
+     * Whether another entrance of the shop on this map is its main door.
+     */
+    private function shopHasPrimary(MallMap $map, MapShop $shop, ?string $exceptNodeCode = null): bool
+    {
+        return DB::table('map_entrance_shops as l')
+            ->join('map_nodes as n', fn ($join) => $join->on('n.mall_map_id', '=', 'l.mall_map_id')->on('n.node_code', '=', 'l.node_code'))
+            ->join('map_shop_entrances as e', 'e.map_node_id', '=', 'n.id')
+            ->where('l.mall_map_id', $map->id)->where('l.map_shop_id', $shop->id)->where('e.is_primary', true)
+            ->when($exceptNodeCode !== null, fn ($query) => $query->where('l.node_code', '!=', $exceptNodeCode))
+            ->exists();
     }
 
     private function unitHasPrimary(MallMap $map, string $unitCode, ?int $exceptPoint = null): bool

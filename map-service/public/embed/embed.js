@@ -99,6 +99,12 @@
         return unit.open_now === false ? `${name} · ${t('closed')}` : name;
     }
 
+    // A Smart Mall app shop linked to its doors (ISM-197): its synced name, codes and whether it is open now.
+    function syncedShopLabel(shop) {
+        const name = shop.codes && shop.codes.length ? `${shop.name} (${shop.codes.join(', ')})` : shop.name;
+        return shop.open_now === false ? `${name} · ${t('closed')}` : name;
+    }
+
     function fillForm() {
         const places = state.data.places;
         const from = $('from');
@@ -112,10 +118,17 @@
             const qr = group(from, t('qr'));
             places.checkpoints.forEach((item) => option(from, item.place, `${item.label || item.checkpoint_code} (${item.floor_code})`, qr));
         }
-        if (places.units.length) {
+        // Linked shops by their synced name; units whose doors no shop is linked to by their sign or code.
+        const shops = places.shops || [];
+        const units = places.units.filter((unit) => !unit.shop_id);
+        if (shops.length || units.length) {
             const shopsFrom = group(from, t('shops'));
             const shopsTo = group(to, t('shops'));
-            places.units.forEach((unit) => {
+            shops.forEach((shop) => {
+                option(from, shop.place, syncedShopLabel(shop), shopsFrom);
+                option(to, shop.place, syncedShopLabel(shop), shopsTo);
+            });
+            units.forEach((unit) => {
                 option(from, unit.place, shopLabel(unit), shopsFrom);
                 option(to, unit.place, shopLabel(unit), shopsTo);
             });
@@ -576,6 +589,8 @@
         const from = config.from || '';
         const match = [...places.checkpoints, ...places.units, ...places.facilities, ...(places.end_points || [])].find((item) => item.place === from);
         if (match) return match.floor_code;
+        const shop = (places.shops || []).find((item) => item.place === from);
+        if (shop) return shop.floor_codes[0] ?? null;
         if (from.startsWith('node:')) return state.nodes.get(from.slice(5))?.floor ?? null;
         return null;
     }

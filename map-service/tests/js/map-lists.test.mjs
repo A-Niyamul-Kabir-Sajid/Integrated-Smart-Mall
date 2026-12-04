@@ -57,3 +57,28 @@ test('a working code says whether its sign was checked; rows that are new, moved
     assert.deepEqual(L.filterCodes([fresh, moved, checked], 'moved').map((code) => code.checkpoint_code), ['G-C02']);
     assert.deepEqual(L.filterCodes([fresh, moved, checked], 'not checked').map((code) => code.checkpoint_code), ['G-C01']);
 });
+
+test('the Shop selector offers Unassigned and the attached shops by name with their codes, narrowed by every word (ISM-197)', () => {
+    const shops = [
+        { shop_id: 's-2', name: 'Tech Galaxy', codes: ['G-07', 'G-08'] },
+        { shop_id: 's-1', name: 'aroma cafe', codes: [] },
+        { shop_id: 's-3', name: 'Book Nook' },
+    ];
+    assert.deepEqual(L.shopChoices(shops), [
+        { value: '', label: 'Unassigned' },
+        { value: 's-1', label: 'aroma cafe' },
+        { value: 's-3', label: 'Book Nook' },
+        { value: 's-2', label: 'Tech Galaxy (G-07, G-08)' },
+    ]);
+    assert.deepEqual(L.shopChoices(shops, 'g-08').map((choice) => choice.value), ['', 's-2']);
+    assert.deepEqual(L.shopChoices(shops, 'tech nook').map((choice) => choice.value), ['']);
+    // The chosen shop stays listed whatever is searched, and Unassigned is always there.
+    assert.deepEqual(L.shopChoices(shops, 'book', 's-2').map((choice) => choice.value), ['', 's-3', 's-2']);
+    assert.deepEqual(L.shopChoices([]), [{ value: '', label: 'Unassigned' }]);
+});
+
+test('an entrance says which shop it is assigned to, or that its unit code is not linked, or Unassigned (ISM-197)', () => {
+    assert.equal(L.entranceAssignment({ shop: { name: 'Tech Galaxy', codes: ['G-07'] }, unitCode: 'G-07' }), 'Tech Galaxy (G-07)');
+    assert.equal(L.entranceAssignment({ unitCode: 'G-07' }), 'unit G-07 (not linked)');
+    assert.equal(L.entranceAssignment({}), 'Unassigned');
+});

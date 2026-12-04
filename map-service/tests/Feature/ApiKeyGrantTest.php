@@ -249,6 +249,51 @@ class ApiKeyGrantTest extends TestCase
         $this->artisan('api-key:create', ['name' => 'Typo', '--map' => ['no-such-map']])->expectsOutputToContain('Choose maps from the list.')->assertFailed();
     }
 
+    public function test_a_key_with_shops_sync_names_its_mall_by_id_which_stays_when_the_mall_is_renamed(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $mallId = '9b0d6f4e-0000-4000-8000-00000000000a';
+
+        $this->post(route('admin.api-keys.store'), ['name' => 'Niagara City Mall', 'maps' => [$this->demo->id], 'abilities' => ['maps:read', 'shops:sync']])
+            ->assertSessionHasErrors(['mall_id' => 'A key with shops:sync needs the Smart Mall app mall id it serves.']);
+        $this->post(route('admin.api-keys.store'), ['name' => 'Niagara City Mall', 'maps' => [$this->demo->id], 'abilities' => ['shops:sync'], 'mall_id' => 'not an id!'])
+            ->assertSessionHasErrors('mall_id');
+        $this->assertDatabaseCount('api_keys', 0);
+
+        $this->post(route('admin.api-keys.store'), ['name' => 'Niagara City Mall', 'maps' => [$this->demo->id, $this->other->id], 'abilities' => ['maps:read', 'shops:sync'], 'mall_id' => $mallId])
+            ->assertRedirect(route('admin.api-keys.index'));
+        $key = ApiKey::query()->sole();
+        $this->assertSame([$mallId, ['maps:read', 'shops:sync']], [$key->mall_id, $key->abilities]);
+        $this->get(route('admin.api-keys.index'))->assertSee($mallId)->assertSee('shops:sync')->assertSee('Smart Mall app mall id');
+
+        // Renaming the mall keeps its id, its maps and its key; the id may be corrected.
+        $hash = $key->key_hash;
+        $this->patch(route('admin.api-keys.rename', $key), ['name' => 'Niagara Mall'])->assertSessionHasNoErrors();
+        $this->patch(route('admin.api-keys.mall-id', $key), ['mall_id' => ''])->assertSessionHasErrors('mall_id');
+        $this->patch(route('admin.api-keys.mall-id', $key), ['mall_id' => 'mall-42'])->assertSessionHas('status', '“Niagara Mall” serves mall mall-42. The key did not change.');
+        $key->refresh();
+        $this->assertSame(['Niagara Mall', 'mall-42', $hash], [$key->name, $key->mall_id, $key->key_hash]);
+        $this->assertEqualsCanonicalizing([$this->demo->id, $this->other->id], $key->grantedMapIds());
+
+        // shops:sync cannot be added to a key without a mall id; a re-issued key keeps the id.
+        [$plainKey] = app(ApiKeyIssuer::class)->issue('Reader', ['maps:read'], mapIds: [$this->demo->id]);
+        $this->patch(route('admin.api-keys.abilities', $plainKey), ['abilities' => ['maps:read', 'shops:sync']])->assertSessionHasErrors('abilities');
+        $this->assertSame(['maps:read'], $plainKey->refresh()->abilities);
+        app(ApiKeyIssuer::class)->revoke($key);
+        [$reissued] = app(ApiKeyIssuer::class)->reissue($key->refresh());
+        $this->assertSame(['mall-42', ['maps:read', 'shops:sync']], [$reissued->mall_id, $reissued->abilities]);
+        $this->patch(route('admin.api-keys.mall-id', $key), ['mall_id' => 'mall-43'])->assertSessionHasErrors('mall_id');
+    }
+
+    public function test_the_command_creates_a_shops_sync_key_for_a_mall(): void
+    {
+        $this->artisan('api-key:create', ['name' => 'Demo mall', '--ability' => ['shops:sync'], '--map' => [$this->demo->id]])
+            ->expectsOutputToContain('A key with shops:sync needs the Smart Mall app mall id it serves.')->assertFailed();
+        $this->artisan('api-key:create', ['name' => 'Demo mall', '--ability' => ['maps:read', 'shops:sync'], '--map' => [$this->demo->id], '--mall-id' => 'mall-42'])
+            ->expectsOutputToContain('Smart Mall app mall: mall-42')->assertSuccessful();
+        $this->assertSame('mall-42', ApiKey::query()->sole()->mall_id);
+    }
+
     public function test_guests_cannot_manage_keys(): void
     {
         [$key] = app(ApiKeyIssuer::class)->issue('Demo mall', ['maps:read'], mapIds: [$this->demo->id]);
@@ -256,10 +301,11 @@ class ApiKeyGrantTest extends TestCase
         $this->patch(route('admin.api-keys.rename', $key), ['name' => 'Taken'])->assertRedirect(route('login'));
         $this->patch(route('admin.api-keys.maps', $key), ['maps' => [$this->other->id]])->assertRedirect(route('login'));
         $this->patch(route('admin.api-keys.abilities', $key), ['abilities' => ['graph:write']])->assertRedirect(route('login'));
+        $this->patch(route('admin.api-keys.mall-id', $key), ['mall_id' => 'mall-42'])->assertRedirect(route('login'));
         $this->patch(route('admin.api-keys.extend', $key), ['days' => 'never'])->assertRedirect(route('login'));
         $this->post(route('admin.api-keys.reissue', $key))->assertRedirect(route('login'));
 
         $key->refresh();
-        $this->assertSame(['Demo mall', ['maps:read'], [$this->demo->id], null], [$key->name, $key->abilities, $key->grantedMapIds(), $key->expires_at]);
+        $this->assertSame(['Demo mall', ['maps:read'], [$this->demo->id], null, null], [$key->name, $key->abilities, $key->grantedMapIds(), $key->expires_at, $key->mall_id]);
     }
 }

@@ -67,6 +67,9 @@
             <section class="rounded-xl border border-slate-200 bg-white p-6" aria-labelledby="hours-heading">
                 <h2 id="hours-heading" class="flex items-center gap-2 font-semibold"><x-icon name="clock" class="text-brand-600" />{{ __('Opening hours') }}</h2>
                 <p class="mt-1 text-xs text-slate-500">{{ __('Times are in :zone.', ['zone' => $mall->timezone]) }}</p>
+                @if ($oneTimeHours ?? null)
+                    <p class="mt-4 text-sm">{{ $oneTimeHours }}. {{ __('Closed at other times.') }}</p>
+                @else
                 <table class="mt-4 w-full text-sm">
                     <tbody>
                         @foreach ($weeklySchedule as $weekday => $intervals)
@@ -77,6 +80,7 @@
                         @endforeach
                     </tbody>
                 </table>
+                @endif
             </section>
         </div>
 

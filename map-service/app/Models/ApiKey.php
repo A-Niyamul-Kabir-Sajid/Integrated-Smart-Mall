@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property string $name the mall or app the key was given to (the "mall name")
+ * @property string|null $mall_id the stable id of the Smart Mall app mall the key serves (ISM-197); shops:sync needs it
  * @property string $prefix
  * @property string $key_hash
  * @property list<string> $abilities
@@ -32,9 +33,13 @@ class ApiKey extends Model
         'maps:read' => 'Read published maps, their package and their signs and advertisements',
         'annotations:write' => 'Create, change and delete signs and advertisements',
         'graph:write' => 'Close and reopen walkways of published maps',
+        'shops:sync' => 'Attach the shops of its mall to its maps, assign them to shop entrances and keep their names and opening hours in step (nothing else: no moving entrances, no walkways, no signs)',
     ];
 
-    protected $fillable = ['name', 'prefix', 'key_hash', 'abilities', 'allowed_origins', 'last_used_at', 'expires_at', 'revoked_at', 'reissued_from_id'];
+    /** The pattern of a Smart Mall app mall or shop id. */
+    public const ID_PATTERN = '[A-Za-z0-9][A-Za-z0-9_.:\-]{0,63}';
+
+    protected $fillable = ['name', 'mall_id', 'prefix', 'key_hash', 'abilities', 'allowed_origins', 'last_used_at', 'expires_at', 'revoked_at', 'reissued_from_id'];
 
     protected $hidden = ['key_hash'];
 

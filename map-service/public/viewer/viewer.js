@@ -13,9 +13,9 @@ import * as A from './annotations.js?v=3';
 import * as G from './graph-tools.js';
 import * as E from './edit-list.js';
 import * as V from './view-gizmo.js';
-import * as S from './schedule.js';
-import * as H from './hidden.js';
-import * as L from './map-lists.js';
+import * as S from './schedule.js?v=2';
+import * as H from './hidden.js?v=2';
+import * as L from './map-lists.js?v=2';
 import { pointHeightField, setMarkerHeight } from './point-height.js';
 
 /** The colours of the editor's drawing, from the indoor theme's --map-* tokens (decision D-027). */
@@ -37,6 +37,8 @@ const service = params.get('map')
         nodeSettingsUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/node-settings`,
         qrCodesUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/qr-codes`,
         closuresUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/closures`,
+        shopsUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/shops`,
+        entranceShopUrl: (code) => `/admin/maps/${encodeURIComponent(params.get('map'))}/entrances/${encodeURIComponent(code)}/shop`,
     }
     : null;
 
@@ -45,6 +47,8 @@ const state = {
     timezone: 'Asia/Dhaka',
     points: [],
     paths: [],
+    /** The Smart Mall app shops attached to this map (ISM-197), for the Shop selector. */
+    shops: [],
     graph: null,
     graphNodes: new Map(),
     overlay: { edges: [] },
@@ -1345,7 +1349,7 @@ function hoverCardOf(picked) {
             floorLevel: floorLevel(node.floor),
             walkways: G.walkwaysOf(node.code, state.graph?.edges ?? [], state.graphNodes).length,
             signs: annotationsAt(node.code).length,
-            visitors: node.visibility ? S.summary(S.state(node.visibility.hidden, node.visibility.when_closed, node.visibility.schedule, new Date(), state.timezone)) : '',
+            visitors: node.visibility ? S.summary(S.stateOf(node.visibility, new Date(), state.timezone)) : '',
         });
     }
     if (picked.kind === 'edge') {
@@ -1721,7 +1725,7 @@ function dimIfUnseen(object, annotation) {
 function visibilityControls(value, onChange, what = 'it') {
     const box = document.createElement('div');
     box.className = 'visibility';
-    let current = { hidden: value.hidden, when_closed: value.when_closed, schedule: value.schedule };
+    let current = { hidden: value.hidden, when_closed: value.when_closed, schedule: value.schedule, shop: value.shop ?? null };
     const [hideLabel, hide] = checkbox(`Hide this ${what} from visitors`, current.hidden);
     hide.title = 'Visitors never see it and apps cannot route to it, whatever its hours.';
     const type = document.createElement('select');
@@ -1736,11 +1740,62 @@ function visibilityControls(value, onChange, what = 'it') {
     const problem = textBlock('warn', '');
 
     const timeInput = (time) => Object.assign(document.createElement('input'), { type: 'time', value: time, step: 60 });
-    const pair = (opens, closes) => {
-        const row = document.createElement('div');
-        row.className = 'grid2';
-        row.append(field('Opens', opens), field('Closes', closes));
-        return row;
+    /**
+     * The opening intervals of one day (or of every chosen day): up to
+     * S.MAX_INTERVALS rows of opens and closes, for a lunch break or a late
+     * evening. read() gives {opens, closes} for one, {intervals} for several.
+     */
+    const intervalList = (dayHours, name = '') => {
+        const list = document.createElement('div');
+        list.className = 'intervals';
+        const rows = [];
+        const more = button('+ hours', () => { addRow({ opens: '17:00', closes: '22:00' }); hours.dispatchEvent(new Event('change')); }, 'more-hours');
+        more.title = `Add opening hours to the same day (at most ${S.MAX_INTERVALS}), for a break in the day`;
+        const sync = () => {
+            more.hidden = rows.length >= S.MAX_INTERVALS;
+            rows.forEach((row, index) => { row.drop.hidden = rows.length === 1; row.element.dataset.index = String(index); });
+        };
+        const addRow = (interval) => {
+            const opens = timeInput(interval.opens);
+            const closes = timeInput(interval.closes);
+            opens.setAttribute('aria-label', `${name ? `${name} ` : ''}opens`);
+            closes.setAttribute('aria-label', `${name ? `${name} ` : ''}closes`);
+            const element = document.createElement('div');
+            element.className = 'interval';
+            const row = { element, opens, closes };
+            row.drop = button('×', () => {
+                rows.splice(rows.indexOf(row), 1);
+                element.remove();
+                sync();
+                hours.dispatchEvent(new Event('change'));
+            });
+            row.drop.title = 'Remove these hours';
+            element.append(opens, closes, row.drop);
+            list.insertBefore(element, more);
+            rows.push(row);
+            sync();
+        };
+        list.append(more);
+        const initial = S.intervalsOf(dayHours);
+        (initial.length ? initial : [{ opens: '10:00', closes: '22:00' }]).forEach(addRow);
+        return {
+            element: list,
+            read: () => (rows.length === 1
+                ? { opens: rows[0].opens.value, closes: rows[0].closes.value }
+                : { intervals: rows.map((row) => ({ opens: row.opens.value, closes: row.closes.value })) }),
+            setDisabled: (disabled) => {
+                for (const row of rows) {
+                    row.opens.disabled = row.closes.disabled = row.drop.disabled = disabled;
+                }
+                more.disabled = disabled;
+            },
+        };
+    };
+    const intervalHead = (indented = false) => {
+        const head = document.createElement('div');
+        head.className = `interval-head muted${indented ? ' indented' : ''}`;
+        head.append(textBlock('', 'Opens'), textBlock('', 'Closes'));
+        return head;
     };
     const localNow = () => {
         const parts = S.localParts(new Date(), state.timezone);
@@ -1769,10 +1824,9 @@ function visibilityControls(value, onChange, what = 'it') {
             return;
         }
         if (kind === 'daily') {
-            const opens = timeInput(schedule?.opens ?? '10:00');
-            const closes = timeInput(schedule?.closes ?? '22:00');
-            hours.append(pair(opens, closes));
-            read = () => ({ type: 'daily', opens: opens.value, closes: closes.value });
+            const list = intervalList(schedule?.type === 'daily' ? schedule : null);
+            hours.append(intervalHead(), list.element);
+            read = () => ({ type: 'daily', ...list.read() });
             return;
         }
         if (kind === 'weekly') {
@@ -1784,10 +1838,9 @@ function visibilityControls(value, onChange, what = 'it') {
                 days.append(label);
                 return box;
             });
-            const opens = timeInput(schedule?.opens ?? '10:00');
-            const closes = timeInput(schedule?.closes ?? '22:00');
-            hours.append(days, pair(opens, closes));
-            read = () => ({ type: 'weekly', days: boxes.flatMap((box, day) => (box.checked ? [day] : [])), opens: opens.value, closes: closes.value });
+            const list = intervalList(schedule?.type === 'weekly' ? schedule : null);
+            hours.append(days, intervalHead(), list.element);
+            read = () => ({ type: 'weekly', days: boxes.flatMap((box, day) => (box.checked ? [day] : [])), ...list.read() });
             return;
         }
         const rows = S.DAY_NAMES.map((name, day) => {
@@ -1795,25 +1848,23 @@ function visibilityControls(value, onChange, what = 'it') {
             const row = document.createElement('div');
             row.className = 'day-hours';
             const [label, box] = checkbox(name, schedule ? Boolean(own) : true);
-            const opens = timeInput(own?.opens ?? '10:00');
-            const closes = timeInput(own?.closes ?? '22:00');
-            opens.setAttribute('aria-label', `${name} opens`);
-            closes.setAttribute('aria-label', `${name} closes`);
-            const sync = () => { opens.disabled = closes.disabled = !box.checked; };
+            const list = intervalList(own ?? null, name);
+            const sync = () => list.setDisabled(!box.checked);
             box.addEventListener('change', sync);
             sync();
-            row.append(label, opens, closes);
+            row.append(label, list.element);
             hours.append(row);
-            return { day, box, opens, closes };
+            return { day, box, list };
         });
+        hours.prepend(intervalHead(true));
         read = () => ({
             type: 'per_day',
-            hours: Object.fromEntries(rows.filter((row) => row.box.checked).map((row) => [String(row.day), { opens: row.opens.value, closes: row.closes.value }])),
+            hours: Object.fromEntries(rows.filter((row) => row.box.checked).map((row) => [String(row.day), row.list.read()])),
         });
     };
 
     const showStatus = () => {
-        status.textContent = `${S.summary(S.state(current.hidden, current.when_closed, current.schedule, new Date(), state.timezone))} (times in ${state.timezone})`;
+        status.textContent = `${S.summary(S.stateOf(current, new Date(), state.timezone))} (times in ${current.shop?.timezone ?? state.timezone})`;
     };
     const update = () => {
         let schedule;
@@ -1824,7 +1875,7 @@ function visibilityControls(value, onChange, what = 'it') {
             return;
         }
         problem.textContent = '';
-        current = { hidden: hide.checked, when_closed: whenClosed.value, schedule };
+        current = { hidden: hide.checked, when_closed: whenClosed.value, schedule, shop: current.shop };
         showStatus();
         onChange(current);
     };
@@ -1835,6 +1886,14 @@ function visibilityControls(value, onChange, what = 'it') {
     hide.addEventListener('change', update);
     whenClosed.addEventListener('change', update);
     hours.addEventListener('change', update);
+    if (current.shop) {
+        // A door of a synced shop opens and closes with the shop (ISM-197); its own hours stay stored, unused.
+        const shopHours = textBlock('', `${S.describeShop(current.shop.schedule)} · from the shop “${current.shop.name}” in the Smart Mall app`);
+        read = () => current.schedule;
+        whenClosed.disabled = false;
+        box.append(hideLabel, field('Opening hours', shopHours), field('Outside its hours', whenClosed), status, problem);
+        return box;
+    }
     box.append(hideLabel, field('Shown', type), hours, field('Outside its hours', whenClosed), status, problem);
     return box;
 }
@@ -2661,12 +2720,12 @@ function openPointForm(point, place) {
         const kind = document.createElement('select');
         kind.innerHTML = '<option value="node">Node (a place to go)</option><option value="shop_entrance">Shop entrance</option><option value="facility">Facility</option>';
         kind.value = state.pending.kind;
-        const unit = textInput({ maxLength: 40, placeholder: 'G-05', value: point?.unit_code ?? '' });
+        const shop = shopSelector(point?.shop_id ?? '', point?.unit_code ?? null);
         const [primaryLabel, primary] = checkbox('Main door', point?.is_primary ?? false);
         const type = document.createElement('select');
         type.innerHTML = Object.entries(FACILITY_TYPES).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
         type.value = point?.facility_type ?? 'toilet';
-        const unitField = field('Shop unit code', unit);
+        const unitField = field('Shop', shop.element);
         const typeField = field('Facility type', type);
         const sync = () => {
             state.pending.kind = kind.value;
@@ -2681,7 +2740,7 @@ function openPointForm(point, place) {
         collect = () => {
             const body = { kind: kind.value };
             if (kind.value === 'shop_entrance') {
-                Object.assign(body, { unit_code: unit.value.trim(), is_primary: primary.checked });
+                Object.assign(body, { shop_id: shop.value(), is_primary: primary.checked });
             }
             if (kind.value === 'facility') {
                 body.facility_type = type.value;
@@ -3063,7 +3122,7 @@ const editSearchText = {
     mapPoint: (entry) => entry.node
         ? [entry.node.code, entry.node.label, entry.node.what, `floor ${entry.node.floor}`, ...(entry.node.places ?? [])].filter(Boolean).join(' ')
         : editSearchText.point(entry.point),
-    point: (point) => [point.key, point.kind_label, point.name, `floor ${point.floor_code}`, point.unit_code, point.facility_type, point.checkpoint_code].filter(Boolean).join(' '),
+    point: (point) => [point.key, point.kind_label, point.name, `floor ${point.floor_code}`, point.unit_code, point.shop_name, point.assignment, point.facility_type, point.checkpoint_code].filter(Boolean).join(' '),
     path: (path) => [path.key, path.name ?? 'Path', `floor ${path.floor_code}`].join(' '),
     graph: (edit) => [edit.key, edit.description, edit.node_code, edit.from_code, edit.to_code].filter(Boolean).join(' '),
 };
@@ -3139,7 +3198,7 @@ function addedPointItem(point) {
         openFromRow('points', point.key, () => openPointForm(point, null));
         focusOn(point);
     });
-    const detail = { shop_entrance: ` · unit ${point.unit_code}${point.is_primary ? ', main door' : ''}`, facility: ` · ${point.facility_type}`, checkpoint: ` · ${point.checkpoint_code}` }[point.kind] ?? '';
+    const detail = { shop_entrance: ` · ${point.assignment ?? L.entranceAssignment({ unitCode: point.unit_code })}${point.is_primary ? ', main door' : ''}`, facility: ` · ${point.facility_type}`, checkpoint: ` · ${point.checkpoint_code}` }[point.kind] ?? '';
     const status = point.problem ? ` · not applied: ${point.problem}` : point.connected ? '' : ' · not connected: draw a path to it';
     return listItem(
         point.key,
@@ -3502,7 +3561,52 @@ async function loadMapLists() {
     if (!service) {
         return;
     }
-    await Promise.all([loadCodes(), loadWalkways()]);
+    await Promise.all([loadCodes(), loadWalkways(), loadShops()]);
+}
+
+/** The shops attached to the map (ISM-197): the Shop selector offers them. */
+async function loadShops() {
+    try {
+        state.shops = (await callEdits(service.shopsUrl)).data ?? [];
+    } catch (error) {
+        state.shops = [];
+        showEditError(error.message);
+    }
+}
+
+/**
+ * The searchable Shop selector of a shop entrance (ISM-197): Unassigned and
+ * the shops attached to this map, by name with their codes. A door with a
+ * unit code and no shop says so; it is never linked by matching names.
+ *
+ * @returns {{element: HTMLElement, value: () => string}}
+ */
+function shopSelector(chosen = '', unitCode = null) {
+    const box = document.createElement('div');
+    box.className = 'shop-selector';
+    const search = Object.assign(document.createElement('input'), { type: 'search', placeholder: 'Search shops by name or code' });
+    search.setAttribute('aria-label', 'Search the shops attached to this map');
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'Shop');
+    const fill = () => {
+        const wanted = select.value || chosen;
+        select.replaceChildren(...L.shopChoices(state.shops, search.value, wanted).map((choice) => new Option(choice.label, choice.value)));
+        select.value = wanted;
+    };
+    search.addEventListener('input', fill);
+    select.addEventListener('change', () => { chosen = select.value; });
+    fill();
+    if (state.shops.length) {
+        box.append(search);
+    }
+    box.append(select);
+    if (!state.shops.length) {
+        box.append(textBlock('muted', 'No shops attached to this map. The Smart Mall app attaches them; until then the entrance stays Unassigned.'));
+    }
+    if (!chosen && unitCode) {
+        box.append(textBlock('muted', `Now: unit ${unitCode} (not linked). Its code stays, so unit:${unitCode} links keep working. Choose its shop to link it.`));
+    }
+    return { element: box, value: () => select.value };
 }
 
 async function loadCodes() {
@@ -3842,8 +3946,36 @@ function openNodeForm(node) {
         fields.push(field(`Signs and advertisements here (${tied.length})`, signs));
     }
 
+    if (node.entrance && service) {
+        if (isPoint) {
+            fields.push(field('Shop', textBlock('', `${node.entrance.assignment}${node.entrance.main_door ? ' · main door' : ''} (edit the entrance to change it)`)));
+        } else {
+            const shop = shopSelector(node.entrance.shop_id ?? '', node.entrance.unit_code);
+            const saveShop = button('Save shop', async () => {
+                saveShop.disabled = true;
+                try {
+                    const saved = (await callEdits(service.entranceShopUrl(node.code), 'PUT', { shop_id: shop.value() || null })).data;
+                    message(`${node.code}: ${saved?.assignment ?? 'saved'}. Its place and walkways did not change.`);
+                    await reloadAll();
+                    const fresh = state.graphNodes.get(node.code);
+                    if (fresh) {
+                        openNodeForm(fresh);
+                    }
+                } catch (error) {
+                    showEditError(error.message);
+                    saveShop.disabled = false;
+                }
+            }, 'primary');
+            const row = document.createElement('div');
+            row.className = 'row';
+            row.append(saveShop);
+            shop.element.append(row);
+            fields.push(field('Shop', shop.element));
+        }
+    }
+
     if (node.visibility && service) {
-        let wanted = { hidden: node.visibility.hidden, when_closed: node.visibility.when_closed, schedule: node.visibility.schedule };
+        let wanted = { hidden: node.visibility.hidden, when_closed: node.visibility.when_closed, schedule: node.visibility.schedule, shop: node.visibility.shop ?? null };
         const save = button('Save visibility', async () => {
             try {
                 const saved = (await callEdits(service.nodeSettingsUrl, 'POST', { node_code: node.code, ...wanted })).data;

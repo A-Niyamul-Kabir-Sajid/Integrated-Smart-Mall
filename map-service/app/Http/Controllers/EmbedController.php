@@ -9,6 +9,7 @@ use App\Models\ApiKey;
 use App\Models\MallMap;
 use App\Services\Availability;
 use App\Services\EmbedService;
+use App\Services\EntranceShops;
 use App\Services\PackagePresenter;
 use App\Services\Routing\RoutePlanner;
 use Illuminate\Http\JsonResponse;
@@ -28,6 +29,7 @@ class EmbedController extends Controller
         private PackagePresenter $presenter,
         private RoutePlanner $planner,
         private Availability $availability,
+        private EntranceShops $entranceShops,
     ) {}
 
     public function show(Request $request, MallMap $mallMap): Response
@@ -93,8 +95,13 @@ class EmbedController extends Controller
                 $labels[$code] = $text;
             }
         };
+        // A door of a synced shop shows the shop's name; a coded door its sign or code; an unassigned one nothing (ISM-197).
+        $shops = $this->entranceShops->byNodeId($mallMap);
         foreach (DB::table('map_shop_entrances')->where('mall_map_id', $mallMap->id)->get() as $entrance) {
-            $label($entrance->map_node_id, $signs[$entrance->unit_code] ?? $entrance->unit_code);
+            $text = $shops[(int) $entrance->map_node_id]?->name ?? ($entrance->unit_code === null ? null : ($signs[$entrance->unit_code] ?? $entrance->unit_code));
+            if ($text !== null) {
+                $label((int) $entrance->map_node_id, $text);
+            }
         }
         foreach (DB::table('map_facility_anchors')->where('mall_map_id', $mallMap->id)->get() as $facility) {
             $label($facility->map_node_id, $facility->facility_name);

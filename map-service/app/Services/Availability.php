@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\MallMap;
 use App\Models\MapNodeSetting;
+use App\Models\MapShop;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -19,20 +20,53 @@ use InvalidArgumentException;
  *   {type: daily, opens: "10:00", closes: "22:00"},
  *   {type: weekly, days: [5, 6], opens, closes} (0 Sunday … 6 Saturday), or
  *   {type: per_day, hours: {"0": {opens, closes}, …}}. A closing time
- *   before the opening time runs past midnight into the next day.
+ *   before the opening time runs past midnight into the next day. A day may
+ *   have up to four intervals instead (ISM-197, D-032): {intervals: [{opens,
+ *   closes}, …]} in place of opens and closes, sorted, not overlapping, a
+ *   night interval last and ending before the next day's first one. The
+ *   Smart Mall app keeps shop hours in the same format
+ *   (tests/Fixtures/schedule-contract.json).
  * - when_closed: outside its hours, hide (as if hidden) or show_closed
  *   (visitors see it marked closed; routes still reach it).
  *
  * Hours are read in the mall's time zone (MallMap::$timezone, else
  * config('mapservice.timezone')).
+ *
+ * A shop entrance assigned to a synced shop (ISM-197) takes the shop's
+ * schedule and time zone instead of its own: no schedule means the shop has
+ * no hours and is closed. Its hide and "outside its hours" settings stay the
+ * map's own.
  */
 class Availability
 {
+    public function __construct(private EntranceShops $entranceShops) {}
+
     public const TYPES = ['always', 'once', 'daily', 'weekly', 'per_day'];
 
     public const WHEN_CLOSED = ['hide', 'show_closed'];
 
     public const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+    /** The most opening intervals one day may have. */
+    public const MAX_INTERVALS = 4;
+
+    /**
+     * A shop's schedule from the Smart Mall app in its stored form: null when
+     * the shop has no hours (closed), {type: always} for always open.
+     *
+     * @throws InvalidArgumentException when it is not a valid schedule
+     */
+    public static function normaliseShopSchedule(mixed $schedule): ?array
+    {
+        if ($schedule === null) {
+            return null;
+        }
+        if (! is_array($schedule) || ! isset($schedule['type'])) {
+            throw new InvalidArgumentException('Choose a schedule type: '.implode(', ', self::TYPES).', or send null for no opening hours.');
+        }
+
+        return self::normaliseSchedule($schedule) ?? ['type' => 'always'];
+    }
 
     /**
      * A schedule in its stored form, or null for always on.
@@ -52,13 +86,59 @@ class Availability
             throw new InvalidArgumentException('Choose a schedule type: '.implode(', ', self::TYPES).'.');
         }
 
-        return match ($type) {
+        $normalised = match ($type) {
             'always' => null,
             'once' => self::once($schedule),
-            'daily' => ['type' => 'daily'] + self::hours($schedule),
-            'weekly' => ['type' => 'weekly', 'days' => self::days($schedule['days'] ?? null)] + self::hours($schedule),
+            'daily' => ['type' => 'daily'] + self::dayHours($schedule),
+            'weekly' => ['type' => 'weekly', 'days' => self::days($schedule['days'] ?? null)] + self::dayHours($schedule),
             'per_day' => ['type' => 'per_day', 'hours' => self::perDay($schedule['hours'] ?? null)],
         };
+        if ($normalised !== null && $normalised['type'] !== 'once') {
+            self::refuseOverlaps($normalised);
+        }
+
+        return $normalised;
+    }
+
+    /**
+     * The opening intervals of a day's hours, sorted: {opens, closes} is one
+     * interval, {intervals: […]} several. None for null.
+     *
+     * @param  array<string, mixed>|null  $dayHours
+     * @return list<array{opens: string, closes: string}>
+     */
+    public static function intervalsOf(?array $dayHours): array
+    {
+        if ($dayHours === null) {
+            return [];
+        }
+
+        return $dayHours['intervals'] ?? [['opens' => $dayHours['opens'], 'closes' => $dayHours['closes']]];
+    }
+
+    /**
+     * The hours of each day of the week a schedule has hours on (0 Sunday …
+     * 6 Saturday); none for once.
+     *
+     * @param  array<string, mixed>  $schedule
+     * @return array<int, list<array{opens: string, closes: string}>>
+     */
+    public static function weekHours(array $schedule): array
+    {
+        $week = [];
+        foreach (range(0, 6) as $day) {
+            $hours = match ($schedule['type']) {
+                'daily' => $schedule,
+                'weekly' => in_array($day, $schedule['days'], true) ? $schedule : null,
+                'per_day' => $schedule['hours'][(string) $day] ?? null,
+                default => null,
+            };
+            if ($hours !== null) {
+                $week[$day] = self::intervalsOf($hours);
+            }
+        }
+
+        return $week;
     }
 
     /**
@@ -76,24 +156,24 @@ class Availability
 
             return $local->greaterThanOrEqualTo($start) && $local->lessThan($end);
         }
-        $today = $local->dayOfWeek;
-        $yesterday = ($today + 6) % 7;
-        $time = $local->format('H:i');
-        $hoursOn = fn (int $day): ?array => match ($schedule['type']) {
-            'daily' => $schedule,
-            'weekly' => in_array($day, $schedule['days'], true) ? $schedule : null,
-            'per_day' => $schedule['hours'][(string) $day] ?? null,
-            default => null,
-        };
-        $todays = $hoursOn($today);
-        if ($todays !== null && ($todays['opens'] < $todays['closes']
-            ? $time >= $todays['opens'] && $time < $todays['closes']
-            : $time >= $todays['opens'])) {
+        if ($schedule['type'] === 'always') {
             return true;
         }
-        $yesterdays = $hoursOn($yesterday);
+        $today = $local->dayOfWeek;
+        $time = $local->format('H:i');
+        $week = self::weekHours($schedule);
+        foreach ($week[$today] ?? [] as $interval) {
+            if ($interval['opens'] < $interval['closes'] ? $time >= $interval['opens'] && $time < $interval['closes'] : $time >= $interval['opens']) {
+                return true;
+            }
+        }
+        foreach ($week[($today + 6) % 7] ?? [] as $interval) {
+            if ($interval['closes'] < $interval['opens'] && $time < $interval['closes']) {
+                return true;
+            }
+        }
 
-        return $yesterdays !== null && $yesterdays['closes'] <= $yesterdays['opens'] && $time < $yesterdays['closes'];
+        return false;
     }
 
     /**
@@ -105,11 +185,14 @@ class Availability
             return 'Always on';
         }
 
+        $hours = fn (array $dayHours): string => implode(', ', array_map(fn (array $interval): string => "{$interval['opens']}–{$interval['closes']}", self::intervalsOf($dayHours)));
+
         return match ($schedule['type']) {
+            'always' => 'Always on',
             'once' => str_replace('T', ' ', $schedule['start']).' – '.str_replace('T', ' ', $schedule['end']),
-            'daily' => "Every day {$schedule['opens']}–{$schedule['closes']}",
-            'weekly' => implode(', ', array_map(fn (int $day): string => self::DAY_NAMES[$day], $schedule['days']))." {$schedule['opens']}–{$schedule['closes']}",
-            'per_day' => implode(' · ', array_map(fn (string $day, array $hours): string => self::DAY_NAMES[(int) $day]." {$hours['opens']}–{$hours['closes']}", array_keys($schedule['hours']), $schedule['hours'])),
+            'daily' => 'Every day '.$hours($schedule),
+            'weekly' => implode(', ', array_map(fn (int $day): string => self::DAY_NAMES[$day], $schedule['days'])).' '.$hours($schedule),
+            'per_day' => implode(' · ', array_map(fn (string $day, array $dayHours): string => self::DAY_NAMES[(int) $day].' '.$hours($dayHours), array_keys($schedule['hours']), $schedule['hours'])),
             default => '',
         };
     }
@@ -154,10 +237,48 @@ class Availability
      */
     public function nodeStates(MallMap $map, ?CarbonInterface $now = null): array
     {
-        return array_map(
+        $settings = $this->nodeSettings($map);
+        $states = array_map(
             fn (MapNodeSetting $setting): array => $this->state($map, $setting->hidden, $setting->when_closed, $setting->schedule, $now),
-            $this->nodeSettings($map),
+            $settings,
         );
+        foreach ($this->entranceShops->byNodeCode($map) as $code => $shop) {
+            $setting = $settings[$code] ?? null;
+            $states[$code] = $this->shopState($shop, $setting?->hidden ?? false, $setting?->when_closed ?? 'hide', $now);
+        }
+
+        return $states;
+    }
+
+    /**
+     * What visitors see now of an entrance assigned to $shop: the shop's
+     * hours in its time zone, the entrance's own hide and when closed.
+     *
+     * @return array{state: string, visible: bool, open_now: bool, hours: string}
+     */
+    public function shopState(MapShop $shop, bool $hidden, string $whenClosed, ?CarbonInterface $now = null): array
+    {
+        $open = $shop->schedule !== null && self::isOpenAt($shop->schedule, $now ?? CarbonImmutable::now(), $shop->timezone);
+        $state = $hidden ? 'hidden' : ($open ? 'open' : 'closed');
+
+        return [
+            'state' => $state,
+            'visible' => $state === 'open' || ($state === 'closed' && $whenClosed === 'show_closed'),
+            'open_now' => $state === 'open',
+            'hours' => self::describeShop($shop->schedule),
+        ];
+    }
+
+    /**
+     * A shop's hours in words; "No opening hours" when it has none.
+     */
+    public static function describeShop(?array $schedule): string
+    {
+        return match (true) {
+            $schedule === null => 'No opening hours (closed)',
+            $schedule['type'] === 'always' => 'Always open',
+            default => self::describe($schedule),
+        };
     }
 
     /**
@@ -197,6 +318,64 @@ class Availability
         }
 
         return ['type' => 'once', 'start' => $start->format('Y-m-d\TH:i'), 'end' => $end->format('Y-m-d\TH:i')];
+    }
+
+    /**
+     * One day's hours: one interval as {opens, closes}, or up to
+     * MAX_INTERVALS as {intervals: […]} sorted by opening time.
+     *
+     * @param  array<string, mixed>  $dayHours
+     * @return array{opens: string, closes: string}|array{intervals: list<array{opens: string, closes: string}>}
+     */
+    private static function dayHours(array $dayHours): array
+    {
+        if (! array_key_exists('intervals', $dayHours)) {
+            return self::hours($dayHours);
+        }
+        $intervals = $dayHours['intervals'];
+        if (! is_array($intervals) || $intervals === []) {
+            throw new InvalidArgumentException('Give at least one opening interval.');
+        }
+        if (count($intervals) > self::MAX_INTERVALS) {
+            throw new InvalidArgumentException('A day has at most '.self::MAX_INTERVALS.' opening intervals.');
+        }
+        $list = array_map(function (mixed $interval): array {
+            if (! is_array($interval)) {
+                throw new InvalidArgumentException('Each opening interval has opens and closes.');
+            }
+
+            return self::hours($interval);
+        }, array_values($intervals));
+        usort($list, fn (array $a, array $b): int => strcmp($a['opens'], $b['opens']));
+
+        return count($list) === 1 ? $list[0] : ['intervals' => $list];
+    }
+
+    /**
+     * Refuse intervals that overlap within a day, a night interval that is
+     * not the day's last, and night hours that run into the next day's.
+     *
+     * @param  array<string, mixed>  $schedule
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function refuseOverlaps(array $schedule): void
+    {
+        $week = self::weekHours($schedule);
+        $show = fn (array $interval): string => "{$interval['opens']}–{$interval['closes']}";
+        foreach ($week as $day => $intervals) {
+            foreach ($intervals as $at => $interval) {
+                $next = $intervals[$at + 1] ?? null;
+                if ($next !== null && ($interval['closes'] < $interval['opens'] || $interval['closes'] > $next['opens'])) {
+                    throw new InvalidArgumentException('The hours of '.self::DAY_NAMES[$day].' overlap: '.$show($interval).' and '.$show($next).'.');
+                }
+            }
+            $last = $intervals[count($intervals) - 1];
+            $tomorrow = $week[($day + 1) % 7][0] ?? null;
+            if ($last['closes'] < $last['opens'] && $tomorrow !== null && $last['closes'] > $tomorrow['opens']) {
+                throw new InvalidArgumentException('The night hours of '.self::DAY_NAMES[$day].' ('.$show($last).') overlap the hours of '.self::DAY_NAMES[($day + 1) % 7].' ('.$show($tomorrow).').');
+            }
+        }
     }
 
     /**
@@ -245,7 +424,7 @@ class Availability
     }
 
     /**
-     * @return array<string, array{opens: string, closes: string}>
+     * @return array<string, array<string, mixed>>
      */
     private static function perDay(mixed $hours): array
     {
@@ -257,7 +436,7 @@ class Availability
             if (! is_numeric($day) || (int) $day < 0 || (int) $day > 6 || ! is_array($dayHours)) {
                 throw new InvalidArgumentException('Days of the week are 0 (Sunday) to 6 (Saturday), each with opens and closes.');
             }
-            $list[(string) (int) $day] = self::hours($dayHours);
+            $list[(string) (int) $day] = self::dayHours($dayHours);
         }
         ksort($list);
 

@@ -25,7 +25,7 @@ class NodeCatalog
 
     private const CONNECTOR_KINDS = ['elevator' => 'lift', 'lift' => 'lift', 'escalator' => 'escalator', 'stairs' => 'stairs', 'ramp' => 'ramp'];
 
-    public function __construct(private MapEditService $edits, private CheckpointRegistry $checkpoints) {}
+    public function __construct(private MapEditService $edits, private CheckpointRegistry $checkpoints, private EntranceShops $entranceShops) {}
 
     /**
      * Every node of the map by code.
@@ -44,6 +44,7 @@ class NodeCatalog
         $pointNodes = $points->filter(fn (MapEndPoint $point): bool => $point->map_node_id !== null)->keyBy('map_node_id');
         $paths = DB::table('map_paths')->where('mall_map_id', $map->id)->get(['id', 'key', 'name'])->keyBy('id');
         $slugs = $map->mall_ref === null ? collect() : Checkpoint::query()->where('mall_ref', $map->mall_ref)->where('status', 'active')->pluck('public_slug', 'checkpoint_code');
+        $shops = $this->entranceShops->byNodeId($map);
 
         $catalog = [];
         foreach (DB::table('map_nodes')->where('mall_map_id', $map->id)->orderBy('node_code')->get() as $node) {
@@ -52,16 +53,35 @@ class NodeCatalog
             $label = null;
             $pointKey = null;
 
+            $shop = $shops[$id] ?? null;
             if (($point = $pointNodes[$id] ?? null) !== null) {
                 $label = $point->name;
                 $pointKey = $point->key;
                 $what = (MapEndPoint::KINDS[$point->kind] ?? 'Point')." “{$point->name}”, point {$point->key}";
+                if ($point->kind === 'shop_entrance') {
+                    $what .= ' · '.ShopDirectory::assignment($shop, $point->unit_code);
+                }
                 $places[] = $point->place();
+                if ($shop !== null) {
+                    $places[] = "shop:{$shop->shop_id}";
+                }
+                if ($point->kind === 'shop_entrance' && $point->unit_code !== null) {
+                    $places[] = "unit:{$point->unit_code}";
+                }
             } elseif (($doors = $entrances[$id] ?? null) !== null) {
                 $door = $doors->first();
-                $label = "Unit {$door->unit_code} ".($door->is_primary ? 'main door' : 'door');
-                $what = "Shop entrance of unit {$door->unit_code}".($door->is_primary ? ' (main door)' : ' (side door)');
-                $places[] = "unit:{$door->unit_code}";
+                $kindOfDoor = $door->is_primary ? 'main door' : 'door';
+                if ($shop !== null) {
+                    $label = "{$shop->name} {$kindOfDoor}";
+                    $what = "Shop entrance of “{$shop->name}”".($door->unit_code !== null ? ", unit {$door->unit_code}" : '').($door->is_primary ? ' (main door)' : ' (side door)');
+                    $places[] = "shop:{$shop->shop_id}";
+                } else {
+                    $label = "Unit {$door->unit_code} {$kindOfDoor}";
+                    $what = "Shop entrance of unit {$door->unit_code} (not linked)".($door->is_primary ? ', main door' : ', side door');
+                }
+                if ($door->unit_code !== null) {
+                    $places[] = "unit:{$door->unit_code}";
+                }
             } elseif (($facility = $facilities[$id] ?? null) !== null) {
                 $label = $facility->facility_name;
                 $what = "Facility “{$facility->facility_name}” (".str_replace('_', ' ', $facility->facility_type).')';

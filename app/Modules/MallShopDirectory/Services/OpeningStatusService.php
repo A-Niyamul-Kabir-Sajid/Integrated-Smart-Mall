@@ -2,134 +2,144 @@
 
 namespace App\Modules\MallShopDirectory\Services;
 
-use App\Modules\MallShopDirectory\Models\ShopOpeningHour;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
-use Illuminate\Support\Collection;
 
 /**
- * Evaluates weekly SHOP_OPENING_HOUR intervals in the mall timezone.
+ * Reads a shop's opening schedule (shops.opening_schedule, the format shared
+ * with the map service: ShopSchedule) in the mall's time zone.
  *
- * Business rules: no interval on a weekday means closed; an overnight
- * interval has closes_next_day=true; a 24-hour interval uses equal opening
- * and closing times with closes_next_day=true. Holiday exceptions are not
- * part of the baseline and are never inferred.
+ * Business rules: no schedule means closed; a closing time before the
+ * opening time runs past midnight; touching intervals read as one stretch,
+ * so a day open round the clock shows as "Open 24 hours". Holiday
+ * exceptions are not part of the baseline and are never inferred; a
+ * one-time schedule ({type: once}) is the way to open only on given dates.
  */
 class OpeningStatusService
 {
     /**
-     * @param  Collection<int, ShopOpeningHour>  $hours
+     * @param  array<string, mixed>|null  $schedule
      */
-    public function isOpenAt(Collection $hours, CarbonInterface $moment, string $timezone): bool
+    public function isOpenAt(?array $schedule, CarbonInterface $moment, string $timezone): bool
     {
-        $local = CarbonImmutable::instance($moment)->setTimezone($timezone);
-        $minuteOfDay = $local->hour * 60 + $local->minute;
-        $today = $local->isoWeekday();
-        $yesterday = $today === 1 ? 7 : $today - 1;
-
-        foreach ($hours as $interval) {
-            $opens = $this->minutes($interval->opens_at);
-            $closes = $this->minutes($interval->closes_at);
-
-            if ($interval->weekday === $today) {
-                if ($interval->closes_next_day && $minuteOfDay >= $opens) {
-                    return true;
-                }
-
-                if (! $interval->closes_next_day && $minuteOfDay >= $opens && $minuteOfDay < $closes) {
-                    return true;
-                }
-            }
-
-            if ($interval->weekday === $yesterday && $interval->closes_next_day && $minuteOfDay < $closes) {
-                return true;
-            }
-        }
-
-        return false;
+        return ShopSchedule::isOpenAt($schedule, $moment, $timezone);
     }
 
     /**
-     * Intervals for the given moment's local weekday, formatted for display.
+     * The intervals of one ISO weekday (1 Monday … 7 Sunday), formatted for display.
+     * A one-time schedule has none: show describe() instead.
      *
-     * @param  Collection<int, ShopOpeningHour>  $hours
+     * @param  array<string, mixed>|null  $schedule
      * @return list<string>
      */
-    public function intervalsForDay(Collection $hours, int $isoWeekday): array
+    public function intervalsForDay(?array $schedule, int $isoWeekday): array
     {
-        return $hours
-            ->where('weekday', $isoWeekday)
-            ->sortBy('interval_no')
-            ->map(fn (ShopOpeningHour $interval): string => $this->formatInterval($interval))
-            ->values()
-            ->all();
+        if ($schedule === null || $schedule['type'] === 'once') {
+            return [];
+        }
+
+        if ($schedule['type'] === 'always') {
+            return [__('Open 24 hours')];
+        }
+
+        $intervals = ShopSchedule::weekHours($schedule)[$isoWeekday % 7] ?? [];
+
+        return array_map(fn (array $interval): string => $this->formatInterval($interval), $this->joinTouching($intervals));
     }
 
     /**
      * Opening hours grouped by ISO weekday (1 = Monday) for a weekly table.
      *
-     * @param  Collection<int, ShopOpeningHour>  $hours
+     * @param  array<string, mixed>|null  $schedule
      * @return array<int, list<string>>
      */
-    public function weeklySchedule(Collection $hours): array
+    public function weeklySchedule(?array $schedule): array
     {
-        $schedule = [];
+        $week = [];
 
         foreach (range(1, 7) as $weekday) {
-            $schedule[$weekday] = $this->intervalsForDay($hours, $weekday);
+            $week[$weekday] = $this->intervalsForDay($schedule, $weekday);
         }
 
-        return $schedule;
+        return $week;
     }
 
     /**
      * How long a shop that is open at the moment stays open, for "Open until 23:00" labels:
-     * the closing time ("HH:MM", mall time) of the interval that is open now, "24h" for an
-     * interval that runs from midnight round the clock, or null when the shop is closed.
+     * the closing time ("HH:MM", mall time) of the stretch it is open in, "24h" when that
+     * stretch lasts a day or more, or null when the shop is closed.
      *
-     * @param  Collection<int, ShopOpeningHour>  $hours
+     * @param  array<string, mixed>|null  $schedule
      */
-    public function closesAt(Collection $hours, CarbonInterface $moment, string $timezone): ?string
+    public function closesAt(?array $schedule, CarbonInterface $moment, string $timezone): ?string
     {
-        $local = CarbonImmutable::instance($moment)->setTimezone($timezone);
-        $minuteOfDay = $local->hour * 60 + $local->minute;
-        $today = $local->isoWeekday();
-        $yesterday = $today === 1 ? 7 : $today - 1;
+        $interval = ShopSchedule::intervalAt($schedule, $moment, $timezone);
 
-        foreach ($hours->sortBy('interval_no') as $interval) {
-            $opens = $this->minutes($interval->opens_at);
-            $closes = $this->minutes($interval->closes_at);
-            $roundTheClock = $interval->closes_next_day && $opens === $closes;
+        if ($interval === null) {
+            return null;
+        }
 
-            $openToday = $interval->weekday === $today && $minuteOfDay >= $opens && ($interval->closes_next_day || $minuteOfDay < $closes);
-            $openSinceYesterday = $interval->weekday === $yesterday && $interval->closes_next_day && $minuteOfDay < $closes;
+        [$start, $end] = $interval;
+        $now = CarbonImmutable::instance($moment)->setTimezone($timezone);
+        $latest = $now->addDays(8);
+        $earliest = $now->subDays(8);
 
-            if ($openToday || $openSinceYesterday) {
-                return $roundTheClock ? '24h' : substr((string) $interval->closes_at, 0, 5);
+        while ($end->lessThan($latest) && ($next = ShopSchedule::intervalAt($schedule, $end, $timezone)) !== null && $next[1]->greaterThan($end)) {
+            $end = $next[1];
+        }
+
+        while ($start->greaterThan($earliest) && ($previous = ShopSchedule::intervalAt($schedule, $start->subMinute(), $timezone)) !== null && $previous[0]->lessThan($start)) {
+            $start = $previous[0];
+        }
+
+        return ! $end->lessThan($latest) || $start->diffInMinutes($end) >= 1440 ? '24h' : $end->format('H:i');
+    }
+
+    /**
+     * The whole schedule in words, such as "Every day 10:00–22:00".
+     *
+     * @param  array<string, mixed>|null  $schedule
+     */
+    public function describe(?array $schedule): string
+    {
+        return ShopSchedule::describe($schedule);
+    }
+
+    /**
+     * Joins intervals where one closes as the next opens, so 00:00–12:00 and
+     * 12:00–00:00 read as one day round the clock.
+     *
+     * @param  list<array{opens: string, closes: string}>  $intervals
+     * @return list<array{opens: string, closes: string}>
+     */
+    private function joinTouching(array $intervals): array
+    {
+        $joined = [];
+
+        foreach ($intervals as $interval) {
+            $last = $joined === [] ? null : $joined[count($joined) - 1];
+
+            if ($last !== null && $last['opens'] < $last['closes'] && $last['closes'] === $interval['opens']) {
+                $joined[count($joined) - 1]['closes'] = $interval['closes'];
+
+                continue;
             }
+
+            $joined[] = $interval;
         }
 
-        return null;
+        return $joined;
     }
 
-    private function formatInterval(ShopOpeningHour $interval): string
+    /**
+     * @param  array{opens: string, closes: string}  $interval
+     */
+    private function formatInterval(array $interval): string
     {
-        $opens = substr((string) $interval->opens_at, 0, 5);
-        $closes = substr((string) $interval->closes_at, 0, 5);
-
-        if ($interval->closes_next_day && $opens === $closes) {
-            return __('Open 24 hours');
-        }
-
-        return $interval->closes_next_day
-            ? $opens.' – '.$closes.' (+1)'
-            : $opens.' – '.$closes;
-    }
-
-    private function minutes(string $time): int
-    {
-        [$hour, $minute] = array_map('intval', explode(':', $time));
-
-        return $hour * 60 + $minute;
+        return match (true) {
+            $interval['opens'] === $interval['closes'] => __('Open 24 hours'),
+            $interval['closes'] < $interval['opens'] => $interval['opens'].' – '.$interval['closes'].' (+1)',
+            default => $interval['opens'].' – '.$interval['closes'],
+        };
     }
 }

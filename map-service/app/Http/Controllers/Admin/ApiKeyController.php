@@ -43,6 +43,7 @@ class ApiKeyController extends Controller
             'maps' => ['required', 'array', 'min:1'],
             'maps.*' => ['string', Rule::exists('mall_maps', 'id')],
             'name' => ['required', 'string', 'max:'.ApiKeyIssuer::NAME_MAX],
+            'mall_id' => ['nullable', 'string', 'max:64'],
             'abilities' => ['required', 'array', 'min:1'],
             'abilities.*' => [Rule::in(array_keys(ApiKey::ABILITIES))],
             'expires_in_days' => ['nullable', 'integer', 'between:1,3650'],
@@ -59,9 +60,10 @@ class ApiKeyController extends Controller
                 isset($data['expires_in_days']) ? now()->addDays((int) $data['expires_in_days']) : null,
                 $this->lines($data['allowed_origins'] ?? ''),
                 array_values($data['maps']),
+                $data['mall_id'] ?? null,
             );
         } catch (InvalidArgumentException $error) {
-            throw ValidationException::withMessages(['allowed_origins' => $error->getMessage()]);
+            throw ValidationException::withMessages([str_contains($error->getMessage(), 'mall id') ? 'mall_id' : 'allowed_origins' => $error->getMessage()]);
         }
 
         return redirect()->route('admin.api-keys.index')
@@ -103,9 +105,32 @@ class ApiKeyController extends Controller
             'abilities' => ['required', 'array', 'min:1'],
             'abilities.*' => [Rule::in(array_keys(ApiKey::ABILITIES))],
         ], ['abilities.required' => 'A key needs at least one ability.']);
-        $this->issuer->setAbilities($apiKey, $data['abilities']);
+        try {
+            $this->issuer->setAbilities($apiKey, $data['abilities']);
+        } catch (InvalidArgumentException $error) {
+            throw ValidationException::withMessages(['abilities' => $error->getMessage()]);
+        }
 
         return back()->with('status', "Abilities of “{$apiKey->name}” saved.");
+    }
+
+    /**
+     * Set the stable id of the Smart Mall app mall the key serves (ISM-197).
+     * Its mall name, maps and secret stay the same.
+     */
+    public function mallId(Request $request, ApiKey $apiKey): RedirectResponse
+    {
+        $this->refuseRevoked($apiKey, 'mall_id');
+        $data = $request->validate(['mall_id' => ['nullable', 'string', 'max:64']]);
+        try {
+            $this->issuer->setMallId($apiKey, $data['mall_id'] ?? null);
+        } catch (InvalidArgumentException $error) {
+            throw ValidationException::withMessages(['mall_id' => $error->getMessage()]);
+        }
+
+        return back()->with('status', $apiKey->mall_id === null
+            ? "“{$apiKey->name}” serves no Smart Mall app mall now. The key did not change."
+            : "“{$apiKey->name}” serves mall {$apiKey->mall_id}. The key did not change.");
     }
 
     /**

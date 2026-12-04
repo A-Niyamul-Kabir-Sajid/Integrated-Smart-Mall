@@ -4,7 +4,7 @@
  * administrator hid them or because they are outside their opening hours and
  * set to hide then. Plain functions, so Node can test them.
  */
-import * as S from './schedule.js';
+import * as S from './schedule.js?v=2';
 
 /** What a hidden item is, as the catalogue names it. */
 export const KIND_LABELS = {
@@ -24,10 +24,11 @@ export const REASONS = {
 
 /**
  * What visitors see now of something with hide and hours settings
- * ({hidden, when_closed, schedule}; none means always shown).
+ * ({hidden, when_closed, schedule}; none means always shown). A door of a
+ * synced shop follows the shop's hours (ISM-197).
  */
 export function seenNow(settings, moment, timeZone) {
-    return S.state(Boolean(settings?.hidden), settings?.when_closed ?? 'hide', settings?.schedule ?? null, moment, timeZone);
+    return S.stateOf(settings, moment, timeZone);
 }
 
 /** Whether visitors do not see it now: hidden, or closed and set to hide when closed. */

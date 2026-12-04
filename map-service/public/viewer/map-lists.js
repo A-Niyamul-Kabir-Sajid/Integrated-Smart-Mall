@@ -1,6 +1,6 @@
 /**
  * Plain helpers of the 3D editor's QR codes and Closures lists (ISM-195,
- * ISM-196):
+ * ISM-196) and its Shop selector (ISM-197):
  * their search boxes and how each row reads. No three.js and no DOM, so Node
  * can test them (tests/js/map-lists.test.mjs).
  */
@@ -88,4 +88,39 @@ export function filterCodes(codes, query = '') {
     return codes.filter((code) => holdsEvery([
         code.checkpoint_code, code.label, `floor ${code.floor_code}`, code.node_code, codeState(code),
     ].filter(Boolean).join(' '), query));
+}
+
+/** A synced shop as the Shop selector shows it: its name and codes (ISM-197). */
+export function shopLabel(shop) {
+    const codes = shop.codes ?? [];
+    return codes.length ? `${shop.name} (${codes.join(', ')})` : shop.name;
+}
+
+/**
+ * The options of the editor's Shop selector (ISM-197): Unassigned first, then
+ * the shops attached to the map whose name or codes hold every word of the
+ * query, by name. The chosen shop stays listed whatever the query.
+ *
+ * @returns {{value: string, label: string}[]}
+ */
+export function shopChoices(shops, query = '', chosen = '') {
+    const options = [{ value: '', label: 'Unassigned' }];
+    const byName = [...shops].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+    for (const shop of byName) {
+        if (shop.shop_id === chosen || holdsEvery(`${shop.name} ${(shop.codes ?? []).join(' ')}`, query)) {
+            options.push({ value: shop.shop_id, label: shopLabel(shop) });
+        }
+    }
+    return options;
+}
+
+/**
+ * What a shop entrance is assigned to, in words: its shop; "unit G-07 (not
+ * linked)" for a door with a unit code that no shop is linked to (never
+ * linked by matching names); or Unassigned.
+ */
+export function entranceAssignment({ shop = null, unitCode = null } = {}) {
+    if (shop) return shopLabel(shop);
+    if (unitCode) return `unit ${unitCode} (not linked)`;
+    return 'Unassigned';
 }
