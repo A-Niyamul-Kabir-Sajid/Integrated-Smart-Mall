@@ -9,7 +9,7 @@ use App\Modules\MallShopDirectory\Models\Floor;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\MallShopDirectory\Models\ShopCategory;
-use App\Modules\MallShopDirectory\Models\ShopOpeningHour;
+use App\Modules\MallShopDirectory\Services\ShopSchedule;
 use App\Modules\ParkingFacilities\Models\ParkingZone;
 use App\Modules\ProductsCatalogue\Models\Product;
 use App\Modules\ProductsCatalogue\Models\ProductCategory;
@@ -285,14 +285,13 @@ class DemoMallSeeder extends Seeder
                 ]);
             }
 
-            ShopOpeningHour::query()->insert(array_map(fn (array $interval): array => [
-                'shop_id' => $shop->getKey(),
+            // Hours are written as weekly intervals and kept in the shared schedule format (ShopSchedule).
+            $shop->forceFill(['opening_schedule' => ShopSchedule::fromWeeklyIntervals(array_map(fn (array $interval): array => [
                 'weekday' => $interval[0],
-                'interval_no' => $interval[1],
                 'opens_at' => $interval[2],
                 'closes_at' => $interval[3],
                 'closes_next_day' => $interval[4],
-            ], $hours));
+            ], $hours))])->save();
 
             $this->shops[$name] = $shop;
         }

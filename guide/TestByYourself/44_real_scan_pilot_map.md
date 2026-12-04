@@ -81,13 +81,13 @@ php artisan maps:service-check
 
 ### 4. Route on it in the Smart Mall app
 
-1. Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` and open <http://127.0.0.1:8100/admin/checkpoints>. Copy the address of `G-C01` ("South end, east wall (demo)") and open it.
+1. Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` open <http://127.0.0.1:8100/admin/maps> and click **QR codes** on the published map. Copy the address of `G-C01` ("South end, east wall (demo)") and open it.
 
 **Expect:** the Smart Mall Map page: "You are at: South end, east wall (demo)", the scanned floor plan with a green **You are here** dot near the south end, and labels G-01 to G-04, Washroom G (demo), Information desk (demo), South entrance (demo).
 
 2. In the frame choose To "Shop G-04", click **Show route**.
 
-**Expect:** "1 min · 17 m · Ground floor"; a blue line up the corridor into the north room ending at a red dot by G-04; steps: Start at South end, east wall (demo). · Walk 12 m. · Bear right and walk 3 m. · Turn right and walk 2 m. · Arrive at Shop G-04.
+**Expect:** "1 min · 17 m · Ground floor"; an orange line up the corridor into the north room ending at a red dot by G-04; steps: Start at South end, east wall (demo). · Walk 12 m. · Bear right and walk 3 m. · Turn right and walk 2 m. · Arrive at Shop G-04.
 
 3. Open <http://127.0.0.1:8000/malls/niagara-city-mall/shops>, open **Fresh Mart**, click **Show on map** next to "Unit G-02".
 
@@ -101,7 +101,7 @@ php artisan maps:service-check
 
 1. On <http://127.0.0.1:8100/admin/maps> click **Open 3D editor** on "Real scan, ground floor (demo markers)" (wait a few seconds: the floor model is about 13 MB).
 
-**Expect:** the scanned corridor in 3D with its real photo colours, the red navigation graph on the floor, blue QR markers, green door markers and orange facility markers. The panel says 1 floor, 17 nodes, 32 edges, 2 QR codes, 4 entrances.
+**Expect:** the scanned corridor in 3D with its real photo colours, the orange navigation graph on the floor, light blue QR markers, green door markers and yellow facility markers. The panel says 1 floor, 17 nodes, 32 edges, 2 QR codes, 4 entrances.
 
 2. Click **Top**.
 

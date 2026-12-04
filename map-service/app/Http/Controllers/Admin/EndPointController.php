@@ -7,9 +7,12 @@ use App\Models\Checkpoint;
 use App\Models\MallMap;
 use App\Models\MapEndPoint;
 use App\Models\MapPath;
+use App\Models\MapShop;
 use App\Services\CheckpointRegistry;
+use App\Services\EntranceShops;
 use App\Services\MapEditService;
 use App\Services\NodeCatalog;
+use App\Services\ShopDirectory;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,15 +30,16 @@ use InvalidArgumentException;
  */
 class EndPointController extends Controller
 {
-    public function __construct(private MapEditService $edits, private CheckpointRegistry $checkpoints, private NodeCatalog $catalog) {}
+    public function __construct(private MapEditService $edits, private CheckpointRegistry $checkpoints, private NodeCatalog $catalog, private EntranceShops $entranceShops) {}
 
     public function index(Request $request, MallMap $mallMap): View|JsonResponse
     {
         $points = $mallMap->endPoints()->get();
         $paths = $mallMap->paths()->get();
+        $shops = $this->entranceShops->byNodeCode($mallMap);
         if ($request->wantsJson()) {
             return response()->json([
-                'data' => $points->map(fn (MapEndPoint $point): array => $this->present($mallMap, $point))->values(),
+                'data' => $points->map(fn (MapEndPoint $point): array => $this->present($mallMap, $point, $shops))->values(),
                 'paths' => $paths->map(fn (MapPath $path): array => PathController::present($mallMap, $path))->values(),
                 'overlay' => $this->overlay($mallMap),
             ]);
@@ -43,7 +47,7 @@ class EndPointController extends Controller
 
         return view('admin.maps.end-points', [
             'map' => $mallMap,
-            'points' => $points->map(fn (MapEndPoint $point): array => $this->present($mallMap, $point)),
+            'points' => $points->map(fn (MapEndPoint $point): array => $this->present($mallMap, $point, $shops)),
             'paths' => $paths->map(fn (MapPath $path): array => PathController::present($mallMap, $path)),
             'floors' => $mallMap->floors()->get(),
             'kinds' => MapEndPoint::KINDS,
@@ -61,7 +65,8 @@ class EndPointController extends Controller
             'floor_code' => ['required', 'string', 'max:20'],
             'x' => ['required', 'numeric', 'between:-10000,10000'],
             'y' => ['required', 'numeric', 'between:-10000,10000'],
-            'unit_code' => ['nullable', 'required_if:kind,shop_entrance', 'string', 'max:40'],
+            'unit_code' => ['nullable', 'string', 'max:40'],
+            'shop_id' => ['nullable', 'string', 'max:64'],
             'is_primary' => ['nullable', 'boolean'],
             'facility_type' => ['nullable', 'required_if:kind,facility', 'string', 'max:40'],
             'checkpoint_code' => ['nullable', 'required_if:kind,checkpoint', 'string', 'max:60'],
@@ -70,7 +75,6 @@ class EndPointController extends Controller
             'qr_height' => ['nullable', 'numeric', 'between:0.2,3'],
             'height' => ['nullable', 'numeric', 'between:0,10'],
         ], [
-            'unit_code.required_if' => 'Give the shop unit code of the entrance, for example G-05.',
             'facility_type.required_if' => 'Choose the facility type.',
             'checkpoint_code.required_if' => 'Give the QR code a code, for example G-C10.',
             'qr_yaw.required_if' => 'Give the direction the QR code faces, in degrees.',
@@ -84,6 +88,7 @@ class EndPointController extends Controller
                 'x' => (float) $data['x'],
                 'y' => (float) $data['y'],
                 'unit_code' => $data['unit_code'] ?? null,
+                'shop_id' => $data['shop_id'] ?? null,
                 'is_primary' => $request->boolean('is_primary'),
                 'facility_type' => $data['facility_type'] ?? null,
                 'checkpoint_code' => $data['checkpoint_code'] ?? null,
@@ -119,6 +124,7 @@ class EndPointController extends Controller
             'y' => ['sometimes', 'numeric', 'between:-10000,10000'],
             'height' => ['sometimes', 'nullable', 'numeric', 'between:0,10'],
             'unit_code' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'shop_id' => ['sometimes', 'nullable', 'string', 'max:64'],
             'is_primary' => ['sometimes', 'boolean'],
             'facility_type' => ['sometimes', 'nullable', 'string', 'max:40'],
             'checkpoint_code' => ['sometimes', 'nullable', 'string', 'max:60'],
@@ -150,10 +156,13 @@ class EndPointController extends Controller
     }
 
     /**
+     * @param  array<string, MapShop>|null  $shops  the shops of the map's entrances by node code (EntranceShops)
      * @return array<string, mixed>
      */
-    private function present(MallMap $map, MapEndPoint $point): array
+    private function present(MallMap $map, MapEndPoint $point, ?array $shops = null): array
     {
+        $shops ??= $this->entranceShops->byNodeCode($map);
+        $shop = $point->kind === 'shop_entrance' ? ($shops['P-'.$point->key] ?? null) : null;
         $qrUrl = null;
         if ($point->kind === 'checkpoint' && $map->mall_ref !== null) {
             $checkpoint = Checkpoint::query()->where('mall_ref', $map->mall_ref)->where('checkpoint_code', $point->checkpoint_code)->first();
@@ -171,6 +180,9 @@ class EndPointController extends Controller
             'position' => ['x' => $point->x_m, 'y' => $point->y_m, 'z' => $point->z_m],
             'height_m' => $point->height_m ?? ($point->kind === 'checkpoint' ? MapEndPoint::DEFAULT_QR_HEIGHT_M : MapEndPoint::DEFAULT_HEIGHT_M),
             'unit_code' => $point->unit_code,
+            'shop_id' => $shop?->shop_id,
+            'shop_name' => $shop?->name,
+            'assignment' => $point->kind === 'shop_entrance' ? ShopDirectory::assignment($shop, $point->unit_code) : null,
             'is_primary' => $point->is_primary,
             'facility_type' => $point->facility_type,
             'checkpoint_code' => $point->checkpoint_code,
@@ -183,6 +195,8 @@ class EndPointController extends Controller
             'place' => $point->place(),
             'app_url' => $this->appUrl($map, $point),
             'joined_at' => $this->junction($point),
+            'created_at' => $point->created_at?->toIso8601String(),
+            'edited_at' => $point->edited_at?->toIso8601String(),
             'update_url' => route('admin.maps.end-points.update', [$map, $point]),
         ];
     }

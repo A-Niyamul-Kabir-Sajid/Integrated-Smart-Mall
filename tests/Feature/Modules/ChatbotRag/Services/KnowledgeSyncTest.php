@@ -16,7 +16,6 @@ use App\Modules\MallShopDirectory\Models\Floor;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\MallShopDirectory\Models\ShopCategory;
-use App\Modules\MallShopDirectory\Models\ShopOpeningHour;
 use App\Modules\MallShopDirectory\Models\ShopUnit;
 use App\Modules\ProductsCatalogue\Models\Product;
 use App\Modules\ProductsCatalogue\Models\ProductCategory;
@@ -47,7 +46,7 @@ class KnowledgeSyncTest extends TestCase
         $this->mall = Mall::factory()->create(['name' => 'Harbour Mall', 'timezone' => 'Asia/Dhaka']);
         $this->ground = Floor::factory()->for($this->mall)->create(['code' => 'G', 'name' => 'Ground Floor', 'sort_order' => 0]);
         $this->cafe = $this->shop('Cafe Brew', 'Coffee and fresh pastries.', 'G-01');
-        ShopOpeningHour::query()->insert(['shop_id' => $this->cafe->getKey(), 'weekday' => 1, 'interval_no' => 1, 'opens_at' => '08:00', 'closes_at' => '23:00', 'closes_next_day' => false]);
+        $this->cafe->forceFill(['opening_schedule' => ['type' => 'weekly', 'days' => [1], 'opens' => '08:00', 'closes' => '23:00']])->save();
         Facility::factory()->for($this->ground)->create(['name' => 'Washroom', 'facility_type' => 'toilet', 'location_note' => 'Behind the escalator', 'is_accessible' => true]);
         $this->coffee = $this->listing($this->cafe, 'Cold Coffee', 'Iced coffee with milk.', '220.00');
     }

@@ -6,6 +6,7 @@ use Database\Factories\MallMapFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
@@ -24,13 +25,15 @@ use Illuminate\Support\Facades\Storage;
  * @property string $storage_dir
  * @property array<string, int> $stats
  * @property list<string> $floor_codes
+ * @property string|null $timezone The mall's time zone for opening hours (null: config('mapservice.timezone'))
+ * @property string|null $shop_editor_mall_id the Smart Mall app mall that edits the map's shop list (ISM-197, D-032); other keys only view it. Null: the first mall to attach a shop takes it
  */
 class MallMap extends Model
 {
     /** @use HasFactory<MallMapFactory> */
     use HasFactory, HasUuids;
 
-    protected $fillable = ['name', 'mall_ref', 'status', 'format_version', 'package_generated_at', 'storage_dir', 'stats', 'floor_codes'];
+    protected $fillable = ['name', 'mall_ref', 'status', 'format_version', 'package_generated_at', 'storage_dir', 'stats', 'floor_codes', 'timezone', 'shop_editor_mall_id'];
 
     /**
      * @return array<string, string>
@@ -143,11 +146,56 @@ class MallMap extends Model
     }
 
     /**
-     * The published map of a Smart Mall app mall, if any.
+     * Hide and opening hours of doors and facilities (Availability).
+     *
+     * @return HasMany<MapNodeSetting, $this>
      */
-    public static function publishedFor(string $mallRef): ?self
+    public function nodeSettings(): HasMany
     {
-        return self::query()->where('mall_ref', $mallRef)->where('status', 'published')->first();
+        return $this->hasMany(MapNodeSetting::class)->orderBy('node_code');
+    }
+
+    /**
+     * The Smart Mall app shops attached to this map (ISM-197), the ones its
+     * entrances can be assigned to, by name.
+     *
+     * @return BelongsToMany<MapShop, $this>
+     */
+    public function shops(): BelongsToMany
+    {
+        return $this->belongsToMany(MapShop::class, 'map_shop_attachments')->withTimestamps()->orderBy('map_shops.name');
+    }
+
+    /**
+     * Which shop each assigned shop entrance belongs to, by node code.
+     *
+     * @return HasMany<MapEntranceShop, $this>
+     */
+    public function entranceShops(): HasMany
+    {
+        return $this->hasMany(MapEntranceShop::class)->orderBy('node_code');
+    }
+
+    /**
+     * The API keys granted this map (ISM-194, D-030), in the order they were
+     * granted. Keys from before grants reach every map and are not listed.
+     *
+     * @return BelongsToMany<ApiKey, $this>
+     */
+    public function apiKeys(): BelongsToMany
+    {
+        return $this->belongsToMany(ApiKey::class, 'api_key_map')->withTimestamps()->orderByPivot('created_at')->orderBy('api_keys.id');
+    }
+
+    /**
+     * The published map of a Smart Mall app mall, if any; with $key, only
+     * when that key may use it.
+     */
+    public static function publishedFor(string $mallRef, ?ApiKey $key = null): ?self
+    {
+        $map = self::query()->where('mall_ref', $mallRef)->where('status', 'published')->first();
+
+        return $map === null || ($key !== null && ! $key->allows($map)) ? null : $map;
     }
 
     public function isPublished(): bool

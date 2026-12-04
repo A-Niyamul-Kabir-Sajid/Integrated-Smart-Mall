@@ -54,6 +54,7 @@ Shop::query()->whereBelongsTo($mall)->orderBy('name')->get()->each(function (Sho
     echo "  page            : {$mallUrl}/shops/{$shop->slug}\n";
     echo "  shop reviews    : {$mallUrl}/shops/{$shop->slug}/reviews\n";
     echo "  workspace       : {$base}/workspace/shops/{$shop->getKey()}/catalogue\n";
+    echo "  profile, hours  : {$base}/workspace/shops/{$shop->getKey()}/profile   (owner only)\n";
     echo "  CSV import      : {$base}/workspace/shops/{$shop->getKey()}/catalogue/import\n";
     echo "  review inbox    : {$base}/workspace/shops/{$shop->getKey()}/reviews\n";
     echo "  visitors/views  : {$base}/workspace/shops/{$shop->getKey()}/analytics   (owner only)\n";

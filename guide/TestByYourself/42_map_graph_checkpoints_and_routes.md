@@ -82,9 +82,9 @@ php artisan map:import ../tools/blender/work/manual42/broken --name="Broken" --m
 
 ### 3. QR codes
 
-1. Open <http://127.0.0.1:8100/admin/checkpoints> (menu **QR codes**).
+1. Open <http://127.0.0.1:8100/admin/maps> and click **QR codes** on "Test mall".
 
-**Expect:** under "Mall niagara-city-mall" four codes `1-C01`, `1-C02`, `G-C01`, `G-C02`, each **active** and "on the published map", with its place (for example `G-C01` "Pillar P3 north row, south face"), a QR picture and an address like `http://127.0.0.1:8000/malls/niagara-city-mall/map/qr/<12 letters and digits>`.
+**Expect:** the page **QR codes: Test mall** with four codes `1-C01`, `1-C02`, `G-C01`, `G-C02`, each **active** with its floor, with its place (for example `G-C01` "Pillar P3 north row, south face"), a QR picture and an address like `http://127.0.0.1:8000/malls/niagara-city-mall/map/qr/<12 letters and digits>`.
 
 2. Copy the slugs (the last part of the address) of `G-C01` and `1-C01`:
 
@@ -97,9 +97,9 @@ $one = "<slug of 1-C01>"
 
 **Expect:** `checkpoint_code` `G-C01`, `mall_ref` `niagara-city-mall`, `floor_code` `G`, a `node` with its position, the `qr` pose and `"start":"checkpoint:<slug>"`.
 
-4. Publish a new version of the same map: `php artisan map:import ../tools/blender/work/manual42/package --name="Test mall v2" --mall=niagara-city-mall --publish`, then reload <http://127.0.0.1:8100/admin/maps> and <http://127.0.0.1:8100/admin/checkpoints>.
+4. Publish a new version of the same map: `php artisan map:import ../tools/blender/work/manual42/package --name="Test mall v2" --mall=niagara-city-mall --publish`, then reload <http://127.0.0.1:8100/admin/maps> and click **QR codes** on "Test mall v2".
 
-**Expect:** "Test mall v2" is published and "Test mall" went back to **draft** by itself. The QR codes page still shows four codes with the **same** addresses as before. Set `$map` to the id of "Test mall v2".
+**Expect:** "Test mall v2" is published and "Test mall" went back to **draft** by itself. Its QR codes page shows the four codes with the **same** addresses as before. Set `$map` to the id of "Test mall v2".
 
 ### 4. Routes
 
@@ -154,7 +154,7 @@ curl.exe -s -H "Authorization: Bearer $read" "$api/malls/niagara-city-mall/route
 
 ### 6. Retiring and re-addressing a QR code
 
-1. On <http://127.0.0.1:8100/admin/checkpoints> click **Retire** on `G-C01`, then run `curl.exe -s -w " %{http_code}" -H "Authorization: Bearer $read" "$api/checkpoints/$g"`.
+1. On the **QR codes** page of "Test mall v2" (<http://127.0.0.1:8100/admin/maps>, **QR codes**) click **Retire** on `G-C01`, then run `curl.exe -s -w " %{http_code}" -H "Authorization: Bearer $read" "$api/checkpoints/$g"`.
 
 **Expect:** the badge says **retired**; the API answers **410** with `"reason":"retired"`.
 
@@ -174,7 +174,7 @@ curl.exe -s -H "Authorization: Bearer $read" "$api/malls/niagara-city-mall/route
 | reader key | a route on mall `no-such-mall` | 404 "This mall has no published map." |
 | reader key | `"$api/maps/<id of Test mall>/routes?from=node:G-C01&to=unit:G-101"` (the draft) | 404 |
 | desk key | close `G-C01` to `E-1-105` (two nodes not joined by a walkway) | 422 "No walkway joins G-C01 and E-1-105." |
-| signed out | <http://127.0.0.1:8100/admin/checkpoints> and <http://127.0.0.1:8100/admin/maps/{id}/closures> | sent to the sign-in page |
+| signed out | <http://127.0.0.1:8100/admin/maps/{id}/qr-codes> and <http://127.0.0.1:8100/admin/maps/{id}/closures> | sent to the sign-in page |
 | admin | set the mall of a map to `Not A Slug` on the Maps page | "The mall must be the slug of a Smart Mall app mall: lower-case letters, digits and dashes."; the mall is unchanged |
 
 ## If something looks wrong

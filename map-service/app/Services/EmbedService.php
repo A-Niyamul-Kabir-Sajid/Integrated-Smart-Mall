@@ -92,7 +92,7 @@ class EmbedService
 
     /**
      * The key and map of a session token, if it is genuine, unexpired, the key
-     * is still active and the map is still published.
+     * is still active, still granted the map, and the map is still published.
      *
      * @return array{key: ApiKey, map: MallMap}|null
      */
@@ -115,7 +115,7 @@ class EmbedService
 
         $key = ApiKey::query()->find($payload['k']);
         $map = MallMap::query()->find($payload['m']);
-        if ($key === null || ! $key->isActive() || ! $key->can('maps:read') || $map === null || ! $map->isPublished()) {
+        if ($key === null || ! $key->isActive() || ! $key->can('maps:read') || $map === null || ! $map->isPublished() || ! $key->allows($map)) {
             return null;
         }
 
@@ -148,7 +148,7 @@ class EmbedService
      */
     public function assertPlaceSyntax(?string $place, string $field): void
     {
-        if ($place !== null && ! preg_match('/^(checkpoint|node|unit|facility|facility-type|point):.{1,190}$/u', $place)) {
+        if ($place !== null && ! preg_match('/^(checkpoint|node|unit|shop|facility|facility-type|point):.{1,190}$/u', $place)) {
             throw new RouteNotPossible('unknown_place', "Write {$field} as kind:value.", $field);
         }
     }

@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\EndPointController;
 use App\Http\Controllers\Admin\GraphController;
 use App\Http\Controllers\Admin\LoginController;
 use App\Http\Controllers\Admin\MapController;
+use App\Http\Controllers\Admin\MapShopController;
 use App\Http\Controllers\Admin\PathController;
 use App\Http\Controllers\DocsController;
 use App\Http\Controllers\EmbedController;
@@ -30,8 +31,10 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::get('/maps/{mallMap}/package', [MapController::class, 'package'])->name('maps.package');
     Route::get('/maps/{mallMap}/annotations', [MapController::class, 'annotations'])->name('maps.annotations');
     Route::put('/maps/{mallMap}/annotations', [MapController::class, 'saveAnnotations'])->name('maps.annotations.save');
+    Route::patch('/maps/{mallMap}/name', [MapController::class, 'rename'])->name('maps.rename');
     Route::patch('/maps/{mallMap}/status', [MapController::class, 'status'])->name('maps.status');
     Route::patch('/maps/{mallMap}/mall', [MapController::class, 'mall'])->name('maps.mall');
+    Route::patch('/maps/{mallMap}/timezone', [MapController::class, 'timezone'])->name('maps.timezone');
     Route::delete('/maps/{mallMap}', [MapController::class, 'destroy'])->name('maps.destroy');
     Route::get('/maps/{mallMap}/closures', [ClosureController::class, 'index'])->name('maps.closures');
     Route::post('/maps/{mallMap}/closures', [ClosureController::class, 'update'])->name('maps.closures.update');
@@ -43,21 +46,40 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::patch('/maps/{mallMap}/paths/{path}', [PathController::class, 'update'])->name('maps.paths.update');
     Route::delete('/maps/{mallMap}/paths/{path}', [PathController::class, 'destroy'])->name('maps.paths.destroy');
     Route::post('/maps/{mallMap}/paths/{path}/merge', [PathController::class, 'merge'])->name('maps.paths.merge');
+    Route::get('/maps/{mallMap}/shops', [MapShopController::class, 'index'])->name('maps.shops');
+    Route::patch('/maps/{mallMap}/shop-editor', [MapShopController::class, 'editor'])->name('maps.shop-editor');
+    Route::put('/maps/{mallMap}/entrances/{nodeCode}/shop', [MapShopController::class, 'assign'])->where('nodeCode', '[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}')->name('maps.entrances.shop');
     Route::get('/maps/{mallMap}/graph', [GraphController::class, 'index'])->name('maps.graph');
     Route::post('/maps/{mallMap}/graph', [GraphController::class, 'store'])->name('maps.graph.store');
     Route::patch('/maps/{mallMap}/graph/{graphEdit}', [GraphController::class, 'update'])->name('maps.graph.update');
     Route::delete('/maps/{mallMap}/graph/{graphEdit}', [GraphController::class, 'destroy'])->name('maps.graph.destroy');
     Route::post('/maps/{mallMap}/node-names', [GraphController::class, 'name'])->name('maps.node-names');
+    Route::post('/maps/{mallMap}/node-settings', [GraphController::class, 'setting'])->name('maps.node-settings');
 
-    Route::get('/checkpoints', [CheckpointController::class, 'index'])->name('checkpoints.index');
+    // QR codes belong to their map (ISM-193); the old page of every mall's codes leads to Maps.
+    Route::redirect('/checkpoints', '/admin/maps')->name('checkpoints.index');
+    Route::get('/maps/{mallMap}/qr-codes', [CheckpointController::class, 'index'])->name('maps.qr-codes');
+    // One code per page, checked, named and coloured (ISM-196); codes as the 3D editor accepts them.
+    Route::post('/maps/{mallMap}/qr-codes/check-all', [CheckpointController::class, 'checkAll'])->name('maps.qr-codes.check-all');
+    Route::patch('/maps/{mallMap}/qr-background', [CheckpointController::class, 'mallBackground'])->name('maps.qr-background');
+    Route::get('/maps/{mallMap}/qr-codes/{code}', [CheckpointController::class, 'show'])->where('code', '[A-Za-z0-9][A-Za-z0-9_.\-]*')->name('maps.qr-codes.show');
+    Route::post('/maps/{mallMap}/qr-codes/{code}/check', [CheckpointController::class, 'check'])->where('code', '[A-Za-z0-9][A-Za-z0-9_.\-]*')->name('maps.qr-codes.check');
+    Route::patch('/maps/{mallMap}/qr-codes/{code}/name', [CheckpointController::class, 'rename'])->where('code', '[A-Za-z0-9][A-Za-z0-9_.\-]*')->name('maps.qr-codes.rename');
+    Route::patch('/maps/{mallMap}/qr-codes/{code}/background', [CheckpointController::class, 'background'])->where('code', '[A-Za-z0-9][A-Za-z0-9_.\-]*')->name('maps.qr-codes.background');
     Route::post('/checkpoints/{checkpoint}/retire', [CheckpointController::class, 'retire'])->name('checkpoints.retire');
     Route::post('/checkpoints/{checkpoint}/reactivate', [CheckpointController::class, 'reactivate'])->name('checkpoints.reactivate');
     Route::post('/checkpoints/{checkpoint}/replace', [CheckpointController::class, 'replace'])->name('checkpoints.replace');
 
     Route::get('/api-keys', [ApiKeyController::class, 'index'])->name('api-keys.index');
     Route::post('/api-keys', [ApiKeyController::class, 'store'])->name('api-keys.store');
+    Route::patch('/api-keys/{apiKey}/name', [ApiKeyController::class, 'rename'])->name('api-keys.rename');
+    Route::patch('/api-keys/{apiKey}/maps', [ApiKeyController::class, 'maps'])->name('api-keys.maps');
+    Route::patch('/api-keys/{apiKey}/abilities', [ApiKeyController::class, 'abilities'])->name('api-keys.abilities');
+    Route::patch('/api-keys/{apiKey}/mall-id', [ApiKeyController::class, 'mallId'])->name('api-keys.mall-id');
+    Route::patch('/api-keys/{apiKey}/expiry', [ApiKeyController::class, 'extend'])->name('api-keys.extend');
     Route::patch('/api-keys/{apiKey}/origins', [ApiKeyController::class, 'origins'])->name('api-keys.origins');
     Route::post('/api-keys/{apiKey}/revoke', [ApiKeyController::class, 'revoke'])->name('api-keys.revoke');
+    Route::post('/api-keys/{apiKey}/reissue', [ApiKeyController::class, 'reissue'])->name('api-keys.reissue');
 });
 
 Route::get('/files/maps/{mallMap}/{path}', [FileController::class, 'show'])

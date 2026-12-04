@@ -18,6 +18,8 @@ use Illuminate\Support\Str;
  */
 class PackagePresenter
 {
+    public function __construct(private AnnotationNodeTie $tie, private Availability $availability, private CheckpointRegistry $checkpoints, private EntranceShops $entranceShops) {}
+
     /** Width in metres of a printed QR code (the code itself, without its white margin) when the package names none. */
     public const QR_PRINT_WIDTH_M = 0.18;
 
@@ -78,6 +80,7 @@ class PackagePresenter
             'kind' => $annotation->kind,
             'floor_code' => $annotation->floor_code,
             'unit_code' => $annotation->unit_code,
+            'node_code' => $this->tie->nodeFor($annotation->mallMap, $annotation->floor_code, $annotation->unit_code, ['x' => $annotation->x_m, 'y' => $annotation->y_m], $annotation->node_code),
             'text' => $annotation->text,
             'subtitle' => $annotation->subtitle,
             'background' => $annotation->background,
@@ -88,6 +91,10 @@ class PackagePresenter
             'mount' => $annotation->mount,
             'position' => ['x' => $annotation->x_m, 'y' => $annotation->y_m, 'z' => $annotation->z_m],
             'yaw_deg' => $annotation->yaw_deg,
+            'hidden' => $annotation->hidden,
+            'when_closed' => $annotation->when_closed,
+            'schedule' => $annotation->schedule,
+            'availability' => $this->availability->state($annotation->mallMap, $annotation->hidden, $annotation->when_closed, $annotation->schedule),
             'created_at' => $annotation->created_at?->toIso8601String(),
             'updated_at' => $annotation->updated_at?->toIso8601String(),
         ];
@@ -122,40 +129,71 @@ class PackagePresenter
     public function places(MallMap $map): array
     {
         $map->loadMissing(['floors', 'shopEntrances.node', 'facilityAnchors.node']);
+        $states = $this->availability->nodeStates($map);
+        $visible = fn ($anchor): bool => $states[$anchor->node->node_code]['visible'] ?? true;
+        $openNow = fn ($anchor): bool => $states[$anchor->node->node_code]['open_now'] ?? true;
+        $entrances = $map->shopEntrances->filter($visible);
+        $facilities = $map->facilityAnchors->filter($visible);
         $checkpoints = $map->mall_ref === null ? collect() : Checkpoint::query()->where('mall_ref', $map->mall_ref)->where('status', 'active')->pluck('public_slug', 'checkpoint_code');
+        $labels = $this->checkpoints->labels($map);
+        $shops = $this->entranceShops->byNodeId($map);
+        $shopOf = fn ($anchor) => $shops[$anchor->map_node_id] ?? null;
 
         return [
             'floors' => $map->floors->map(fn ($floor): array => ['floor_code' => $floor->floor_code, 'name' => $floor->name, 'elevation_m' => $floor->elevation_m])->values()->all(),
-            'units' => $map->shopEntrances->groupBy('unit_code')->map(fn ($entrances, $unit): array => [
+            // Entrances with a unit code, linked to a shop or not (ISM-197: a linked unit names its shop).
+            'units' => $entrances->whereNotNull('unit_code')->groupBy('unit_code')->map(fn ($doors, $unit): array => [
                 'unit_code' => $unit,
-                'floor_code' => $entrances->first()->node->floor_code,
-                'entrances' => $entrances->count(),
+                'floor_code' => $doors->first()->node->floor_code,
+                'entrances' => $doors->count(),
+                'open_now' => $doors->contains($openNow),
+                'shop_id' => $doors->map($shopOf)->filter()->first()?->shop_id,
                 'place' => 'unit:'.$unit,
             ])->sortKeys()->values()->all(),
-            'facilities' => $map->facilityAnchors->sortBy('facility_name')->map(fn ($facility): array => [
+            // The Smart Mall app's shops with an entrance shown now, with their synced names and hours (ISM-197).
+            'shops' => $entrances->filter($shopOf)->groupBy(fn ($door): int => $shopOf($door)->id)->map(function ($doors) use ($shopOf, $openNow): array {
+                $shop = $shopOf($doors->first());
+
+                return [
+                    'shop_id' => $shop->shop_id,
+                    'name' => $shop->name,
+                    'codes' => array_values($shop->codes ?? []),
+                    'floor_codes' => $doors->map(fn ($door): string => $door->node->floor_code)->unique()->sort()->values()->all(),
+                    'entrances' => $doors->count(),
+                    'open_now' => $doors->contains($openNow),
+                    'hours' => Availability::describeShop($shop->schedule),
+                    'place' => 'shop:'.$shop->shop_id,
+                ];
+            })->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values()->all(),
+            'facilities' => $facilities->sortBy('facility_name')->map(fn ($facility): array => [
                 'name' => $facility->facility_name,
                 'type' => $facility->facility_type,
                 'floor_code' => $facility->node->floor_code,
+                'open_now' => $openNow($facility),
                 'place' => 'facility:'.$facility->facility_name,
             ])->values()->all(),
-            'facility_types' => $map->facilityAnchors->groupBy('facility_type')->map(fn ($group, $type): array => [
+            'facility_types' => $facilities->groupBy('facility_type')->map(fn ($group, $type): array => [
                 'type' => $type,
                 'count' => $group->count(),
                 'place' => 'facility-type:'.$type,
             ])->sortKeys()->values()->all(),
-            'end_points' => $map->endPoints()->whereNotNull('map_node_id')->whereNull('problem')->get()
+            'end_points' => $map->endPoints()->with('node')->whereNotNull('map_node_id')->whereNull('problem')->get()
+                // An unassigned shop entrance without a unit code is no named destination (ISM-197).
+                ->reject(fn (MapEndPoint $point): bool => $point->kind === 'shop_entrance' && $point->unit_code === null && ! isset($shops[$point->map_node_id]))
+                ->filter(fn (MapEndPoint $point): bool => $point->node === null || $visible($point))
                 ->map(fn (MapEndPoint $point): array => [
                     'key' => $point->key,
                     'kind' => $point->kind,
                     'name' => $point->name,
                     'floor_code' => $point->floor_code,
+                    'open_now' => $point->node === null || $openNow($point),
                     'place' => $point->place(),
                 ])->values()->all(),
             'checkpoints' => $map->checkpointAnchors()->with('node')->orderBy('checkpoint_code')->get()
                 ->filter(fn (MapCheckpointAnchor $anchor): bool => isset($checkpoints[$anchor->checkpoint_code]))
                 ->map(fn (MapCheckpointAnchor $anchor): array => [
                     'checkpoint_code' => $anchor->checkpoint_code,
-                    'label' => $anchor->label,
+                    'label' => $labels[$anchor->checkpoint_code] ?? null,
                     'floor_code' => $anchor->node->floor_code,
                     'node_code' => $anchor->node->node_code,
                     'place' => 'checkpoint:'.$checkpoints[$anchor->checkpoint_code],
@@ -173,13 +211,14 @@ class PackagePresenter
     public function qrCodes(MallMap $map): array
     {
         $slugs = $map->mall_ref === null ? collect() : Checkpoint::query()->where('mall_ref', $map->mall_ref)->where('status', 'active')->pluck('public_slug', 'checkpoint_code');
+        $labels = $this->checkpoints->labels($map);
 
         return $map->checkpointAnchors()->with('node')->orderBy('checkpoint_code')->get()
             ->filter(fn (MapCheckpointAnchor $anchor): bool => isset($slugs[$anchor->checkpoint_code]))
             ->map(fn (MapCheckpointAnchor $anchor): array => [
                 'slug' => $slugs[$anchor->checkpoint_code],
                 'checkpoint_code' => $anchor->checkpoint_code,
-                'label' => $anchor->label,
+                'label' => $labels[$anchor->checkpoint_code] ?? null,
                 'floor_code' => $anchor->node->floor_code,
                 'node_code' => $anchor->node->node_code,
                 'qr' => [

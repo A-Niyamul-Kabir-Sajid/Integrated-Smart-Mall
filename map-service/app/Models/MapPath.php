@@ -6,6 +6,7 @@ use Database\Factories\MapPathFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * A walkway an administrator drew on one floor (ISM-114): corners in the map
@@ -23,20 +24,21 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property list<string>|null $corner_codes
  * @property bool $one_way
  * @property string|null $problem
+ * @property Carbon|null $edited_at When an administrator last added or changed it (not touched by rebuilds)
  */
 class MapPath extends Model
 {
     /** @use HasFactory<MapPathFactory> */
     use HasFactory;
 
-    protected $fillable = ['mall_map_id', 'key', 'sequence', 'name', 'floor_code', 'points', 'corner_codes', 'is_accessible', 'one_way', 'problem'];
+    protected $fillable = ['mall_map_id', 'key', 'sequence', 'name', 'floor_code', 'points', 'corner_codes', 'is_accessible', 'one_way', 'problem', 'edited_at'];
 
     /**
      * @return array<string, string>
      */
     protected function casts(): array
     {
-        return ['points' => 'array', 'corner_codes' => 'array', 'is_accessible' => 'boolean', 'one_way' => 'boolean', 'sequence' => 'integer'];
+        return ['points' => 'array', 'corner_codes' => 'array', 'is_accessible' => 'boolean', 'one_way' => 'boolean', 'sequence' => 'integer', 'edited_at' => 'datetime'];
     }
 
     /** @return list<string> Generated node codes, including the original codes on older paths. */

@@ -194,8 +194,12 @@ class KnowledgeSyncService
         $lines[] = '';
         $lines[] = '# Opening hours of '.$shop->name;
 
-        foreach ($this->openingStatus->weeklySchedule($shop->openingHours) as $weekday => $intervals) {
-            $lines[] = self::WEEKDAYS[$weekday].': '.($intervals === [] ? 'closed' : implode(', ', $intervals)).'.';
+        if (($shop->opening_schedule['type'] ?? null) === 'once') {
+            $lines[] = 'Open only from '.str_replace('T', ' ', $shop->opening_schedule['start']).' to '.str_replace('T', ' ', $shop->opening_schedule['end']).'; closed at other times.';
+        } else {
+            foreach ($this->openingStatus->weeklySchedule($shop->opening_schedule) as $weekday => $intervals) {
+                $lines[] = self::WEEKDAYS[$weekday].': '.($intervals === [] ? 'closed' : implode(', ', $intervals)).'.';
+            }
         }
 
         if ($offers !== []) {

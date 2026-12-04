@@ -52,4 +52,14 @@ class ShopFactory extends Factory
     {
         return $this->state(fn (array $attributes) => ['status' => 'archived']);
     }
+
+    /**
+     * Opening hours in the shared format (ShopSchedule), such as ['type' => 'daily', 'opens' => '10:00', 'closes' => '22:00'].
+     *
+     * @param  array<string, mixed>|null  $schedule
+     */
+    public function openingSchedule(?array $schedule): static
+    {
+        return $this->state(fn (array $attributes) => ['opening_schedule' => $schedule]);
+    }
 }

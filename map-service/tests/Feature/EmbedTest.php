@@ -186,7 +186,7 @@ class EmbedTest extends TestCase
         $this->assertSame(['https://mall.example', 'http://localhost:8000'], $this->key->refresh()->origins());
 
         $this->patch(route('admin.api-keys.origins', $this->key), ['allowed_origins' => 'not an origin'])->assertSessionHasErrors('allowed_origins');
-        $this->post(route('admin.api-keys.store'), ['name' => 'Kiosk', 'abilities' => ['maps:read'], 'allowed_origins' => 'https://kiosk.example'])->assertRedirect();
+        $this->post(route('admin.api-keys.store'), ['name' => 'Kiosk', 'maps' => [$this->map->id], 'abilities' => ['maps:read'], 'allowed_origins' => 'https://kiosk.example'])->assertRedirect();
         $this->assertSame(['https://kiosk.example'], ApiKey::query()->where('name', 'Kiosk')->sole()->origins());
 
         auth()->logout();

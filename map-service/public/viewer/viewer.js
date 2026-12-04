@@ -9,8 +9,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import * as A from './annotations.js?v=2';
+import * as A from './annotations.js?v=3';
 import * as G from './graph-tools.js';
+import * as E from './edit-list.js';
+import * as V from './view-gizmo.js';
+import * as S from './schedule.js?v=2';
+import * as H from './hidden.js?v=2';
+import * as L from './map-lists.js?v=2';
+import { pointHeightField, setMarkerHeight } from './point-height.js';
 
 /** The colours of the editor's drawing, from the indoor theme's --map-* tokens (decision D-027). */
 const COLOURS = G.sceneColours((token) => getComputedStyle(document.documentElement).getPropertyValue(token));
@@ -28,12 +34,21 @@ const service = params.get('map')
         pathsUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/paths`,
         graphUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/graph`,
         nodeNamesUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/node-names`,
+        nodeSettingsUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/node-settings`,
+        qrCodesUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/qr-codes`,
+        closuresUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/closures`,
+        shopsUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/shops`,
+        entranceShopUrl: (code) => `/admin/maps/${encodeURIComponent(params.get('map'))}/entrances/${encodeURIComponent(code)}/shop`,
     }
     : null;
 
 const state = {
+    /** The mall's time zone; opening hours are read in it. */
+    timezone: 'Asia/Dhaka',
     points: [],
     paths: [],
+    /** The Smart Mall app shops attached to this map (ISM-197), for the Shop selector. */
+    shops: [],
     graph: null,
     graphNodes: new Map(),
     overlay: { edges: [] },
@@ -52,6 +67,21 @@ const state = {
     selectedId: null,
     tool: null,
     storageKey: null,
+    editFilter: { category: 'all', query: '' },
+    /** Node code → its dot in the graph drawing, so the view can leave single nodes out. */
+    nodeDots: new Map(),
+    /** Point key → the graph node of the point. */
+    pointNodes: new Map(),
+    /** Codes of the nodes visitors do not see now (hidden, or outside their hours). */
+    hiddenNodes: new Set(),
+    /** The map's QR codes and walkways, for the QR codes and Closures sections. */
+    codes: [],
+    walkways: [],
+    /** Raw map: the 3D model alone, every overlay left out. */
+    raw: false,
+    hiddenQuery: '',
+    qrQuery: '',
+    closureFilter: { show: 'all', query: '' },
 };
 
 // ---------------------------------------------------------------------------
@@ -70,9 +100,15 @@ scene.fog = new THREE.FogExp2(COLOURS.scene, 0.004);
 const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 2000);
 camera.position.set(10, 12, 14);
 const controls = new OrbitControls(camera, renderer.domElement);
+/** The navigation globe's state (drawn by drawGizmo, bottom right). */
+const AXIS_COLOURS = { x: '#dc2626', y: '#16a34a', z: '#2563eb' };
+const gizmo = { canvas: $('gizmo-globe'), tips: [], drag: null, bars: {} };
 controls.enableDamping = true;
 controls.dampingFactor = 0.1;
-controls.addEventListener('change', () => scheduleDeclutter());
+controls.addEventListener('change', () => {
+    scheduleDeclutter();
+    drawGizmo();
+});
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa7ba, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4);
@@ -266,6 +302,7 @@ async function loadPackage(pkg, resolve, label) {
             group,
             modelMeshes: [],
             graph: new THREE.Group(),
+            nodeDots: new THREE.Group(),
             checkpoints: new THREE.Group(),
             overlay: new THREE.Group(),
             pointMarks: new THREE.Group(),
@@ -283,7 +320,7 @@ async function loadPackage(pkg, resolve, label) {
             }
         });
         group.add(gltf.scene);
-        group.add(entry.graph, entry.checkpoints, entry.overlay, entry.pointMarks, entry.qrMarks, entry.labels);
+        group.add(entry.graph, entry.nodeDots, entry.checkpoints, entry.overlay, entry.pointMarks, entry.qrMarks, entry.labels);
         scene.add(group);
         state.floors.set(floor.floor_code, entry);
     }
@@ -353,6 +390,7 @@ function buildCheckpoints(pkg) {
         const entry = state.floors.get(checkpoint.floor_code);
         const size = checkpoint.qr.physical_width_m;
         const group = new THREE.Group();
+        group.userData.nodeCode = checkpoint.node_code;
         group.add(...qrMarker(size, COLOURS.qr));
         group.position.copy(v3({ x: checkpoint.qr.x_m, y: checkpoint.qr.y_m, z: checkpoint.qr.z_m }));
         group.rotation.y = A.yawToRotationY(checkpoint.qr.yaw_deg);
@@ -488,7 +526,7 @@ function declutterLabels() {
     }
     const boxes = [];
     for (const sprite of tags) {
-        if (!shownInScene(sprite)) {
+        if (sprite.userData.filteredOut || !shownInScene(sprite)) {
             continue;
         }
         const at = sprite.getWorldPosition(new THREE.Vector3()).project(camera);
@@ -549,7 +587,7 @@ function showStats() {
     let items = [['floors', s.floors], ['nodes', s.nodes], ['edges', s.edges], ['QR codes', s.checkpoints], ['entrances', s.shop_entrances], ['connectors', s.connectors]];
     if (state.graph) {
         const c = G.graphCounts(state.graph, state.pkg.floors.length, state.points, state.paths);
-        items = [['floors', c.floors], ['nodes', c.nodes], ['walkways', c.walkways], ['QR codes', c.qr], ['entrances', c.entrances], ['connectors', c.connectors], ['points', c.points], ['paths', c.paths]];
+        items = [['floors', c.floors], ['nodes', c.nodes], ['walkways', c.walkways], ['QR codes', c.qr], ['entrances', c.entrances], ['connectors', c.connectors], ['added points', c.points], ['drawn paths', c.paths]];
     }
     $('stats-title').textContent = state.graph ? 'Map now' : 'Map package';
     $('stats').replaceChildren(...items.map(([name, value]) => {
@@ -564,26 +602,71 @@ function showStats() {
     }));
 }
 
+/**
+ * What the View section and the Raw map button let the scene draw. Walkways
+ * and the package's QR codes cannot be hidden from visitors, so "Show only
+ * hidden items" leaves them out; Raw map leaves every overlay out.
+ */
+function viewLayers() {
+    const onlyHidden = $('only-hidden').checked;
+    const on = (id) => !state.raw && $(id).checked;
+    return {
+        nodes: on('show-graph'),
+        walkways: on('show-graph') && !onlyHidden,
+        points: on('show-points'),
+        qrPoints: on('show-checkpoints'),
+        packageCodes: on('show-checkpoints') && !onlyHidden,
+        annotations: on('show-annotations'),
+        hidden: { withHidden: $('show-hidden').checked, onlyHidden },
+    };
+}
+
+/** Whether visitors do not see the node now. */
+function nodeHidden(code) {
+    return state.hiddenNodes.has(code);
+}
+
+/** Whether visitors do not see the point now (by its graph node). */
+function pointHidden(key) {
+    const node = state.pointNodes.get(key);
+    return node ? nodeHidden(node.code) : false;
+}
+
 function applyVisibility() {
     const only = $('floor-select').value;
-    const showGraph = $('show-graph').checked;
-    const showCheckpoints = $('show-checkpoints').checked;
+    const layers = viewLayers();
+    const shows = (hidden) => H.shownInView(hidden, layers.hidden);
     for (const [code, entry] of state.floors) {
         entry.group.visible = !only || only === code;
-        entry.graph.visible = showGraph;
-        entry.overlay.visible = showGraph;
-        entry.labels.visible = showGraph && state.labelMode !== 'none';
-        entry.checkpoints.visible = showCheckpoints;
-        entry.qrMarks.visible = showCheckpoints;
-        entry.pointMarks.visible = $('show-points').checked;
+        entry.graph.visible = layers.walkways;
+        entry.overlay.visible = layers.walkways;
+        entry.nodeDots.visible = layers.nodes;
+        entry.labels.visible = layers.nodes && state.labelMode !== 'none';
+        entry.checkpoints.visible = layers.packageCodes;
+        entry.qrMarks.visible = layers.qrPoints;
+        entry.pointMarks.visible = layers.points;
+        for (const tag of entry.labels.children) {
+            tag.userData.filteredOut = !shows(nodeHidden(tag.userData.nodeCode));
+        }
+        for (const marker of [...entry.pointMarks.children, ...entry.qrMarks.children]) {
+            marker.visible = shows(pointHidden(marker.userData.pointKey));
+        }
+    }
+    for (const [code, dot] of state.nodeDots) {
+        dot.visible = shows(nodeHidden(code));
     }
     if (state.connectorGroup) {
-        state.connectorGroup.visible = !only && $('show-graph').checked;
+        state.connectorGroup.visible = !only && layers.walkways;
     }
-    annotationRoot.visible = $('show-annotations').checked;
+    grid.visible = !state.raw;
+    // The highlight of what is open goes with Raw map; a tool's own preview (a pin, a path) stays.
+    for (const object of state.previewObjects.filter((preview) => preview.userData.highlight)) {
+        object.visible = !state.raw;
+    }
+    annotationRoot.visible = layers.annotations;
     for (const [id, object] of state.objects) {
-        const annotation = state.annotations.find((a) => a.id === id);
-        object.visible = !only || !annotation?.floor_code || annotation.floor_code === only;
+        const floor = object.userData.floorCode;
+        object.visible = (!only || !floor || floor === only) && shows(Boolean(object.userData.hidden));
     }
     scheduleDeclutter();
 }
@@ -625,7 +708,220 @@ function fitView(mode) {
     }
     camera.lookAt(centre);
     controls.update();
+    drawGizmo();
 }
+
+// ---------------------------------------------------------------------------
+// Navigation globe (bottom right): turns with the camera; drag it, click an
+// axis or use the X tilt and Z heading bars to turn the view (view-gizmo.js).
+// ---------------------------------------------------------------------------
+
+
+/** The camera's right, up and back directions in the mall frame. */
+function cameraBasis() {
+    const along = (x, y, z) => A.threeToMall(new THREE.Vector3(x, y, z).applyQuaternion(camera.quaternion));
+    return { right: along(1, 0, 0), up: along(0, 1, 0), back: along(0, 0, 1) };
+}
+
+/** Heading, tilt and roll of the view now. */
+function currentView() {
+    const angles = V.viewAngles(A.threeToMall(camera.position.clone().sub(controls.target)));
+    const basis = cameraBasis();
+    const roll = V.rollOf({ x: -basis.back.x, y: -basis.back.y, z: -basis.back.z }, basis.up);
+    return { ...angles, roll, basis };
+}
+
+/** Turn the camera around the point it orbits to a heading and tilt, keeping its distance. */
+function setView(heading, tilt) {
+    const { distance } = currentView();
+    const offset = V.offsetFor(V.wrapDegrees(heading), tilt, distance || 10);
+    camera.up.set(0, 1, 0);
+    camera.position.copy(controls.target.clone().add(new THREE.Vector3(...A.mallToThree(offset))));
+    camera.lookAt(controls.target);
+    controls.update();
+    requestRender();
+    drawGizmo();
+}
+
+function buildGizmoBars() {
+    const make = (axis, label, min, max, step, onInput) => {
+        const row = Object.assign(document.createElement('label'), { className: 'gizmo-bar' });
+        row.style.setProperty('--axis', AXIS_COLOURS[axis]);
+        const name = document.createElement('span');
+        name.append(Object.assign(document.createElement('b'), { textContent: axis.toUpperCase() }), ` ${label}`);
+        const input = Object.assign(document.createElement('input'), { type: 'range', min, max, step });
+        input.setAttribute('aria-label', `${axis.toUpperCase()} ${label}`);
+        const value = document.createElement('output');
+        if (onInput) {
+            input.addEventListener('input', () => onInput(Number(input.value)));
+        } else {
+            input.disabled = true;
+            row.title = 'The view never rolls: the floor stays level (in Top, north is up).';
+        }
+        row.append(name, input, value);
+        gizmo.bars[axis] = { input, value };
+        return row;
+    };
+    $('gizmo-bars').replaceChildren(
+        make('x', 'tilt', V.MIN_TILT, V.MAX_TILT, 0.5, (tilt) => setView(currentView().heading, tilt)),
+        make('y', 'roll', -180, 180, 1, null),
+        make('z', 'heading', 0, 359, 1, (heading) => setView(heading, currentView().tilt)),
+    );
+}
+
+/** Draw the globe as the camera sees it, and sync the bars. */
+function drawGizmo() {
+    const canvas = gizmo.canvas;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const size = 120;
+    if (canvas.width !== size * ratio) {
+        canvas.width = canvas.height = size * ratio;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    const view = currentView();
+    const radius = 40;
+    const [cx, cy] = [size / 2, size / 2];
+    const at = (direction, r = radius) => {
+        const p = V.projectOnGlobe(direction, view.basis);
+        return { x: cx + p.x * r, y: cy - p.y * r, depth: p.depth };
+    };
+
+    const sphere = ctx.createRadialGradient(cx - 12, cy - 14, 6, cx, cy, radius);
+    sphere.addColorStop(0, '#ffffff');
+    sphere.addColorStop(1, '#dbe5f2');
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = sphere;
+    ctx.fill();
+    ctx.strokeStyle = '#b8c6d9';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // The equator and the two meridians through the axes, faint behind the globe.
+    const circles = [
+        [(a) => ({ x: Math.cos(a), y: Math.sin(a), z: 0 }), AXIS_COLOURS.z],
+        [(a) => ({ x: Math.cos(a), y: 0, z: Math.sin(a) }), AXIS_COLOURS.y],
+        [(a) => ({ x: 0, y: Math.cos(a), z: Math.sin(a) }), AXIS_COLOURS.x],
+    ];
+    for (const [point, colour] of circles) {
+        for (let i = 0; i < 48; i++) {
+            const a = at(point((i / 48) * Math.PI * 2));
+            const b = at(point(((i + 1) / 48) * Math.PI * 2));
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.globalAlpha = (a.depth + b.depth) / 2 >= 0 ? 0.55 : 0.14;
+            ctx.strokeStyle = colour;
+            ctx.stroke();
+        }
+    }
+    ctx.globalAlpha = 1;
+
+    // The axes, the far ones first.
+    const axes = [];
+    for (const [axis, direction] of [['x', { x: 1, y: 0, z: 0 }], ['y', { x: 0, y: 1, z: 0 }], ['z', { x: 0, y: 0, z: 1 }]]) {
+        axes.push({ axis, sign: 1, tip: at(direction, radius + 10) });
+        axes.push({ axis, sign: -1, tip: at({ x: -direction.x, y: -direction.y, z: -direction.z }, radius + 10) });
+    }
+    axes.sort((a, b) => a.tip.depth - b.tip.depth);
+    gizmo.tips = [];
+    for (const { axis, sign, tip } of axes) {
+        const colour = AXIS_COLOURS[axis];
+        ctx.globalAlpha = tip.depth >= -0.05 ? 1 : 0.55;
+        if (sign > 0) {
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(tip.x, tip.y);
+            ctx.strokeStyle = colour;
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(tip.x, tip.y, sign > 0 ? 9 : 6, 0, Math.PI * 2);
+        ctx.fillStyle = sign > 0 ? colour : '#ffffff';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = colour;
+        ctx.stroke();
+        if (sign > 0) {
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '700 11px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(axis.toUpperCase(), tip.x, tip.y + 0.5);
+        }
+        gizmo.tips.push({ axis, sign, x: tip.x, y: tip.y, depth: tip.depth });
+    }
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1;
+
+    for (const bar of V.barsFor(view)) {
+        const control = gizmo.bars[bar.axis];
+        if (!control) {
+            continue;
+        }
+        if (document.activeElement !== control.input) {
+            control.input.value = String(bar.value);
+        }
+        control.input.style.setProperty('--fill', `${(bar.fill * 100).toFixed(1)}%`);
+        control.value.textContent = `${Math.round(bar.value)}°`;
+    }
+}
+
+/** Look at the orbit point from an axis end: from above for +Z, level for X and Y. */
+function viewFromAxis(axis, sign) {
+    const view = currentView();
+    if (axis === 'z') {
+        setView(view.heading, sign > 0 ? V.MAX_TILT : V.MIN_TILT);
+    } else {
+        setView(axis === 'x' ? (sign > 0 ? 0 : 180) : (sign > 0 ? 90 : 270), 0);
+    }
+}
+
+gizmo.canvas.addEventListener('pointerdown', (event) => {
+    gizmo.canvas.setPointerCapture(event.pointerId);
+    const view = currentView();
+    gizmo.drag = { x: event.clientX, y: event.clientY, heading: view.heading, tilt: view.tilt, moved: false };
+});
+gizmo.canvas.addEventListener('pointermove', (event) => {
+    const drag = gizmo.drag;
+    if (!drag) {
+        return;
+    }
+    const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
+    if (Math.hypot(dx, dy) > 3) {
+        drag.moved = true;
+    }
+    if (drag.moved) {
+        setView(drag.heading - dx * 0.8, drag.tilt + dy * 0.8);
+    }
+});
+gizmo.canvas.addEventListener('pointerup', (event) => {
+    const drag = gizmo.drag;
+    gizmo.drag = null;
+    if (!drag || drag.moved) {
+        return;
+    }
+    const rect = gizmo.canvas.getBoundingClientRect();
+    const [x, y] = [(event.clientX - rect.left) * (120 / rect.width), (event.clientY - rect.top) * (120 / rect.height)];
+    const hit = [...gizmo.tips].sort((a, b) => b.depth - a.depth).find((tip) => Math.hypot(tip.x - x, tip.y - y) <= 11);
+    if (hit) {
+        viewFromAxis(hit.axis, hit.sign);
+    }
+});
+gizmo.canvas.addEventListener('pointercancel', () => { gizmo.drag = null; });
+gizmo.canvas.addEventListener('keydown', (event) => {
+    const view = currentView();
+    const turns = { ArrowLeft: [15, 0], ArrowRight: [-15, 0], ArrowUp: [0, 15], ArrowDown: [0, -15] }[event.key];
+    if (turns) {
+        event.preventDefault();
+        setView(view.heading + turns[0], view.tilt + turns[1]);
+    }
+});
+buildGizmoBars();
+drawGizmo();
 
 function focusOn(annotation) {
     const target = v3(annotation.position);
@@ -804,6 +1100,9 @@ function rebuildObject(annotation) {
         disposeObject(old);
     }
     const object = buildObject(annotation);
+    dimIfUnseen(object, annotation);
+    const seen = signVisibility(annotation);
+    Object.assign(object.userData, { floorCode: annotation.floor_code ?? null, seenState: seen.state, hidden: !seen.visible });
     annotationRoot.add(object);
     state.objects.set(annotation.id, object);
     applyVisibility();
@@ -886,13 +1185,17 @@ function drawnOnScreen() {
     };
     const nodes = [];
     const edges = [];
-    if (state.graph && $('show-graph').checked) {
+    const layers = viewLayers();
+    const drawn = (hidden) => H.shownInView(hidden, layers.hidden);
+    if (state.graph && layers.nodes) {
         for (const node of state.graph.nodes) {
             // A point's own node is picked by its marker.
-            if (shown(node.floor) && !node.point_key) {
+            if (shown(node.floor) && !node.point_key && drawn(nodeHidden(node.code))) {
                 nodes.push({ code: node.code, ...project(node.x, node.y, node.z + 0.05) });
             }
         }
+    }
+    if (state.graph && layers.walkways) {
         state.graph.edges.forEach((edge, index) => {
             const a = state.graphNodes.get(edge.from);
             const b = state.graphNodes.get(edge.to);
@@ -904,7 +1207,7 @@ function drawnOnScreen() {
         });
     }
     for (const marker of state.markers) {
-        if (shown(marker.floor) && $(marker.qr ? 'show-checkpoints' : 'show-points').checked) {
+        if (shown(marker.floor) && (marker.qr ? layers.qrPoints : layers.points) && drawn(pointHidden(marker.point.key))) {
             nodes.push({ code: `marker:${marker.point.key}`, ...project(marker.x, marker.y, marker.z) });
         }
     }
@@ -917,6 +1220,10 @@ function drawnOnScreen() {
  * @returns {{ kind: 'node', node: object } | { kind: 'edge', edge: object, a: object, b: object } | { kind: 'point', point: object } | null}
  */
 function pickGraphAt(event) {
+    const label = pickLabel();
+    if (label) {
+        return label;
+    }
     const rect = renderer.domElement.getBoundingClientRect();
     const picked = G.pickOnScreen(drawnOnScreen(), event.clientX - rect.left, event.clientY - rect.top);
     if (!picked) {
@@ -933,6 +1240,59 @@ function pickGraphAt(event) {
     }
     const node = state.graphNodes.get(picked.code);
     return node ? { kind: 'node', node } : null;
+}
+
+/** Whether an object and every group it is in are shown. */
+function shownInScene(object) {
+    for (let current = object; current; current = current.parent) {
+        if (!current.visible) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** The node code or point key an object stands for, from itself or the marker group it is in. */
+function markerOwner(object) {
+    for (let current = object; current; current = current.parent) {
+        if (current.userData.nodeCode || current.userData.pointKey) {
+            return { nodeCode: current.userData.nodeCode, pointKey: current.userData.pointKey };
+        }
+    }
+    return null;
+}
+
+/**
+ * The node or point whose label (such as "Unit G-03 main door"), QR code
+ * square or point marker is under the pointer: labels are drawn over
+ * everything, so they are picked first.
+ */
+function pickLabel() {
+    const candidates = [];
+    for (const entry of state.floors.values()) {
+        for (const group of [entry.labels, entry.pointMarks, entry.checkpoints]) {
+            group?.traverse((child) => {
+                if ((child.isSprite || child.isMesh) && markerOwner(child) && shownInScene(child)) {
+                    candidates.push(child);
+                }
+            });
+        }
+    }
+    if (!candidates.length) {
+        return null;
+    }
+    const hit = raycaster.intersectObjects(candidates, false)[0];
+    if (!hit) {
+        return null;
+    }
+    const { nodeCode, pointKey } = markerOwner(hit.object);
+    if (pointKey) {
+        const node = state.graph?.nodes.find((n) => n.point_key === pointKey);
+        const point = state.points.find((p) => p.key === pointKey);
+        return node ? { kind: 'node', node, fromLabel: true } : point ? { kind: 'point', point } : null;
+    }
+    const node = state.graphNodes.get(nodeCode);
+    return node ? { kind: 'node', node, fromLabel: true } : null;
 }
 
 function pickAnnotation() {
@@ -979,6 +1339,66 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 });
 
 let lastHover = 0;
+
+/** The hover card of what the pointer is over. */
+function hoverCardOf(picked) {
+    if (picked.kind === 'node') {
+        const node = picked.node;
+        return G.nodeHoverCard(node, {
+            typeName: NODE_TYPE_NAMES[node.type] ?? node.type,
+            floorLevel: floorLevel(node.floor),
+            walkways: G.walkwaysOf(node.code, state.graph?.edges ?? [], state.graphNodes).length,
+            signs: annotationsAt(node.code).length,
+            visitors: node.visibility ? S.summary(S.stateOf(node.visibility, new Date(), state.timezone)) : '',
+        });
+    }
+    if (picked.kind === 'edge') {
+        return G.edgeHoverCard(picked.edge);
+    }
+    const point = picked.point;
+    return { title: point.name, lines: [`${point.kind_label} · ${point.key} · floor ${point.floor_code}`, `${Number(point.height_m).toFixed(2)} m above the floor`, `Route with point:${point.key}`] };
+}
+
+/** The hover card of the sign or advertisement under the pointer, if any. */
+function signHoverCard() {
+    const id = pickAnnotation();
+    const annotation = id && state.annotations.find((a) => a.id === id);
+    if (!annotation) {
+        return null;
+    }
+    const node = tiedNode(annotation);
+    return {
+        title: annotation.text,
+        lines: [
+            `${A.KINDS[annotation.kind].label} · ${annotation.id} · floor ${annotation.floor_code ?? '?'}${annotation.unit_code ? ` · unit ${annotation.unit_code}` : ''}`,
+            `${heightAboveFloor(annotation).toFixed(2)} m above the floor`,
+            node ? `Tied to ${node.label ?? node.code} (${node.code})` : 'Not tied to a node',
+            `Visitors: ${S.summary(signVisibility(annotation))}`,
+            'Click to edit',
+        ],
+    };
+}
+
+/** Show a hover card next to the pointer, or hide it (card null). */
+function showHoverCard(event, card) {
+    const box = $('hover-card');
+    if (!card) {
+        box.hidden = true;
+        return;
+    }
+    const title = Object.assign(document.createElement('b'), { textContent: card.title });
+    box.replaceChildren(title, ...card.lines.map((line) => Object.assign(document.createElement('span'), { textContent: line })));
+    box.hidden = false;
+    const area = box.parentElement.getBoundingClientRect();
+    const [x, y] = [event.clientX - area.left, event.clientY - area.top];
+    const left = x + 16 + box.offsetWidth > area.width ? x - 16 - box.offsetWidth : x + 16;
+    const top = y + 16 + box.offsetHeight > area.height ? y - 16 - box.offsetHeight : y + 16;
+    box.style.left = `${Math.max(4, left)}px`;
+    box.style.top = `${Math.max(4, top)}px`;
+}
+
+renderer.domElement.addEventListener('pointerleave', () => { $('hover-card').hidden = true; });
+renderer.domElement.addEventListener('pointerdown', () => { $('hover-card').hidden = true; });
 renderer.domElement.addEventListener('pointermove', (event) => {
     const now = performance.now();
     if (now - lastHover < 90 || !state.pkg) {
@@ -988,6 +1408,7 @@ renderer.domElement.addEventListener('pointermove', (event) => {
     setPointer(event);
     const picking = !state.tool || ['graph', 'graph-connect', 'graph-pick'].includes(state.tool);
     const picked = picking ? pickGraphAt(event) : null;
+    showHoverCard(event, picked ? hoverCardOf(picked) : (!state.tool ? signHoverCard() : null));
     if (picked) {
         renderer.domElement.style.cursor = 'pointer';
         if (picked.kind === 'node') {
@@ -1056,6 +1477,7 @@ function handleClick(event) {
             where.position.z = Math.max(where.position.z, floorLevel(where.floorCode));
         }
         const annotation = A.createAnnotation(state.tool, where.position, { yaw_deg: where.yaw, mount: where.mount, floor_code: where.floorCode, existing: state.annotations });
+        retie(annotation);
         state.annotations.push(annotation);
         const previous = selected();
         state.selectedId = annotation.id;
@@ -1079,12 +1501,20 @@ function handleClick(event) {
         if (annotation && surface) {
             const where = placement(surface);
             Object.assign(annotation, { position: where.position, mount: where.mount, yaw_deg: where.yaw, floor_code: where.floorCode, lift_m: A.defaultLift(annotation.kind, where.mount) });
+            retie(annotation);
             touch(annotation);
         }
         setTool(null);
         return;
     }
-    // No tool: a sign or advertisement first, then a node, walkway or point.
+    // No tool: a label first (it is drawn over everything), then a sign or
+    // advertisement, then a node, walkway or point.
+    const label = pickLabel();
+    if (label && !(state.pending && !state.pending.inspector)) {
+        select(null);
+        inspect(label);
+        return;
+    }
     const annotationId = pickAnnotation();
     select(annotationId);
     if (annotationId) {
@@ -1106,8 +1536,12 @@ function handleClick(event) {
 
 /** Open the details of what a click picked. */
 function inspect(picked) {
+    formAnchor = null;
     if (picked.kind === 'node') {
         openNodeForm(picked.node);
+        if (picked.fromLabel) {
+            focusOn({ position: { x: picked.node.x, y: picked.node.y, z: picked.node.z } });
+        }
     } else if (picked.kind === 'edge') {
         openEdgeForm(picked.edge, picked.a, picked.b);
     } else {
@@ -1154,6 +1588,7 @@ function selected() {
 function select(id) {
     const previous = state.selectedId;
     state.selectedId = id;
+    if (id) $('editor').querySelector('.panel-section').open = true;
     for (const changedId of new Set([previous, id])) {
         const annotation = state.annotations.find((a) => a.id === changedId);
         if (annotation) {
@@ -1164,12 +1599,80 @@ function select(id) {
     renderEditor();
 }
 
+/** The graph node a sign or advertisement is tied to, or null (no graph, or no node on its floor). */
+function tiedNode(annotation) {
+    const code = G.tieNodeFor(annotation, state.graph?.nodes);
+    return code ? state.graphNodes.get(code) ?? null : null;
+}
+
+/** Tie a sign again to the best node, after it moved or its unit changed. */
+function retie(annotation) {
+    if (state.graph) {
+        annotation.node_code = G.tieNodeFor({ ...annotation, node_code: null }, state.graph.nodes);
+    }
+}
+
+/** Height of the panel's centre above its floor, in metres. */
+function heightAboveFloor(annotation) {
+    return A.panelCentre(annotation).z - floorLevel(annotation.floor_code);
+}
+
+/** The annotations tied to a node. */
+function annotationsAt(code) {
+    return state.annotations.filter((annotation) => tiedNode(annotation)?.code === code);
+}
+
+const tieGroup = new THREE.Group();
+tieGroup.renderOrder = 5;
+scene.add(tieGroup);
+
+/** A dashed line from the selected sign down to its node, with a ring on the node. */
+function drawTie() {
+    disposeChildren(tieGroup);
+    tieGroup.visible = !state.raw;
+    const annotation = selected();
+    const node = annotation && tiedNode(annotation);
+    if (!node) {
+        requestRender();
+        return;
+    }
+    const colour = COLOURS.selected;
+    const centre = A.panelCentre(annotation);
+    const points = [v3({ x: node.x, y: node.y, z: node.z + 0.06 }), v3({ x: centre.x, y: centre.y, z: node.z + 0.06 }), v3(centre)];
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineDashedMaterial({ color: colour, dashSize: 0.18, gapSize: 0.1, depthTest: false, transparent: true, opacity: 0.85, fog: false }));
+    line.computeLineDistances();
+    line.renderOrder = 5;
+    tieGroup.add(line, haloDot(v3({ x: node.x, y: node.y, z: node.z + 0.08 }), colour, 0.2, 5));
+    requestRender();
+}
+
+function renderNodeTie(annotation) {
+    const node = tiedNode(annotation);
+    $('f-node-block').hidden = !state.graph;
+    if (!state.graph) {
+        return;
+    }
+    const options = G.nodesByDistance(state.graph.nodes, annotation.floor_code, annotation.position).slice(0, 30);
+    if (node && !options.some((option) => option.node.code === node.code)) {
+        options.unshift({ node, distance: Math.hypot(node.x - annotation.position.x, node.y - annotation.position.y) });
+    }
+    $('f-node').replaceChildren(...options.map(({ node: option, distance }) => new Option(`${option.code} · ${option.label ?? option.what ?? option.type} · ${distance.toFixed(1)} m away`, option.code)));
+    $('f-node').value = node?.code ?? '';
+    $('f-node').disabled = !options.length;
+    $('go-node').disabled = !node;
+    $('v-node').textContent = node
+        ? `${heightAboveFloor(annotation).toFixed(2)} m above floor ${annotation.floor_code}`
+        : `no node on floor ${annotation.floor_code ?? '?'}`;
+}
+
 function renderEditor() {
     const annotation = selected();
     $('editor').hidden = !annotation;
+    drawTie();
     if (!annotation) {
         return;
     }
+    renderNodeTie(annotation);
     $('f-kind').value = annotation.kind;
     $('f-mount').value = annotation.mount;
     $('f-text').value = annotation.text;
@@ -1181,7 +1684,218 @@ function renderEditor() {
     $('f-lift').value = annotation.lift_m;
     $('f-yaw').value = annotation.yaw_deg;
     $('clear-image').disabled = !annotation.image;
+    $('f-visibility').replaceChildren(visibilityControls(
+        { hidden: Boolean(annotation.hidden), when_closed: annotation.when_closed ?? 'hide', schedule: annotation.schedule ?? null },
+        (value) => {
+            Object.assign(annotation, value);
+            annotation.updated_at = new Date().toISOString();
+            rebuildObject(annotation);
+            renderList();
+            changed();
+        },
+        annotation.kind === 'advertisement' ? 'advertisement' : 'sign',
+    ));
     updateEditorLabels(annotation);
+}
+
+/** What visitors see of a sign or advertisement now. */
+function signVisibility(annotation) {
+    return S.state(Boolean(annotation.hidden), annotation.when_closed ?? 'hide', annotation.schedule ?? null, new Date(), state.timezone);
+}
+
+/** A sign visitors do not see now (hidden or closed) is drawn faint in the editor. */
+function dimIfUnseen(object, annotation) {
+    if (signVisibility(annotation).open_now) {
+        return;
+    }
+    object.traverse((child) => {
+        if (child.material) {
+            child.material.transparent = true;
+            child.material.opacity = (child.material.opacity ?? 1) * 0.35;
+        }
+    });
+}
+
+/**
+ * Hide, opening hours and what visitors see outside them, for a sign,
+ * advertisement, shop door, facility or point. onChange gets
+ * {hidden, when_closed, schedule} each time the controls hold a valid
+ * setting; a wrong one shows its problem and is not passed on.
+ */
+function visibilityControls(value, onChange, what = 'it') {
+    const box = document.createElement('div');
+    box.className = 'visibility';
+    let current = { hidden: value.hidden, when_closed: value.when_closed, schedule: value.schedule, shop: value.shop ?? null };
+    const [hideLabel, hide] = checkbox(`Hide this ${what} from visitors`, current.hidden);
+    hide.title = 'Visitors never see it and apps cannot route to it, whatever its hours.';
+    const type = document.createElement('select');
+    type.append(...S.TYPES.map((option) => new Option(option.label, option.value)));
+    type.value = current.schedule?.type ?? 'always';
+    const whenClosed = document.createElement('select');
+    whenClosed.append(...S.WHEN_CLOSED.map((option) => new Option(option.label, option.value)));
+    whenClosed.value = current.when_closed;
+    const hours = document.createElement('div');
+    hours.className = 'hours';
+    const status = textBlock('muted visibility-status', '');
+    const problem = textBlock('warn', '');
+
+    const timeInput = (time) => Object.assign(document.createElement('input'), { type: 'time', value: time, step: 60 });
+    /**
+     * The opening intervals of one day (or of every chosen day): up to
+     * S.MAX_INTERVALS rows of opens and closes, for a lunch break or a late
+     * evening. read() gives {opens, closes} for one, {intervals} for several.
+     */
+    const intervalList = (dayHours, name = '') => {
+        const list = document.createElement('div');
+        list.className = 'intervals';
+        const rows = [];
+        const more = button('+ hours', () => { addRow({ opens: '17:00', closes: '22:00' }); hours.dispatchEvent(new Event('change')); }, 'more-hours');
+        more.title = `Add opening hours to the same day (at most ${S.MAX_INTERVALS}), for a break in the day`;
+        const sync = () => {
+            more.hidden = rows.length >= S.MAX_INTERVALS;
+            rows.forEach((row, index) => { row.drop.hidden = rows.length === 1; row.element.dataset.index = String(index); });
+        };
+        const addRow = (interval) => {
+            const opens = timeInput(interval.opens);
+            const closes = timeInput(interval.closes);
+            opens.setAttribute('aria-label', `${name ? `${name} ` : ''}opens`);
+            closes.setAttribute('aria-label', `${name ? `${name} ` : ''}closes`);
+            const element = document.createElement('div');
+            element.className = 'interval';
+            const row = { element, opens, closes };
+            row.drop = button('×', () => {
+                rows.splice(rows.indexOf(row), 1);
+                element.remove();
+                sync();
+                hours.dispatchEvent(new Event('change'));
+            });
+            row.drop.title = 'Remove these hours';
+            element.append(opens, closes, row.drop);
+            list.insertBefore(element, more);
+            rows.push(row);
+            sync();
+        };
+        list.append(more);
+        const initial = S.intervalsOf(dayHours);
+        (initial.length ? initial : [{ opens: '10:00', closes: '22:00' }]).forEach(addRow);
+        return {
+            element: list,
+            read: () => (rows.length === 1
+                ? { opens: rows[0].opens.value, closes: rows[0].closes.value }
+                : { intervals: rows.map((row) => ({ opens: row.opens.value, closes: row.closes.value })) }),
+            setDisabled: (disabled) => {
+                for (const row of rows) {
+                    row.opens.disabled = row.closes.disabled = row.drop.disabled = disabled;
+                }
+                more.disabled = disabled;
+            },
+        };
+    };
+    const intervalHead = (indented = false) => {
+        const head = document.createElement('div');
+        head.className = `interval-head muted${indented ? ' indented' : ''}`;
+        head.append(textBlock('', 'Opens'), textBlock('', 'Closes'));
+        return head;
+    };
+    const localNow = () => {
+        const parts = S.localParts(new Date(), state.timezone);
+        return `${parts.date}T${parts.time}`;
+    };
+    let read = () => null;
+
+    const drawHours = (schedule) => {
+        hours.replaceChildren();
+        const kind = type.value;
+        whenClosed.disabled = kind === 'always';
+        if (kind === 'always') {
+            read = () => null;
+            return;
+        }
+        if (kind === 'once') {
+            const start = Object.assign(document.createElement('input'), { type: 'datetime-local', value: schedule?.start ?? localNow() });
+            const endDefault = new Date(Date.now() + 7 * 86400000);
+            const endParts = S.localParts(endDefault, state.timezone);
+            const end = Object.assign(document.createElement('input'), { type: 'datetime-local', value: schedule?.end ?? `${endParts.date}T${endParts.time}` });
+            const row = document.createElement('div');
+            row.className = 'grid2';
+            row.append(field('Starts', start), field('Ends', end));
+            hours.append(row);
+            read = () => ({ type: 'once', start: start.value, end: end.value });
+            return;
+        }
+        if (kind === 'daily') {
+            const list = intervalList(schedule?.type === 'daily' ? schedule : null);
+            hours.append(intervalHead(), list.element);
+            read = () => ({ type: 'daily', ...list.read() });
+            return;
+        }
+        if (kind === 'weekly') {
+            const days = document.createElement('div');
+            days.className = 'days';
+            const chosen = new Set(schedule?.days ?? [5, 6]);
+            const boxes = S.DAY_NAMES.map((name, day) => {
+                const [label, box] = checkbox(name, chosen.has(day));
+                days.append(label);
+                return box;
+            });
+            const list = intervalList(schedule?.type === 'weekly' ? schedule : null);
+            hours.append(days, intervalHead(), list.element);
+            read = () => ({ type: 'weekly', days: boxes.flatMap((box, day) => (box.checked ? [day] : [])), ...list.read() });
+            return;
+        }
+        const rows = S.DAY_NAMES.map((name, day) => {
+            const own = schedule?.hours?.[String(day)];
+            const row = document.createElement('div');
+            row.className = 'day-hours';
+            const [label, box] = checkbox(name, schedule ? Boolean(own) : true);
+            const list = intervalList(own ?? null, name);
+            const sync = () => list.setDisabled(!box.checked);
+            box.addEventListener('change', sync);
+            sync();
+            row.append(label, list.element);
+            hours.append(row);
+            return { day, box, list };
+        });
+        hours.prepend(intervalHead(true));
+        read = () => ({
+            type: 'per_day',
+            hours: Object.fromEntries(rows.filter((row) => row.box.checked).map((row) => [String(row.day), row.list.read()])),
+        });
+    };
+
+    const showStatus = () => {
+        status.textContent = `${S.summary(S.stateOf(current, new Date(), state.timezone))} (times in ${current.shop?.timezone ?? state.timezone})`;
+    };
+    const update = () => {
+        let schedule;
+        try {
+            schedule = S.normalise(read());
+        } catch (error) {
+            problem.textContent = error.message;
+            return;
+        }
+        problem.textContent = '';
+        current = { hidden: hide.checked, when_closed: whenClosed.value, schedule, shop: current.shop };
+        showStatus();
+        onChange(current);
+    };
+
+    drawHours(current.schedule);
+    showStatus();
+    type.addEventListener('change', () => { drawHours(null); update(); });
+    hide.addEventListener('change', update);
+    whenClosed.addEventListener('change', update);
+    hours.addEventListener('change', update);
+    if (current.shop) {
+        // A door of a synced shop opens and closes with the shop (ISM-197); its own hours stay stored, unused.
+        const shopHours = textBlock('', `${S.describeShop(current.shop.schedule)} · from the shop “${current.shop.name}” in the Smart Mall app`);
+        read = () => current.schedule;
+        whenClosed.disabled = false;
+        box.append(hideLabel, field('Opening hours', shopHours), field('Outside its hours', whenClosed), status, problem);
+        return box;
+    }
+    box.append(hideLabel, field('Shown', type), hours, field('Outside its hours', whenClosed), status, problem);
+    return box;
 }
 
 function updateEditorLabels(annotation) {
@@ -1190,11 +1904,59 @@ function updateEditorLabels(annotation) {
     $('v-yaw').textContent = `${Math.round(annotation.yaw_deg)}°`;
     const p = annotation.position;
     $('f-where').textContent = `${annotation.id} · floor ${annotation.floor_code ?? '?'} · x ${p.x.toFixed(2)}, y ${p.y.toFixed(2)}, z ${p.z.toFixed(2)} m`;
+    if (state.graph) {
+        renderNodeTie(annotation);
+        drawTie();
+    }
+}
+
+const signFilter = { kind: 'all', floor: '', query: '' };
+
+function setupSignFilter() {
+    const buttons = A.SIGN_FILTERS.map(({ value, label }) => {
+        const control = button(label, () => {
+            signFilter.kind = value;
+            for (const other of buttons) {
+                other.classList.toggle('active', other === control);
+                other.setAttribute('aria-pressed', String(other === control));
+            }
+            renderList();
+        });
+        control.classList.toggle('active', value === signFilter.kind);
+        control.setAttribute('aria-pressed', String(value === signFilter.kind));
+        return control;
+    });
+    $('sign-kind').replaceChildren(...buttons);
+    $('sign-search').addEventListener('input', (event) => {
+        signFilter.query = event.target.value;
+        renderList();
+    });
+    $('sign-floor').addEventListener('change', (event) => {
+        signFilter.floor = event.target.value;
+        renderList();
+    });
+}
+setupSignFilter();
+
+/** The floor choices of the sign list: every floor of the package, then floors only signs name. */
+function renderSignFloors() {
+    const codes = [...new Set([...(state.pkg?.floors ?? []).map((floor) => floor.floor_code), ...state.annotations.map((a) => a.floor_code).filter(Boolean)])];
+    const select = $('sign-floor');
+    const current = [...select.options].slice(1).map((option) => option.value);
+    if (codes.join('|') !== current.join('|')) {
+        select.replaceChildren(new Option('All floors', ''), ...codes.map((code) => new Option(`Floor ${code}`, code)));
+        if (!codes.includes(signFilter.floor)) {
+            signFilter.floor = '';
+        }
+        select.value = signFilter.floor;
+    }
 }
 
 function renderList() {
-    $('count').textContent = state.annotations.length ? `(${state.annotations.length})` : '';
-    $('list').replaceChildren(...state.annotations.map((annotation) => {
+    renderSignFloors();
+    const shown = A.filterSigns(state.annotations, { ...signFilter, isHidden: (annotation) => !signVisibility(annotation).visible });
+    $('count').textContent = E.countLabel(shown.length, state.annotations.length);
+    $('list').replaceChildren(...shown.map((annotation) => {
         const li = document.createElement('li');
         li.classList.toggle('selected', annotation.id === state.selectedId);
         const swatch = document.createElement('span');
@@ -1205,7 +1967,11 @@ function renderList() {
         name.textContent = annotation.text;
         const meta = document.createElement('span');
         meta.className = 'muted';
-        meta.textContent = `${annotation.kind === 'shop_sign' ? 'sign' : 'ad'} · ${annotation.floor_code ?? ''}`;
+        const seen = signVisibility(annotation);
+        const shownAs = seen.state === 'hidden' ? ' · hidden' : (seen.open_now ? '' : (seen.visible ? ' · closed now' : ' · closed, hidden now'));
+        meta.textContent = `${annotation.kind === 'shop_sign' ? 'sign' : 'ad'} · ${annotation.floor_code ?? ''}${annotation.unit_code ? ` · ${annotation.unit_code}` : ''}${shownAs}`;
+        li.classList.toggle('unseen', !seen.open_now);
+        li.title = S.summary(seen);
         li.append(swatch, name, meta);
         li.addEventListener('click', () => {
             select(annotation.id);
@@ -1213,13 +1979,17 @@ function renderList() {
         });
         return li;
     }));
-    if (!state.annotations.length) {
+    if (!shown.length) {
         const li = document.createElement('li');
         li.className = 'muted';
         li.style.cursor = 'default';
-        li.textContent = 'None yet. Use “Add in 3D”.';
+        const words = signFilter.query.trim();
+        li.textContent = !state.annotations.length ? 'None yet. Use “Add in 3D”.'
+            : words ? `Nothing here matches “${words}”.`
+                : signFilter.kind === 'hidden' ? `Nothing${signFilter.floor ? ' on this floor' : ''} is hidden from visitors now.` : 'None of this kind on this floor.';
         $('list').append(li);
     }
+    scheduleHiddenList();
 }
 
 function touch(annotation) {
@@ -1247,7 +2017,18 @@ function bindField(id, apply, event = 'input') {
 
 bindField('f-text', (a, v) => { a.text = v.trim() === '' ? a.text : v.slice(0, 60); });
 bindField('f-subtitle', (a, v) => { a.subtitle = v.slice(0, 80); });
-bindField('f-unit', (a, v) => { a.unit_code = v.trim() === '' ? null : v.trim().slice(0, 40); });
+bindField('f-unit', (a, v) => {
+    a.unit_code = v.trim() === '' ? null : v.trim().slice(0, 40);
+    retie(a);
+});
+bindField('f-node', (a, v) => { a.node_code = v || null; }, 'change');
+$('go-node').addEventListener('click', () => {
+    const node = selected() && tiedNode(selected());
+    if (node) {
+        openNodeForm(node);
+        focusOn({ position: { x: node.x, y: node.y, z: node.z } });
+    }
+});
 bindField('f-background', (a, v) => { a.background = v; });
 bindField('f-color', (a, v) => { a.color = v; });
 bindField('f-width', (a, v) => { a.width_m = Number(v); });
@@ -1314,6 +2095,12 @@ $('duplicate').addEventListener('click', () => {
     select(copy.id);
     changed();
 });
+$('annotation-done').addEventListener('click', () => {
+    if (['move', 'shop_sign', 'advertisement'].includes(state.tool)) setTool(null);
+    select(null);
+    $('list').closest('details').querySelector('summary').focus({ preventScroll: true });
+});
+
 $('delete').addEventListener('click', deleteSelected);
 
 function deleteSelected() {
@@ -1543,6 +2330,9 @@ async function readAnnotations() {
     const response = await fetch(service.annotationsUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' });
     if (!response.ok) throw new Error('Could not read annotations (HTTP ' + response.status + ').');
     const document = await response.json();
+    if (typeof document.timezone === 'string' && document.timezone) {
+        state.timezone = document.timezone;
+    }
     const { annotations, errors } = A.parse(document);
     if (!Number.isInteger(document.revision) || errors.length) throw new Error('Could not load the complete annotation revision. Reload the editor.');
     return { revision: document.revision, annotations };
@@ -1655,9 +2445,28 @@ $('floor-select').addEventListener('change', () => {
     applyVisibility();
     fitView('3d');
 });
-for (const id of ['show-graph', 'show-checkpoints', 'show-annotations', 'show-points']) {
+for (const id of ['show-graph', 'show-checkpoints', 'show-annotations', 'show-points', 'show-hidden']) {
     $(id).addEventListener('change', applyVisibility);
 }
+$('only-hidden').addEventListener('change', () => {
+    // Only hidden items shows them, whatever "Show hidden items too" says.
+    $('show-hidden').disabled = $('only-hidden').checked;
+    if ($('only-hidden').checked) {
+        $('show-hidden').checked = true;
+    }
+    applyVisibility();
+});
+$('view-raw').addEventListener('click', () => {
+    state.raw = !state.raw;
+    $('view-raw').classList.toggle('active', state.raw);
+    $('view-raw').setAttribute('aria-pressed', String(state.raw));
+    $('view-raw').title = state.raw
+        ? 'Show the graph, points, QR codes, signs and labels again'
+        : 'Show the 3D model alone, without the graph, points, QR codes, signs and labels';
+    tieGroup.visible = !state.raw;
+    setStatus(state.raw ? 'Raw map: the 3D model alone. Click Raw map again to show everything.' : 'Drag to orbit · right-drag to pan · scroll to zoom');
+    applyVisibility();
+});
 $('label-mode').addEventListener('change', () => {
     state.labelMode = $('label-mode').value;
     buildNodeLabels();
@@ -1740,6 +2549,7 @@ function showEditError(text) {
     box.textContent = text;
     box.hidden = !text;
     if (text) {
+        box.closest('.panel-section').open = true;
         message(text);
     }
 }
@@ -1774,9 +2584,49 @@ function button(text, onClick, className = '') {
     return element;
 }
 
+/**
+ * Where the edit form opens: under the list row whose Details or Edit was
+ * clicked ({ list: id of the list, key }), or, when null, at the top of the
+ * Map points and edits section (a click on the map).
+ */
+let formAnchor = null;
+
+/** Open a form from a list row, so it shows under that row. */
+function openFromRow(list, key, open) {
+    closeEditForm();
+    formAnchor = { list, key };
+    open();
+}
+
+/** Put the edit form back at the top of its section (before a list is redrawn). */
+function homeEditForm() {
+    const box = $('edit-form');
+    if (box.previousElementSibling !== $('edit-error')) {
+        $('edit-error').after(box);
+    }
+}
+
+/** Put the edit form under its row, if that row is listed now; otherwise at the top. */
+function placeEditForm(scroll = false) {
+    const box = $('edit-form');
+    document.querySelectorAll('#points li.open, #paths li.open, #graph-edits li.open, #hidden-items li.open, #qr-codes li.open, #closures li.open').forEach((li) => li.classList.remove('open'));
+    const row = formAnchor && !box.hidden ? [...$(formAnchor.list).children].find((li) => li.dataset.key === formAnchor.key) : null;
+    if (row) {
+        row.classList.add('open');
+        row.after(box);
+    } else {
+        homeEditForm();
+    }
+    if (scroll && !box.hidden) {
+        box.scrollIntoView({ block: 'nearest' });
+    }
+}
+
 function closeEditForm() {
+    formAnchor = null;
     $('edit-form').replaceChildren();
     $('edit-form').hidden = true;
+    placeEditForm();
     state.pending = null;
     if (['move-edit', 'path', 'graph-move', 'graph-connect', 'graph-pick'].includes(state.tool)) {
         setTool(null);
@@ -1787,13 +2637,14 @@ function closeEditForm() {
 
 function showForm(title, fields, actions) {
     const box = $('edit-form');
+    box.closest('.panel-section').open = true;
     const heading = Object.assign(document.createElement('div'), { className: 'muted', id: 'edit-heading', textContent: title });
     const row = document.createElement('div');
     row.className = 'row';
     row.append(...actions);
     box.replaceChildren(heading, ...fields, row);
     box.hidden = false;
-    box.scrollIntoView({ block: 'nearest' });
+    placeEditForm(true);
 }
 
 function setHeading(text) {
@@ -1841,11 +2692,16 @@ function openPointForm(point, place) {
         x: point?.position.x ?? place.x,
         y: point?.position.y ?? place.y,
         yaw: point?.qr?.yaw_deg ?? place?.yaw ?? 0,
+        height: point?.height_m ?? (isQr ? DEFAULT_QR_HEIGHT : DEFAULT_HEIGHT),
     };
     showPendingPin();
 
     const name = textInput({ maxLength: 120, value: point?.name ?? '' });
-    const height = numberInput(point?.height_m ?? (isQr ? DEFAULT_QR_HEIGHT : DEFAULT_HEIGHT), { min: isQr ? '0.2' : '0', max: isQr ? '3' : '10' });
+    const height = pointHeightField(state.pending.height, isQr, value => {
+        state.pending.height = value;
+        setMarkerHeight(state.pending.previewStem, state.pending.previewHead, value);
+        requestRender();
+    });
     const fields = [];
     let collect;
 
@@ -1857,19 +2713,20 @@ function openPointForm(point, place) {
             setHeading(heading());
         });
         name.placeholder = 'e.g. Pillar by the lift, south face';
-        fields.push(field('QR code', code), field('Where (label)', name), field('Height above the floor (m)', height), field('Facing (degrees: 0 east, 90 north, 180 west, 270 south)', facing));
+        fields.push(field('QR code', code), field('Where (label)', name), height, field('Facing (degrees: 0 east, 90 north, 180 west, 270 south)', facing));
         collect = () => ({ kind: 'checkpoint', checkpoint_code: code.value.trim(), qr_yaw: Number(facing.value) || 0 });
         state.pending.facingInput = facing;
     } else {
         const kind = document.createElement('select');
         kind.innerHTML = '<option value="node">Node (a place to go)</option><option value="shop_entrance">Shop entrance</option><option value="facility">Facility</option>';
         kind.value = state.pending.kind;
-        const unit = textInput({ maxLength: 40, placeholder: 'G-05', value: point?.unit_code ?? '' });
+        const shop = shopSelector(point?.shop_id ?? '', point?.unit_code ?? null);
         const [primaryLabel, primary] = checkbox('Main door', point?.is_primary ?? false);
+        primaryLabel.title = 'A shop may have several main doors: a route goes to whichever of its doors is nearest.';
         const type = document.createElement('select');
         type.innerHTML = Object.entries(FACILITY_TYPES).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
         type.value = point?.facility_type ?? 'toilet';
-        const unitField = field('Shop unit code', unit);
+        const unitField = field('Shop', shop.element);
         const typeField = field('Facility type', type);
         const sync = () => {
             state.pending.kind = kind.value;
@@ -1880,11 +2737,11 @@ function openPointForm(point, place) {
         };
         kind.addEventListener('change', sync);
         sync();
-        fields.push(field('What is it', kind), field('Name', name), unitField, primaryLabel, typeField, field('Marker height above the floor (m)', height));
+        fields.push(field('What is it', kind), field('Name', name), unitField, primaryLabel, typeField, height);
         collect = () => {
             const body = { kind: kind.value };
             if (kind.value === 'shop_entrance') {
-                Object.assign(body, { unit_code: unit.value.trim(), is_primary: primary.checked });
+                Object.assign(body, { shop_id: shop.value(), is_primary: primary.checked });
             }
             if (kind.value === 'facility') {
                 body.facility_type = type.value;
@@ -1897,7 +2754,7 @@ function openPointForm(point, place) {
     const save = button(point ? 'Save changes' : isQr ? 'Save QR code' : 'Save point', async () => {
         save.disabled = true;
         try {
-            const body = { ...collect(), name: name.value.trim(), floor_code: state.pending.floorCode, x: state.pending.x, y: state.pending.y, height: Number(height.value) };
+            const body = { ...collect(), name: name.value.trim(), floor_code: state.pending.floorCode, x: state.pending.x, y: state.pending.y, height: state.pending.height };
             const saved = (await callEdits(point ? point.update_url : service.endPointsUrl, point ? 'PATCH' : 'POST', body)).data;
             closeEditForm();
             await afterSave(saved, Boolean(point));
@@ -1909,7 +2766,9 @@ function openPointForm(point, place) {
     const move = button(isQr ? 'Move (click a wall)' : 'Move (click the floor)', () => {
         setTool('move-edit');
     });
-    showForm(heading(), fields, [save, move, button('Cancel', closeEditForm)]);
+    const actions = [save, move];
+    if (point) actions.push(deletePointButton(point));
+    showForm(heading(), fields, [...actions, button('Cancel', closeEditForm)]);
     state.pending.heading = heading;
     (point ? name : isQr ? fields[0].querySelector('input') : name).focus();
 }
@@ -1941,7 +2800,13 @@ function moveEdited(surface) {
 function showPendingPin() {
     const pending = state.pending;
     clearPreview();
-    const pin = haloDot(v3({ x: pending.x, y: pending.y, z: floorLevel(pending.floorCode) + 0.2 }), KIND_COLOURS[pending.kind] ?? KIND_COLOURS.node, 0.2, 5);
+    const pin = new THREE.Group();
+    pin.position.copy(v3({ x: pending.x, y: pending.y, z: floorLevel(pending.floorCode) }));
+    const colour = KIND_COLOURS[pending.kind] ?? KIND_COLOURS.node;
+    pending.previewStem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.05, 1, 12), new THREE.MeshBasicMaterial({ color: colour }));
+    pending.previewHead = haloDot(new THREE.Vector3(), colour, 0.2, 5);
+    setMarkerHeight(pending.previewStem, pending.previewHead, pending.height);
+    pin.add(pending.previewStem, pending.previewHead);
     scene.add(pin);
     state.previewObjects.push(pin);
     requestRender();
@@ -2129,7 +2994,7 @@ async function afterSave(saved, edited) {
         showNewKey(saved);
     }
     message(`${saved.kind_label} “${saved.name}” ${edited ? 'saved' : `added with key ${saved.key}`}.${saved.link_m === null && !saved.connected ? ' It is not joined to a walkway yet: draw a path to it with ＋ Path.' : ''}`);
-    await loadEdits();
+    await reloadAll();
 }
 
 function showNewKey(point) {
@@ -2187,22 +3052,25 @@ function buildEditObjects() {
             qr.add(tag);
             qr.position.copy(v3({ x: point.qr.x_m, y: point.qr.y_m, z: point.qr.z_m }));
             qr.rotation.y = A.yawToRotationY(point.qr.yaw_deg);
+            qr.userData.pointKey = point.key;
             layer(point.floor_code, 'qrMarks')?.add(qr);
             state.markers.push({ point, qr: true, floor: point.floor_code, x: point.qr.x_m, y: point.qr.y_m, z: point.qr.z_m });
             continue;
         }
-        const height = Math.max(0.05, point.height_m ?? DEFAULT_HEIGHT);
+        const height = point.height_m ?? DEFAULT_HEIGHT;
         const group = new THREE.Group();
         // A thin light beam from the floor to a glowing head.
-        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.05, height, 12), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.75, fog: false }));
-        pin.position.y = height / 2;
-        const head = haloDot(new THREE.Vector3(0, height, 0), colour, 0.16, 5);
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.05, 1, 12), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.75, fog: false }));
+        const head = haloDot(new THREE.Vector3(), colour, 0.16, 5);
+        setMarkerHeight(pin, head, height);
         const base = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.24, 24), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, fog: false }));
         base.rotation.x = -Math.PI / 2;
         base.position.y = 0.03;
         const tag = makeTag(point.name, `${point.kind_label} · ${point.key}`, colour, 0.03, 40);
+        tag.userData.pointKey = point.key;
         tag.position.set(0, height + 0.25, 0);
         group.add(base, pin, head, tag);
+        group.userData.pointKey = point.key;
         group.position.copy(v3(point.position));
         layer(point.floor_code, 'pointMarks')?.add(group);
         state.markers.push({ point, qr: false, floor: point.floor_code, x: point.position.x, y: point.position.y, z: point.position.z + height });
@@ -2212,6 +3080,7 @@ function buildEditObjects() {
 
 function listItem(keyText, metaText, metaClass, actions, onClick) {
     const li = document.createElement('li');
+    li.dataset.key = keyText;
     const key = Object.assign(document.createElement('span'), { className: 'key', textContent: keyText });
     const box = Object.assign(document.createElement('span'), { className: 'actions' });
     box.append(...actions);
@@ -2221,74 +3090,184 @@ function listItem(keyText, metaText, metaClass, actions, onClick) {
     return li;
 }
 
-function removeButton(question, url, done) {
-    return button('Delete', async (event) => {
+function pointTypeLabel(point) {
+    return point.kind === 'node' ? 'point' : point.kind === 'checkpoint' ? 'QR code' : point.kind_label.toLowerCase();
+}
+
+function deletePointButton(point) {
+    return removeButton(`Delete ${point.name} (${point.key})? Links that use its key stop working.`, point.update_url, `${point.kind_label} ${point.key} deleted.`, `Delete ${pointTypeLabel(point)}`);
+}
+
+function removeButton(question, url, done, label = 'Delete') {
+    return button(label, async (event) => {
         event.stopPropagation();
         if (!window.confirm(question)) {
             return;
         }
+        const control = event.currentTarget;
+        control.disabled = true;
         try {
             await callEdits(url, 'DELETE');
             closeEditForm();
             message(done);
-            await loadEdits();
+            await reloadAll();
         } catch (error) {
+            control.disabled = false;
             showEditError(error.message);
         }
+    }, 'danger');
+}
+
+/** Text the search box looks in, per kind of list item. */
+const editSearchText = {
+    mapPoint: (entry) => entry.node
+        ? [entry.node.code, entry.node.label, entry.node.what, `floor ${entry.node.floor}`, ...(entry.node.places ?? [])].filter(Boolean).join(' ')
+        : editSearchText.point(entry.point),
+    point: (point) => [point.key, point.kind_label, point.name, `floor ${point.floor_code}`, point.unit_code, point.shop_name, point.assignment, point.facility_type, point.checkpoint_code].filter(Boolean).join(' '),
+    path: (path) => [path.key, path.name ?? 'Path', `floor ${path.floor_code}`].join(' '),
+    graph: (edit) => [edit.key, edit.description, edit.node_code, edit.from_code, edit.to_code].filter(Boolean).join(' '),
+};
+
+/**
+ * Every point on the map: the points added in the editor, then the nodes of
+ * the navigation graph that are not an added point (imported from the scan or
+ * corners of drawn paths), each with when an administrator last edited it.
+ */
+function mapPoints() {
+    const added = state.points.map((point) => ({ point, edited_at: point.edited_at, created_at: point.created_at }));
+    const nodes = (state.graph?.nodes ?? []).filter((node) => !node.point_key)
+        .map((node) => ({ node, edited_at: node.edited_at }));
+    return [...added, ...nodes];
+}
+
+/** The items of one list that the All / Recently edited / Previously edited buttons and the search box let through. */
+function filteredEdits(items, kind) {
+    return E.filterEdits(items, { ...state.editFilter, text: editSearchText[kind] });
+}
+
+/** The message of a list with nothing to show: none at all, or none matching the filter. */
+function emptyEditItem(total, noneText) {
+    const text = total ? E.noMatchText(state.editFilter.category, state.editFilter.query) : noneText;
+    return Object.assign(document.createElement('li'), { className: 'muted', textContent: text });
+}
+
+function setupEditFilter() {
+    const buttons = E.CATEGORIES.map(({ value, label, title }) => {
+        const control = button(label, () => {
+            state.editFilter.category = value;
+            for (const other of buttons) {
+                other.classList.toggle('active', other === control);
+                other.setAttribute('aria-pressed', String(other === control));
+            }
+            renderEditLists();
+        });
+        control.classList.toggle('active', value === state.editFilter.category);
+        control.setAttribute('aria-pressed', String(value === state.editFilter.category));
+        control.title = title;
+        return control;
+    });
+    $('edit-category').replaceChildren(...buttons);
+    $('edit-search').addEventListener('input', (event) => {
+        state.editFilter.query = event.target.value;
+        renderEditLists();
     });
 }
 
-function renderEdits() {
-    $('points-count').textContent = state.points.length ? `(${state.points.length})` : '';
-    $('paths-count').textContent = state.paths.length ? `(${state.paths.length})` : '';
+/** Redraw the three lists only (the filter or search changed), and the hidden catalogue. */
+function renderEditLists() {
+    renderPointAndPathLists();
+    renderGraphEdits();
+    renderHiddenList();
+}
 
-    const pointItems = state.points.map((point) => {
-        const copy = button('Copy', (event) => {
-            event.stopPropagation();
-            navigator.clipboard?.writeText(point.key).then(() => { copy.textContent = 'Copied'; });
-        });
-        const edit = button('Edit', (event) => {
-            event.stopPropagation();
-            closeEditForm();
-            openPointForm(point, null);
-            focusOn(point);
-        });
-        const detail = { shop_entrance: ` · unit ${point.unit_code}${point.is_primary ? ', main door' : ''}`, facility: ` · ${point.facility_type}`, checkpoint: ` · ${point.checkpoint_code}` }[point.kind] ?? '';
-        const status = point.problem ? ` · not applied: ${point.problem}` : point.connected ? '' : ' · not connected: draw a path to it';
-        return listItem(
-            point.key,
-            `${point.kind_label}${detail} · ${point.name} · floor ${point.floor_code} · ${Number(point.height_m).toFixed(2)} m high${status}`,
-            point.problem || !point.connected ? 'warn' : 'muted',
-            [edit, copy, removeButton(`Delete ${point.name} (${point.key})? Links that use its key stop working.`, point.update_url, `${point.kind_label} ${point.key} deleted.`)],
-            () => focusOn(point),
-        );
+function renderEdits() {
+    renderPointAndPathLists();
+    buildEditObjects();
+    if (state.pkg) {
+        showStats();
+    }
+}
+
+/** A row for a point added in the editor. */
+function addedPointItem(point) {
+    const copy = button('Copy', (event) => {
+        event.stopPropagation();
+        navigator.clipboard?.writeText(point.key).then(() => { copy.textContent = 'Copied'; });
     });
+    const edit = button('Edit', (event) => {
+        event.stopPropagation();
+        openFromRow('points', point.key, () => openPointForm(point, null));
+        focusOn(point);
+    });
+    const detail = { shop_entrance: ` · ${point.assignment ?? L.entranceAssignment({ unitCode: point.unit_code })}${point.is_primary ? ', main door' : ''}`, facility: ` · ${point.facility_type}`, checkpoint: ` · ${point.checkpoint_code}` }[point.kind] ?? '';
+    const status = point.problem ? ` · not applied: ${point.problem}` : point.connected ? '' : ' · not connected: draw a path to it';
+    return listItem(
+        point.key,
+        `${point.kind_label}${detail} · ${point.name} · floor ${point.floor_code} · ${Number(point.height_m).toFixed(2)} m high${status}`,
+        point.problem || !point.connected ? 'warn' : 'muted',
+        [edit, copy, deletePointButton(point)],
+        () => focusOn(point),
+    );
+}
+
+/** A row for a node of the navigation graph that is not an added point. */
+function mapNodeItem(node) {
+    const show = () => {
+        focusOn({ position: { x: node.x, y: node.y, z: node.z } });
+        openFromRow('points', node.code, () => openNodeForm(node));
+    };
+    const place = node.places?.[0] ?? `node:${node.code}`;
+    const copy = button('Copy', (event) => {
+        event.stopPropagation();
+        navigator.clipboard?.writeText(place).then(() => { copy.textContent = 'Copied'; });
+    });
+    copy.title = `Copy ${place}`;
+    const details = button('Details', (event) => {
+        event.stopPropagation();
+        show();
+    });
+    const origin = node.added ? 'corner of a drawn path' : 'from the scan';
+    return listItem(
+        node.code,
+        `${node.what} · ${node.label ?? 'no name'} · floor ${node.floor} · ${origin}`,
+        'muted',
+        [details, copy],
+        show,
+    );
+}
+
+function renderPointAndPathLists() {
+    homeEditForm();
+    const everyPoint = mapPoints();
+    const points = filteredEdits(everyPoint, 'mapPoint');
+    const paths = filteredEdits(state.paths, 'path');
+    $('points-count').textContent = E.countLabel(points.length, everyPoint.length);
+    $('paths-count').textContent = E.countLabel(paths.length, state.paths.length);
+
+    const pointItems = points.map(({ point, node }) => node ? mapNodeItem(node) : addedPointItem(point));
     if (!pointItems.length) {
-        pointItems.push(Object.assign(document.createElement('li'), { className: 'muted', textContent: 'None yet. Use “＋ Point” or “＋ QR code”.' }));
+        pointItems.push(emptyEditItem(everyPoint.length, 'None yet. Use “＋ Point” or “＋ QR code”.'));
     }
     $('points').replaceChildren(...pointItems);
 
-    const pathItems = state.paths.map((path) => listItem(
+    const pathItems = paths.map((path) => listItem(
         path.key,
         `${path.name ?? 'Path'} · floor ${path.floor_code} · ${path.corners} corners · ${path.length_m} m${path.step_free ? '' : ' · not step-free'}${path.one_way ? ' · one way' : ''}${path.problem ? ` · ${path.problem}` : path.joined ? '' : ' · not joined to the map'}`,
         path.problem || !path.joined ? 'warn' : 'muted',
         [
             button('Edit', (event) => {
                 event.stopPropagation();
-                openPathForm(path);
+                openFromRow('paths', path.key, () => openPathForm(path));
             }),
             removeButton(`Delete path ${path.key}?`, path.update_url, `Path ${path.key} deleted.`),
         ],
         () => focusOn({ position: { x: path.points[0][0], y: path.points[0][1], z: floorLevel(path.floor_code) } }),
     ));
     if (!pathItems.length) {
-        pathItems.push(Object.assign(document.createElement('li'), { className: 'muted', textContent: 'None yet. Use “＋ Path”.' }));
+        pathItems.push(emptyEditItem(state.paths.length, 'None yet. Use “＋ Path”.'));
     }
     $('paths').replaceChildren(...pathItems);
-    buildEditObjects();
-    if (state.pkg) {
-        showStats();
-    }
+    placeEditForm();
 }
 
 // ---------------------------------------------------------------------------
@@ -2303,13 +3282,21 @@ const GRAPH_NODE_COLOURS = { junction: COLOURS.walk, checkpoint: COLOURS.qr, ent
 async function loadGraph() {
     try {
         state.graph = await callEdits(service.graphUrl);
+        if (state.graph.timezone) {
+            state.timezone = state.graph.timezone;
+        }
     } catch (error) {
         showEditError(error.message);
         return;
     }
     state.graphNodes = new Map(state.graph.nodes.map((node) => [node.code, node]));
+    state.pointNodes = new Map(state.graph.nodes.filter((node) => node.point_key).map((node) => [node.point_key, node]));
+    refreshHiddenNodes();
     renderGraph();
-    renderGraphEdits();
+    renderEditLists();
+    if (selected()) {
+        renderEditor();
+    }
 }
 
 /**
@@ -2320,7 +3307,9 @@ async function loadGraph() {
 function renderGraph() {
     for (const entry of state.floors.values()) {
         disposeChildren(entry.graph);
+        disposeChildren(entry.nodeDots);
     }
+    state.nodeDots.clear();
     const point = (node, lift = 0.04) => v3({ x: node.x, y: node.y, z: node.z + lift });
     const batches = new Map();
     for (const edge of state.graph.edges) {
@@ -2358,7 +3347,9 @@ function renderGraph() {
         if (!entry || node.type === 'endpoint') {
             continue;
         }
-        entry.graph.add(haloDot(point(node, 0.05), GRAPH_NODE_COLOURS[node.type] ?? GRAPH_NODE_COLOURS.junction, node.type === 'junction' ? 0.08 : 0.12));
+        const dot = haloDot(point(node, 0.05), GRAPH_NODE_COLOURS[node.type] ?? GRAPH_NODE_COLOURS.junction, node.type === 'junction' ? 0.08 : 0.12);
+        entry.nodeDots.add(dot);
+        state.nodeDots.set(node.code, dot);
     }
     buildNodeLabels();
     showStats();
@@ -2390,8 +3381,10 @@ function buildNodeLabels() {
 }
 
 function renderGraphEdits() {
-    const edits = state.graph?.edits ?? [];
-    $('graph-count').textContent = edits.length ? `(${edits.length})` : '';
+    homeEditForm();
+    const allEdits = state.graph?.edits ?? [];
+    const edits = filteredEdits(allEdits, 'graph');
+    $('graph-count').textContent = E.countLabel(edits.length, allEdits.length);
     const items = edits.map((edit) => listItem(
         edit.key,
         `${edit.description}${edit.problem ? ` · not applied: ${edit.problem}` : ''}`,
@@ -2399,7 +3392,7 @@ function renderGraphEdits() {
         [
             button('Edit', (event) => {
                 event.stopPropagation();
-                openGraphEditForm(edit);
+                openFromRow('graph-edits', edit.key, () => openGraphEditForm(edit));
             }),
             button('Undo', async (event) => {
                 event.stopPropagation();
@@ -2416,19 +3409,406 @@ function renderGraphEdits() {
         () => showGraphEdit(edit, true),
     ));
     if (!items.length) {
-        items.push(Object.assign(document.createElement('li'), { className: 'muted', textContent: 'No changes. Use “✎ Graph” and click a node or a walkway.' }));
+        items.push(emptyEditItem(allEdits.length, 'No changes. Use “✎ Graph” and click a node or a walkway.'));
     }
     $('graph-edits').replaceChildren(...items);
+    placeEditForm();
 }
 
 async function reloadAll() {
     await loadEdits();
     await loadGraph();
+    await loadMapLists();
+}
+
+// ---------------------------------------------------------------------------
+// Hidden items, QR codes and closures (ISM-195): what visitors do not see now
+// (in Map points and edits), the map's QR codes, and closing or reopening a
+// walkway, lift or escalator for a while.
+// ---------------------------------------------------------------------------
+
+/** Work out again which nodes visitors do not see now; true when that changed. */
+function refreshHiddenNodes(moment = new Date()) {
+    const hidden = new Set((state.graph?.nodes ?? []).filter((node) => H.isHidden(node.visibility, moment, state.timezone)).map((node) => node.code));
+    const changed = hidden.size !== state.hiddenNodes.size || [...hidden].some((code) => !state.hiddenNodes.has(code));
+    state.hiddenNodes = hidden;
+    return changed;
+}
+
+let hiddenListQueued = false;
+
+/**
+ * Redraw the hidden catalogue once after the signs changed (a slider sends
+ * many changes at once). A timer, not an animation frame, so the list also
+ * follows in a tab that draws no frames.
+ */
+function scheduleHiddenList() {
+    if (!service || hiddenListQueued) {
+        return;
+    }
+    hiddenListQueued = true;
+    setTimeout(() => {
+        hiddenListQueued = false;
+        renderHiddenList();
+    }, 0);
+}
+
+/** A muted line in a list that has nothing to show. */
+function emptyItem(text) {
+    return Object.assign(document.createElement('li'), { className: 'muted', textContent: text });
+}
+
+/**
+ * Run a list redraw without losing an edit form opened from one of its
+ * rows: the form goes home first and back under its row afterwards.
+ */
+function redrawList(listId, draw) {
+    const holdsForm = formAnchor?.list === listId || $(listId).contains($('edit-form'));
+    if (holdsForm) {
+        homeEditForm();
+    }
+    draw();
+    if (holdsForm) {
+        placeEditForm();
+    }
+}
+
+/** The signs, advertisements, shop doors, facilities and points visitors do not see now, narrowed by the search box. */
+function renderHiddenList() {
+    if (!service) {
+        return;
+    }
+    const items = H.hiddenCatalogue({ annotations: state.annotations, nodes: state.graph?.nodes ?? [], moment: new Date(), timeZone: state.timezone });
+    const shown = H.filterCatalogue(items, state.hiddenQuery);
+    $('hidden-count').textContent = E.countLabel(shown.length, items.length);
+    redrawList('hidden-items', () => {
+        const rows = shown.map((item) => {
+            const actions = [];
+            if (item.reason === 'hidden') {
+                const show = button('Show', (event) => {
+                    event.stopPropagation();
+                    showToVisitors(item, show);
+                });
+                show.title = 'Show it to visitors again (its opening hours still count)';
+                actions.push(show);
+            }
+            actions.push(button('Details', (event) => {
+                event.stopPropagation();
+                openHiddenItem(item);
+            }));
+            const li = listItem(item.label, H.describe(item), 'muted', actions, () => openHiddenItem(item));
+            li.dataset.key = item.id;
+            return li;
+        });
+        if (!rows.length) {
+            const words = state.hiddenQuery.trim();
+            rows.push(emptyItem(items.length ? `Nothing hidden matches “${words}”.` : 'Nothing is hidden from visitors now.'));
+        }
+        $('hidden-items').replaceChildren(...rows);
+    });
+}
+
+/** Go to a hidden item and open it: a sign in Selected, a node in its form under the row. */
+function openHiddenItem(item) {
+    if (item.type === 'annotation') {
+        const annotation = state.annotations.find((a) => a.id === item.id);
+        if (annotation) {
+            select(annotation.id);
+            focusOn(annotation);
+        }
+        return;
+    }
+    const node = state.graphNodes.get(item.id);
+    if (node) {
+        focusOn({ position: { x: node.x, y: node.y, z: node.z } });
+        openFromRow('hidden-items', node.code, () => openNodeForm(node));
+    }
+}
+
+/** Take away an administrator's hide; opening hours, if any, still decide. */
+async function showToVisitors(item, control) {
+    if (item.type === 'annotation') {
+        const annotation = state.annotations.find((a) => a.id === item.id);
+        if (annotation) {
+            annotation.hidden = false;
+            touch(annotation);
+            message(`“${annotation.text}”: ${S.summary(signVisibility(annotation))}.`);
+        }
+        return;
+    }
+    const node = state.graphNodes.get(item.id);
+    if (!node?.visibility) {
+        return;
+    }
+    control.disabled = true;
+    try {
+        const saved = (await callEdits(service.nodeSettingsUrl, 'POST', { node_code: node.code, hidden: false, when_closed: node.visibility.when_closed, schedule: node.visibility.schedule })).data;
+        message(`${nodeTitle(node.code)}: ${S.summary(saved)}.`);
+        await reloadAll();
+    } catch (error) {
+        control.disabled = false;
+        showEditError(error.message);
+    }
+}
+
+/** Show or clear the problem line of the QR codes or Closures section. */
+function showListError(id, text) {
+    $(id).textContent = text;
+    $(id).hidden = !text;
+}
+
+/** The map's QR codes and walkways, read again after every change. */
+async function loadMapLists() {
+    if (!service) {
+        return;
+    }
+    await Promise.all([loadCodes(), loadWalkways(), loadShops()]);
+}
+
+/** The shops attached to the map (ISM-197): the Shop selector offers them. */
+async function loadShops() {
+    try {
+        state.shops = (await callEdits(service.shopsUrl)).data ?? [];
+    } catch (error) {
+        state.shops = [];
+        showEditError(error.message);
+    }
+}
+
+/**
+ * The searchable Shop selector of a shop entrance (ISM-197): Unassigned and
+ * the shops attached to this map, by name with their codes. A door with a
+ * unit code and no shop says so; it is never linked by matching names.
+ *
+ * @returns {{element: HTMLElement, value: () => string}}
+ */
+function shopSelector(chosen = '', unitCode = null) {
+    const box = document.createElement('div');
+    box.className = 'shop-selector';
+    const search = Object.assign(document.createElement('input'), { type: 'search', placeholder: 'Search shops by name or code' });
+    search.setAttribute('aria-label', 'Search the shops attached to this map');
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'Shop');
+    const fill = () => {
+        const wanted = select.value || chosen;
+        select.replaceChildren(...L.shopChoices(state.shops, search.value, wanted).map((choice) => new Option(choice.label, choice.value)));
+        select.value = wanted;
+    };
+    search.addEventListener('input', fill);
+    select.addEventListener('change', () => { chosen = select.value; });
+    fill();
+    if (state.shops.length) {
+        box.append(search);
+    }
+    box.append(select);
+    if (!state.shops.length) {
+        box.append(textBlock('muted', 'No shops attached to this map. The Smart Mall app attaches them; until then the entrance stays Unassigned.'));
+    }
+    if (!chosen && unitCode) {
+        box.append(textBlock('muted', `Now: unit ${unitCode} (not linked). Its code stays, so unit:${unitCode} links keep working. Choose its shop to link it.`));
+    }
+    return { element: box, value: () => select.value };
+}
+
+async function loadCodes() {
+    try {
+        const data = await callEdits(service.qrCodesUrl);
+        state.codes = data.codes ?? [];
+        $('qr-page').href = data.page_url;
+        showListError('qr-error', '');
+    } catch (error) {
+        showListError('qr-error', error.message);
+    }
+    renderCodes();
+}
+
+function renderCodes() {
+    const shown = L.filterCodes(state.codes, state.qrQuery);
+    $('qr-count').textContent = E.countLabel(shown.length, state.codes.length);
+    redrawList('qr-codes', () => {
+        const rows = shown.map((code) => {
+            const page = Object.assign(document.createElement('a'), { className: 'small', href: code.page_url, target: '_blank', rel: 'noopener', textContent: 'Page' });
+            page.title = `The page of ${code.checkpoint_code}: check, print, download, rename, colour (opens a new tab)`;
+            page.addEventListener('click', (event) => event.stopPropagation());
+            const details = button('Details', (event) => {
+                event.stopPropagation();
+                goToCode(code);
+            });
+            const li = listItem(code.checkpoint_code, L.describeCode(code), L.codeNeedsLook(code) ? 'warn' : 'muted', [details, page], () => goToCode(code));
+            li.dataset.key = code.node_code;
+            return li;
+        });
+        if (!rows.length) {
+            const words = state.qrQuery.trim();
+            rows.push(emptyItem(state.codes.length ? `No QR code matches “${words}”.` : 'No QR codes in this map yet. Use “＋ QR code”.'));
+        }
+        $('qr-codes').replaceChildren(...rows);
+    });
+}
+
+/** Go to a QR code and open the form of the node visitors stand on. */
+function goToCode(code) {
+    focusOn({ position: code.position });
+    const node = state.graphNodes.get(code.node_code);
+    if (node) {
+        openFromRow('qr-codes', node.code, () => openNodeForm(node));
+    }
+}
+
+async function loadWalkways() {
+    try {
+        const data = await callEdits(service.closuresUrl);
+        state.walkways = data.walkways ?? [];
+        $('closures-page').href = data.page_url;
+        showListError('closure-error', '');
+    } catch (error) {
+        showListError('closure-error', error.message);
+    }
+    renderWalkways();
+}
+
+function setupClosureFilter() {
+    const buttons = L.CLOSURE_FILTERS.map(({ value, label }) => {
+        const control = button(label, () => {
+            state.closureFilter.show = value;
+            for (const other of buttons) {
+                other.classList.toggle('active', other === control);
+                other.setAttribute('aria-pressed', String(other === control));
+            }
+            renderWalkways();
+        });
+        control.classList.toggle('active', value === state.closureFilter.show);
+        control.setAttribute('aria-pressed', String(value === state.closureFilter.show));
+        return control;
+    });
+    $('closure-filter').replaceChildren(...buttons);
+}
+
+/** Both ends of a walkway are the same pair of nodes, in either order. */
+function samePair(a, b) {
+    return (a.from === b.from && a.to === b.to) || (a.from === b.to && a.to === b.from);
+}
+
+/** The walkway of the Closures list for a walkway of the graph, or one made from the graph's. */
+function walkwayOf(edge) {
+    return state.walkways.find((walkway) => samePair(walkway, edge)) ?? {
+        from: edge.from,
+        to: edge.to,
+        from_label: state.graphNodes.get(edge.from)?.label ?? null,
+        to_label: state.graphNodes.get(edge.to)?.label ?? null,
+        closed: edge.closed,
+    };
+}
+
+function renderWalkways() {
+    const shown = L.filterWalkways(state.walkways, state.closureFilter);
+    const closed = state.walkways.filter((walkway) => walkway.closed).length;
+    $('closures-count').textContent = state.walkways.length ? `(${closed} closed of ${state.walkways.length})` : '';
+    redrawList('closures', () => {
+        const rows = shown.map((walkway) => {
+            const li = listItem(L.walkwayName(walkway), L.describeWalkway(walkway), walkway.closed ? 'warn' : 'muted', [closureButton(walkway)], () => goToWalkway(walkway));
+            li.dataset.key = `${walkway.from}|${walkway.to}`;
+            return li;
+        });
+        if (!rows.length) {
+            const words = state.closureFilter.query.trim();
+            rows.push(emptyItem(!state.walkways.length ? 'No walkways yet. Use “＋ Path”.' : words ? `No walkway matches “${words}”.` : 'No walkway is closed.'));
+        }
+        $('closures').replaceChildren(...rows);
+    });
+}
+
+/** Close… for an open walkway, Reopen for a closed one. */
+function closureButton(walkway) {
+    const control = walkway.closed
+        ? button('Reopen', (event) => {
+            event.stopPropagation();
+            setWalkway(walkway, 'open', control);
+        })
+        : button('Close…', (event) => {
+            event.stopPropagation();
+            setWalkway(walkway, 'closed', control);
+        }, 'danger');
+    control.title = walkway.closed ? 'Open it again: routes may use it at once' : 'Close it for a while: routes go around it at once';
+    return control;
+}
+
+/** Go to a walkway and open its form under its row. */
+function goToWalkway(walkway) {
+    const edge = state.graph?.edges.find((candidate) => samePair(candidate, walkway));
+    const a = state.graphNodes.get(walkway.from);
+    const b = state.graphNodes.get(walkway.to);
+    if (!a || !b) {
+        return;
+    }
+    focusOn({ position: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 } });
+    if (edge) {
+        openFromRow('closures', `${walkway.from}|${walkway.to}`, () => openEdgeForm(edge, state.graphNodes.get(edge.from), state.graphNodes.get(edge.to)));
+    } else {
+        highlight([highlightEdge(a, b)]);
+    }
+}
+
+/**
+ * Close a walkway (both directions, with an optional reason) or reopen it.
+ * Routes follow at once; the graph, the lists and an open walkway form are
+ * read again.
+ */
+async function setWalkway(walkway, status, control) {
+    let reason = null;
+    if (status === 'closed') {
+        reason = window.prompt(`Close ${L.walkwayName(walkway)}? Routes go around it at once.\n\nReason (optional), for example “Cleaning until 15:00”:`, '');
+        if (reason === null) {
+            return;
+        }
+    }
+    const formOpen = state.pending?.graphEdge && samePair(state.pending.graphEdge, walkway);
+    control.disabled = true;
+    try {
+        const result = await callEdits(service.closuresUrl, 'POST', { from: walkway.from, to: walkway.to, status, reason: reason?.trim().slice(0, 200) || null, both_ways: true });
+        showListError('closure-error', '');
+        message(result.message);
+        await reloadAll();
+        const fresh = formOpen ? state.graph?.edges.find((edge) => samePair(edge, walkway)) : null;
+        if (fresh) {
+            openEdgeForm(fresh, state.graphNodes.get(fresh.from), state.graphNodes.get(fresh.to));
+        }
+    } catch (error) {
+        control.disabled = false;
+        showListError('closure-error', error.message);
+        showEditError(error.message);
+    }
+}
+
+/**
+ * Opening hours start and end while the editor is open: once a minute, redraw
+ * the signs and nodes whose state for visitors changed, and the lists.
+ */
+function checkHoursEveryMinute() {
+    setInterval(() => {
+        let changed = false;
+        for (const annotation of state.annotations) {
+            const object = state.objects.get(annotation.id);
+            if (object && object.userData.seenState !== signVisibility(annotation).state) {
+                rebuildObject(annotation);
+                changed = true;
+            }
+        }
+        if (refreshHiddenNodes()) {
+            changed = true;
+            applyVisibility();
+        }
+        if (changed) {
+            renderList();
+        }
+    }, 60000);
 }
 
 function highlight(objects) {
     clearPreview();
     for (const object of objects) {
+        object.userData.highlight = true;
+        object.visible = !state.raw;
         scene.add(object);
         state.previewObjects.push(object);
     }
@@ -2480,6 +3860,9 @@ function textBlock(className, text) {
  * connecting or removing it.
  */
 function openNodeForm(node) {
+    if (formAnchor?.key !== node.code) {
+        formAnchor = null;
+    }
     showEditError('');
     state.pending = { graphNode: node, kind: node.type, inspector: true };
     highlight([highlightNode(node)]);
@@ -2491,8 +3874,13 @@ function openNodeForm(node) {
         field('Where', textBlock('', `x ${node.x.toFixed(2)} · y ${node.y.toFixed(2)} · z ${node.z.toFixed(2)} m · ${node.added ? 'added in this editor' : 'from the map package'}`)),
     ];
 
-    const name = textInput({ maxLength: 120, value: isPoint ? (node.label ?? '') : (node.name ?? ''), placeholder: !isPoint && node.label ? node.label : 'e.g. Atrium centre' });
+    const inherited = !isPoint && !node.name ? (node.label ?? '') : '';
+    const name = textInput({ maxLength: 120, value: isPoint ? (node.label ?? '') : (node.name ?? node.label ?? ''), placeholder: 'e.g. Atrium centre' });
     const saveName = async (value) => {
+        if (inherited && value === inherited) {
+            message(`“${inherited}” is already its name (from what stands on it). Type another name to show that instead.`);
+            return;
+        }
         try {
             const saved = (await callEdits(service.nodeNamesUrl, 'POST', { node_code: node.code, name: value })).data;
             message(saved.label ? `Node ${node.code} is now called “${saved.label}”.` : `Node ${node.code} has no name now.`);
@@ -2518,6 +3906,9 @@ function openNodeForm(node) {
         }
     });
     fields.push(field(isPoint ? 'Point name' : 'Name (shown over the node)', nameRow));
+    if (inherited) {
+        fields.push(textBlock('muted', `Named after what stands on it. Type another name to show that instead; Clear on a given name goes back to “${inherited}”.`));
+    }
 
     const walkways = G.walkwaysOf(node.code, state.graph?.edges ?? [], state.graphNodes);
     const list = document.createElement('ul');
@@ -2538,6 +3929,79 @@ function openNodeForm(node) {
     }
     fields.push(field(`Walkways (${walkways.length})`, walkways.length ? list : textBlock('warn', 'None: no route reaches this node.')));
 
+    const tied = annotationsAt(node.code);
+    if (tied.length) {
+        const signs = document.createElement('ul');
+        signs.className = 'walkways';
+        for (const annotation of tied) {
+            const item = document.createElement('li');
+            item.append(
+                button(annotation.text, () => {
+                    select(annotation.id);
+                    focusOn(annotation);
+                }, 'link'),
+                textBlock('muted', `${A.KINDS[annotation.kind].label} · ${heightAboveFloor(annotation).toFixed(2)} m above the floor · ${Math.hypot(annotation.position.x - node.x, annotation.position.y - node.y).toFixed(1)} m away`),
+            );
+            signs.append(item);
+        }
+        fields.push(field(`Signs and advertisements here (${tied.length})`, signs));
+    }
+
+    if (node.entrance && service) {
+        if (isPoint) {
+            fields.push(field('Shop', textBlock('', `${node.entrance.assignment}${node.entrance.main_door ? ' · main door' : ''} (edit the entrance to change it)`)));
+        } else {
+            const shop = shopSelector(node.entrance.shop_id ?? '', node.entrance.unit_code);
+            const saveShop = button('Save shop', async () => {
+                saveShop.disabled = true;
+                try {
+                    const saved = (await callEdits(service.entranceShopUrl(node.code), 'PUT', { shop_id: shop.value() || null })).data;
+                    message(`${node.code}: ${saved?.assignment ?? 'saved'}. Its place and walkways did not change.`);
+                    await reloadAll();
+                    const fresh = state.graphNodes.get(node.code);
+                    if (fresh) {
+                        openNodeForm(fresh);
+                    }
+                } catch (error) {
+                    showEditError(error.message);
+                    saveShop.disabled = false;
+                }
+            }, 'primary');
+            const row = document.createElement('div');
+            row.className = 'row';
+            row.append(saveShop);
+            shop.element.append(row);
+            fields.push(field('Shop', shop.element));
+        }
+    }
+
+    if (node.visibility && service) {
+        let wanted = { hidden: node.visibility.hidden, when_closed: node.visibility.when_closed, schedule: node.visibility.schedule, shop: node.visibility.shop ?? null };
+        const save = button('Save visibility', async () => {
+            try {
+                const saved = (await callEdits(service.nodeSettingsUrl, 'POST', { node_code: node.code, ...wanted })).data;
+                message(`${nodeTitle(node.code)}: ${S.summary(saved)}.`);
+                await reloadAll();
+                const fresh = state.graphNodes.get(node.code);
+                if (fresh) {
+                    openNodeForm(fresh);
+                }
+            } catch (error) {
+                showEditError(error.message);
+            }
+        }, 'primary');
+        save.disabled = true;
+        const controls = visibilityControls(wanted, (value) => {
+            wanted = value;
+            save.disabled = false;
+        }, node.type === 'facility' ? 'facility' : (node.type === 'entrance' ? 'door' : 'place'));
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.append(save);
+        controls.append(row);
+        fields.push(field('Visitors see it', controls));
+    }
+
     const places = document.createElement('div');
     places.className = 'places';
     for (const place of node.places ?? [`node:${node.code}`]) {
@@ -2551,20 +4015,25 @@ function openNodeForm(node) {
 
     const [stepFreeLabel, stepFree] = checkbox('New walkway is step-free', true);
     const [oneWayLabel, oneWay] = checkbox('New walkway is one way (from this node)');
-    if (node.holds) {
-        fields.push(textBlock('warn', `It ${node.holds}, so it cannot be removed here.`));
+    const heldByPoint = node.holds === 'belongs to a point';
+    if (node.holds && !isPoint) {
+        fields.push(textBlock('warn', heldByPoint
+            ? `It ${node.holds}, so it cannot be removed here: edit or delete the point.`
+            : `It ${node.holds}. Removing it also removes that (${removalEffect(node)}).`));
     }
     fields.push(stepFreeLabel, oneWayLabel);
 
     const actions = [];
     if (isPoint) {
         const point = state.points.find((p) => p.key === node.point_key);
-        actions.push(button('Edit point', () => {
-            closeEditForm();
-            if (point) {
+        if (point) {
+            actions.push(button(`Edit ${pointTypeLabel(point)}`, () => {
+                closeEditForm();
                 openPointForm(point, null);
-            }
-        }));
+            }), deletePointButton(point));
+        } else {
+            fields.push(textBlock('warn', 'Point details are unavailable. Reopen the map to refresh them.'));
+        }
     } else {
         actions.push(button('Move (click the new place)', () => {
             state.pending.graphAction = 'move';
@@ -2576,15 +4045,34 @@ function openNodeForm(node) {
         state.pending.connectOptions = () => ({ step_free: stepFree.checked, one_way: oneWay.checked });
         setTool('graph-connect');
     }));
-    const remove = button('Remove node', () => {
-        if (window.confirm(`Remove node ${nodeTitle(node.code)} and its walkways?`)) {
-            sendGraphChange({ action: 'remove_node', node_code: node.code }, `Node ${node.code} removed.`);
-        }
-    }, 'danger');
-    remove.disabled = Boolean(node.holds);
-    actions.push(remove, button('Close', closeEditForm));
+    if (!isPoint) {
+        const held = Boolean(node.holds);
+        const remove = button(held ? 'Remove anyway…' : 'Remove node', () => {
+            const question = held
+                ? `Remove node ${nodeTitle(node.code)}?\n\nIt ${node.holds}. Removing it also removes that: ${removalEffect(node)}.\n\nIts walkways go too. You can take this back with Undo in Graph changes.`
+                : `Remove node ${nodeTitle(node.code)} and its walkways?`;
+            if (window.confirm(question)) {
+                sendGraphChange({ action: 'remove_node', node_code: node.code, ...(held ? { force: true } : {}) }, `Node ${node.code} removed.`);
+            }
+        }, 'danger');
+        remove.disabled = heldByPoint;
+        actions.push(remove);
+    }
+    actions.push(button('Close', closeEditForm));
     showForm('Node', fields, actions);
     scheduleDeclutter();
+}
+
+/** What else stops working when a node that holds something is removed. */
+function removalEffect(node) {
+    const places = (node.places ?? []).filter((place) => !place.startsWith('node:'));
+    const routes = places.length ? `apps can no longer route to ${places.join(', ')} here` : 'apps can no longer route to it';
+    return {
+        'is a shop entrance': `the shop door; ${routes}`,
+        'is a facility': `the facility; ${routes}`,
+        'is where visitors stand at a QR code': `the QR code's standing place; scans of it no longer start a route here`,
+        'is a stop of a lift, escalator or stairs': 'this stop of the lift, escalator or stairs; with only one stop left, the whole link between floors goes',
+    }[node.holds] ?? routes;
 }
 
 function openEdgeForm(edge, a, b) {
@@ -2601,13 +4089,15 @@ function openEdgeForm(edge, a, b) {
             }
         }, 'link'));
     }
-    const facts = textBlock('muted', `${edge.length_m} m · ${edge.direction === 'both' ? 'both ways' : 'one way'} · ${edge.step_free ? 'step-free' : 'not step-free'}${edge.closed ? ' · closed now (Closures page)' : ''}`);
+    const walkway = walkwayOf(edge);
+    const closedNow = edge.closed ? ` · closed now${walkway.reason ? `: ${walkway.reason}` : ''}` : '';
+    const facts = textBlock(edge.closed ? 'warn' : 'muted', `${edge.length_m} m · ${edge.direction === 'both' ? 'both ways' : 'one way'} · ${edge.step_free ? 'step-free' : 'not step-free'}${closedNow}`);
     if (edge.connector) {
         showForm('Lift, escalator or stairs', [
             field('Between', ends),
             facts,
-            textBlock('muted', 'Lifts, escalators and stairs come from the map package (Blender). Close one for a while on the Closures page.'),
-        ], [button('Close', closeEditForm)]);
+            textBlock('muted', 'Lifts, escalators and stairs come from the map package (Blender). Close one for a while here or in Closures.'),
+        ], [closureButton(walkway), button('Close', closeEditForm)]);
         return;
     }
     const [stepFreeLabel, stepFree] = checkbox('Step-free', edge.step_free);
@@ -2633,7 +4123,7 @@ function openEdgeForm(edge, a, b) {
             sendGraphChange({ action: 'remove_edge', from_code: edge.from, to_code: edge.to }, `Walkway ${edge.from} – ${edge.to} removed.`);
         }
     }, 'danger');
-    showForm('Walkway', [field('Between', ends), facts, stepFreeLabel, field('Direction', direction)], [save, remove, button('Close', closeEditForm)]);
+    showForm('Walkway', [field('Between', ends), facts, stepFreeLabel, field('Direction', direction)], [save, closureButton(walkway), remove, button('Close', closeEditForm)]);
 }
 
 /**
@@ -2828,18 +4318,57 @@ function fail(error) {
     }));
 }
 
+/**
+ * With the map service: the title goes to the main menu (the maps list), and
+ * the back arrow to the page before, or the maps list when the editor was
+ * opened directly.
+ */
+function setupBackNavigation() {
+    const home = '/admin/maps';
+    $('home-link').href = home;
+    $('home-link').title = 'Back to the maps list';
+    $('back-button').hidden = false;
+    $('back-button').addEventListener('click', () => {
+        let cameFromHere = false;
+        try {
+            cameFromHere = document.referrer !== '' && new URL(document.referrer).origin === location.origin;
+        } catch {
+            cameFromHere = false;
+        }
+        if (cameFromHere && history.length > 1) {
+            history.back();
+        } else {
+            location.href = home;
+        }
+    });
+}
+
 renderList();
+checkHoursEveryMinute();
 const packageParam = params.get('package');
 if (service) {
     $('open-folder').hidden = true;
     $('package-name').after($('save-feedback'));
     $('save-note').textContent = 'Every change is saved to the map service automatically.';
-    const back = Object.assign(document.createElement('a'), { href: '/admin/maps', textContent: '← Back to maps', className: 'muted' });
-    $('package-name').before(back);
-    for (const id of ['add-point', 'add-qr', 'add-path', 'edit-graph', 'edits-section']) {
+    setupBackNavigation();
+    for (const id of ['add-point', 'add-qr', 'add-path', 'edit-graph', 'edits-section', 'qr-section', 'closures-section']) {
         $(id).hidden = false;
     }
     $('points-page').href = service.endPointsUrl;
+    setupEditFilter();
+    setupClosureFilter();
+    $('hidden-search').addEventListener('input', (event) => {
+        state.hiddenQuery = event.target.value;
+        renderHiddenList();
+    });
+    $('qr-search').addEventListener('input', (event) => {
+        state.qrQuery = event.target.value;
+        renderCodes();
+    });
+    $('closure-search').addEventListener('input', (event) => {
+        state.closureFilter.query = event.target.value;
+        renderWalkways();
+    });
     loadFromService().then(reloadAll).catch(fail);
 } else if (packageParam) {
     loadFromUrl(packageParam).catch(fail);

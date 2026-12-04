@@ -41,13 +41,13 @@ class MallController extends Controller
         $openShopIds = $directory->openShopIds($publicMall);
         $openShops = Shop::query()
             ->whereIn('shop_id', $openShopIds)
-            ->with(['category', 'units.floor', 'openingHours'])
+            ->with(['category', 'units.floor'])
             ->orderBy('name')
             ->limit(4)
             ->get();
 
         $openShops->each(fn (Shop $shop): Shop => $shop->setAttribute('is_open_now', true)
-            ->setAttribute('closes_at', $openingStatus->closesAt($shop->openingHours, $now, $publicMall->timezone)));
+            ->setAttribute('closes_at', $openingStatus->closesAt($shop->opening_schedule, $now, $publicMall->timezone)));
 
         $listedShopIds = Shop::query()->whereBelongsTo($publicMall)->listed()->pluck('shop_id')->all();
         $floors = $publicMall->floors()->active()

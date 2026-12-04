@@ -67,10 +67,10 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>; use a 
 
 1. Sign in as O and open `CAFE_WS`, then **Shop profile and opening hours** (`CAFE_WS`/profile).
 2. Change the description and click **Save profile**. Expect `The shop profile was saved.` The shop address (slug) does not change.
-3. Set Monday opens `09:00` closes `21:00`; Friday opens `18:00` closes `02:00` with **Next day** ticked; leave Tuesday empty. Click **Save opening hours**.
-4. Set Monday opens `10:00` and leave closes empty, then save.
+3. In **Opening hours** choose **Each day its own hours**. Set Monday Opens 1 `09:00` Closes 1 `21:00`; Friday Opens 1 `18:00` Closes 1 `02:00` (a closing time before the opening time runs past midnight); leave Tuesday empty. Click **Save opening hours**.
+4. Choose **Every day**, set Opens 1 `10:00` and leave Closes 1 empty, then save.
 
-**Expect:** step 3 saves; the public shop page <http://127.0.0.1:8000/malls/niagara-city-mall/shops/cafe-brew> shows Monday 09:00 to 21:00 and Tuesday closed. Step 4 is refused with `Enter both an opening and a closing time...` and nothing changes.
+**Expect:** step 3 saves and says `Now: Mon 09:00–21:00 · Fri 18:00–02:00.`; the public shop page <http://127.0.0.1:8000/malls/niagara-city-mall/shops/cafe-brew> shows Monday 09:00 – 21:00, Friday 18:00 – 02:00 (+1) and Tuesday closed. Step 4 is refused with `Enter both an opening and a closing time, or leave the row empty.` and nothing changes. (Guide 54 tries all five kinds of hours.)
 
 ### 6. Invite staff (O) and accept (new account)
 

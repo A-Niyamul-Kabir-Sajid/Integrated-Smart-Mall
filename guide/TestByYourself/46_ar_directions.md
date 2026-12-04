@@ -70,7 +70,7 @@ adb reverse tcp:8100 tcp:8100
 
 ### Create the data this file needs
 
-1. Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` and open <http://127.0.0.1:8100/admin/checkpoints>. Note the addresses of these two QR codes. Each looks like `http://127.0.0.1:8000/malls/niagara-city-mall/map/qr/<12 letters and digits>`:
+1. Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` open <http://127.0.0.1:8100/admin/maps> and click **QR codes** on the test map. Note the addresses of these two QR codes. Each looks like `http://127.0.0.1:8000/malls/niagara-city-mall/map/qr/<12 letters and digits>`:
    - **G-C02**: "Side corridor, west wall by the lift", floor G, 4 m from the lift.
    - **1-C02**: "Pillar P2 north row, south face", floor 1, 11 m from shop 1-105.
 2. For part B only:
@@ -301,4 +301,4 @@ Date: ____  Tester: ____  Phone and Chrome version: ____  Pass / Fail: ____  Not
 
 ### A revised floor level
 
-As the map administrator at <http://127.0.0.1:8100/admin/maps>, open **Points and paths** on the test map. On floor **1**, add a QR named **Landing** with code **1-C99**, x **7**, y **10**, facing **90**, height **1.4**. Import a revised copy of the setup package for the same mall with floor 1, its nodes and its exported wall codes raised by **1 m**, and publish. Open <http://127.0.0.1:8000/malls/niagara-city-mall/map> as a visitor. In the browser Network panel inspect the embed data response, then find **1-C99** in **qr_codes**. Its printed height must still read 1.4 m and its world z must equal the revised floor elevation plus 1.4 m. The old world elevation is a failure. Automated coverage is in ArDirectionsTest.
+As the map administrator at <http://127.0.0.1:8100/admin/maps>, click **Open 3D editor** on "the test map", copy the map id after `map=` in the address bar and open `http://127.0.0.1:8100/admin/maps/<map id>/end-points` (the **Points and paths** page; the Maps page no longer links it). On floor **1**, add a QR named **Landing** with code **1-C99**, x **7**, y **10**, facing **90**, height **1.4**. Import a revised copy of the setup package for the same mall with floor 1, its nodes and its exported wall codes raised by **1 m**, and publish. Open <http://127.0.0.1:8000/malls/niagara-city-mall/map> as a visitor. In the browser Network panel inspect the embed data response, then find **1-C99** in **qr_codes**. Its printed height must still read 1.4 m and its world z must equal the revised floor elevation plus 1.4 m. The old world elevation is a failure. Automated coverage is in ArDirectionsTest.

@@ -9,7 +9,8 @@ use InvalidArgumentException;
 /**
  * Publishes and unpublishes maps. A mall (mall_ref) has at most one published
  * map: publishing a new one unpublishes the previous one in the same
- * transaction, so the API never shows two or none in between.
+ * transaction, so the API never shows two or none in between. The keys
+ * given the mall's other maps are given the published one too.
  */
 class MapPublisher
 {
@@ -31,8 +32,29 @@ class MapPublisher
                     ->update(['status' => 'draft', 'updated_at' => now()]);
             }
             $this->writeStatus($map, 'published');
+            $this->grantKeysOfTheMall($map);
             $this->checkpoints->syncFromMap($map);
         });
+    }
+
+    /**
+     * The keys given another map of the same mall are given this map too,
+     * so an app keeps its mall's map when a new version is published
+     * (ISM-194, D-030).
+     */
+    private function grantKeysOfTheMall(MallMap $map): void
+    {
+        if ($map->mall_ref === null) {
+            return;
+        }
+        $keyIds = DB::table('api_key_map')
+            ->join('mall_maps', 'mall_maps.id', '=', 'api_key_map.mall_map_id')
+            ->where('mall_maps.mall_ref', $map->mall_ref)
+            ->where('mall_maps.id', '!=', $map->id)
+            ->distinct()
+            ->pluck('api_key_map.api_key_id')
+            ->all();
+        $map->apiKeys()->syncWithoutDetaching($keyIds);
     }
 
     public function unpublish(MallMap $map): void

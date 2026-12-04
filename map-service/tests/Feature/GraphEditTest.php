@@ -151,6 +151,46 @@ class GraphEditTest extends TestCase
         $this->assertSame(20.0, $this->route('node:G-C01', 'node:G-N0002')['total']['length_m']);
     }
 
+    public function test_a_door_facility_qr_spot_or_lift_stop_can_be_removed_anyway_and_undone(): void
+    {
+        $door = $this->change(['action' => 'remove_node', 'node_code' => 'E-G-101', 'force' => true]);
+        $this->assertSame('Remove node E-G-101 with what stands on it', $door->describe());
+        $this->assertNull($door->problem);
+        $this->assertFalse(DB::table('map_nodes')->where('mall_map_id', $this->map->id)->where('node_code', 'E-G-101')->exists());
+        $this->assertSame(1, DB::table('map_shop_entrances')->where('mall_map_id', $this->map->id)->where('unit_code', 'G-101')->count(), 'only the side door is left');
+        $this->assertSame('E-G-101-B', last($this->codes($this->route('node:G-N0002', 'unit:G-101'))));
+
+        $this->change(['action' => 'remove_node', 'node_code' => 'G-F-Toilets-G', 'force' => true]);
+        $this->assertFalse(DB::table('map_facility_anchors')->where('mall_map_id', $this->map->id)->where('facility_name', 'Toilets G')->exists());
+        $this->change(['action' => 'remove_node', 'node_code' => 'G-C01', 'force' => true]);
+        $this->assertFalse(DB::table('map_checkpoint_anchors')->where('mall_map_id', $this->map->id)->where('checkpoint_code', 'G-C01')->exists());
+
+        $lift = DB::table('map_connector_stops')->where('mall_map_id', $this->map->id)->where('map_node_id', DB::table('map_nodes')->where('mall_map_id', $this->map->id)->where('node_code', 'G-X-Central-Lift')->value('id'))->value('map_connector_id');
+        $this->change(['action' => 'remove_node', 'node_code' => 'G-X-Central-Lift', 'force' => true]);
+        $this->assertFalse(DB::table('map_connectors')->where('id', $lift)->exists(), 'a lift with one stop left goes');
+        $this->assertFalse(DB::table('map_edges')->where('mall_map_id', $this->map->id)->where('map_connector_id', $lift)->exists());
+
+        app(MapEditService::class)->deleteGraphEdit($door);
+        $this->assertSame(2, DB::table('map_shop_entrances')->where('mall_map_id', $this->map->id)->where('unit_code', 'G-101')->count(), 'Undo brings the door back');
+        $this->assertSame('E-G-101', last($this->codes($this->route('node:G-N0002', 'unit:G-101'))));
+        $this->assertFalse(DB::table('map_facility_anchors')->where('mall_map_id', $this->map->id)->where('facility_name', 'Toilets G')->exists(), 'other removals stay');
+    }
+
+    public function test_a_node_a_point_joined_stays_even_when_removed_anyway(): void
+    {
+        $point = app(MapEditService::class)->createPoint($this->map, ['kind' => 'node', 'name' => 'Kiosk', 'floor_code' => 'G', 'x' => 10.0, 'y' => 0.0]);
+        $code = DB::table('map_nodes')->where('id', $point->refresh()->map_node_id)->value('node_code');
+        $this->assertNotNull($code);
+
+        try {
+            $this->change(['action' => 'remove_node', 'node_code' => $code, 'force' => true]);
+            $this->fail("Removing {$code} was accepted.");
+        } catch (InvalidArgumentException $error) {
+            $this->assertStringContainsString('point', $error->getMessage());
+        }
+        $this->assertTrue(DB::table('map_nodes')->where('mall_map_id', $this->map->id)->where('node_code', $code)->exists());
+    }
+
     public function test_undoing_a_change_restores_the_graph_and_other_changes_stay(): void
     {
         $removal = $this->change(['action' => 'remove_edge', 'from_code' => 'G-N0001', 'to_code' => 'G-N0002']);
@@ -310,7 +350,9 @@ class GraphEditTest extends TestCase
         $this->assertCount(19, $graph->json('nodes'));
         $this->assertContains([
             'code' => 'E-G-101', 'floor' => 'G', 'type' => 'entrance', 'x' => 20, 'y' => 3, 'z' => 0, 'added' => false, 'holds' => 'is a shop entrance',
-            'name' => null, 'label' => 'Unit G-101 main door', 'what' => 'Shop entrance of unit G-101 (main door)', 'places' => ['node:E-G-101', 'unit:G-101'], 'point_key' => null,
+            'name' => null, 'label' => 'Unit G-101 main door', 'what' => 'Shop entrance of unit G-101 (not linked), main door', 'places' => ['node:E-G-101', 'unit:G-101'], 'point_key' => null, 'edited_at' => null,
+            'visibility' => ['hidden' => false, 'when_closed' => 'hide', 'schedule' => null, 'state' => 'open', 'visible' => true, 'open_now' => true, 'hours' => 'Always on', 'updated_at' => null, 'shop' => null],
+            'entrance' => ['unit_code' => 'G-101', 'main_door' => true, 'shop_id' => null, 'shop_name' => null, 'assignment' => 'unit G-101 (not linked)'],
         ], $graph->json('nodes'));
         $escalator = collect($graph->json('edges'))->firstWhere('to', 'G-X-East-Escalator');
         $this->assertNotNull($escalator);
@@ -323,6 +365,11 @@ class GraphEditTest extends TestCase
             ->assertCreated()->assertJsonPath('data.description', 'Connect G-C01 and G-N0003')->json('data');
         $this->postJson(route('admin.maps.graph.store', $this->map), ['action' => 'remove_node', 'node_code' => 'E-G-101'])
             ->assertUnprocessable()->assertJsonValidationErrors('graph');
+        $this->postJson(route('admin.maps.graph.store', $this->map), ['action' => 'remove_node', 'node_code' => 'E-G-101', 'force' => 'maybe'])
+            ->assertUnprocessable()->assertJsonValidationErrors('force');
+        $forced = $this->postJson(route('admin.maps.graph.store', $this->map), ['action' => 'remove_node', 'node_code' => 'E-G-101', 'force' => true])
+            ->assertCreated()->assertJsonPath('data.description', 'Remove node E-G-101 with what stands on it')->json('data');
+        $this->deleteJson($forced['undo_url'])->assertNoContent();
         $this->postJson(route('admin.maps.graph.store', $this->map), ['action' => 'move_node', 'node_code' => 'G-N0001'])
             ->assertUnprocessable()->assertJsonValidationErrors(['x', 'y']);
         $this->postJson(route('admin.maps.graph.store', $this->map), ['action' => 'teleport'])

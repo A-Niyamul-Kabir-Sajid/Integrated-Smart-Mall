@@ -56,6 +56,21 @@ class ShopDetailTest extends TestCase
             ->assertSee('data-integration="products"', false);
     }
 
+    public function test_a_shop_open_only_once_says_so_instead_of_a_week_of_closed_days(): void
+    {
+        Date::setTestNow(Date::parse('2026-12-11 12:00', 'Asia/Dhaka'));
+        Shop::factory()->for($this->mall)->openingSchedule(['type' => 'once', 'start' => '2026-12-10T09:00', 'end' => '2026-12-12T21:00'])->create(['slug' => 'winter-fair']);
+
+        $this->get($this->url('winter-fair'))
+            ->assertOk()
+            ->assertSee('Open now')
+            ->assertSee('Only 2026-12-10 09:00 – 2026-12-12 21:00. Closed at other times.')
+            ->assertDontSee('aria-current="date"', false);
+
+        Date::setTestNow(Date::parse('2026-12-12 21:00', 'Asia/Dhaka'));
+        $this->get($this->url('winter-fair'))->assertOk()->assertDontSee('Open now');
+    }
+
     public function test_closed_shops_are_shown_as_closed_without_hours_or_location(): void
     {
         Shop::factory()->for($this->mall)->closed()->create(['slug' => 'sports-zone', 'contact_phone' => null]);

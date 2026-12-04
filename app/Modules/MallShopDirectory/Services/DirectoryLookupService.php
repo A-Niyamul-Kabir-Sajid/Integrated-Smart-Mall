@@ -71,4 +71,25 @@ class DirectoryLookupService implements DirectoryLookup
             ->orderBy('unit_code')
             ->get();
     }
+
+    /**
+     * @return array{mall_id: string, name: string, codes: list<string>, schedule: array<string, mixed>|null, timezone: string, version: int}|null
+     */
+    public function mapDetails(string $shopId): ?array
+    {
+        $shop = Shop::query()->with('mall')->find($shopId);
+
+        if ($shop === null) {
+            return null;
+        }
+
+        return [
+            'mall_id' => $shop->mall_id,
+            'name' => $shop->name,
+            'codes' => $this->locationsOf($shopId)->pluck('unit_code')->unique()->values()->all(),
+            'schedule' => $shop->status === ShopStatus::Active ? $shop->opening_schedule : null,
+            'timezone' => $shop->mall->timezone,
+            'version' => (int) $shop->directory_version,
+        ];
+    }
 }

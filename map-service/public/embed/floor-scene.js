@@ -2,12 +2,22 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
+/**
+ * A colour of the theme (decision D-028: theme/indoor.css), or the fallback
+ * when the page does not load the theme or the token is not #rrggbb.
+ */
+function themeColour(token, fallback) {
+    const value = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+    return /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
+}
+
 export async function loadFloorScene(container, url) {
     const floor = (await new GLTFLoader().loadAsync(url)).scene;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xeef3f9);
+    scene.background = new THREE.Color(themeColour('--map-scene', '#120b08'));
+    const routeColour = new THREE.Color(themeColour('--map-walk', '#ff7a2a'));
     scene.add(floor, new THREE.HemisphereLight(0xffffff, 0xb1bfd0, 2));
     const sun = new THREE.DirectionalLight(0xfffaf0, 2);
     sun.position.set(8, 15, 5);
@@ -53,7 +63,7 @@ export async function loadFloorScene(container, url) {
             if (index === 0 || index === path.length - 1) {
                 const pin = new THREE.Mesh(
                     new THREE.SphereGeometry(Math.max(0.25, radius / 135), 12, 8),
-                    new THREE.MeshBasicMaterial({ color: index === 0 ? 0x16814d : 0xc1383c, depthTest: false })
+                    new THREE.MeshBasicMaterial({ color: index === 0 ? 0x22c55e : 0xef4444, depthTest: false })
                 );
                 pin.position.copy(position);
                 pin.renderOrder = 2;
@@ -62,7 +72,7 @@ export async function loadFloorScene(container, url) {
             if (previous && previous.distanceTo(position) > 0.001) {
                 const segment = new THREE.LineCurve3(previous, position);
                 const geometry = new THREE.TubeGeometry(segment, 1, Math.max(0.08, radius / 350), 6, false);
-                const tube = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0x1476ed, depthTest: false }));
+                const tube = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: routeColour, depthTest: false }));
                 tube.renderOrder = 1;
                 overlay.add(tube);
             }
