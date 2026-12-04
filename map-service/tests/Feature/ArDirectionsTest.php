@@ -164,7 +164,7 @@ class ArDirectionsTest extends TestCase
 
     public function test_qr_signs_print_at_the_width_the_map_gives_them(): void
     {
-        $this->actingAs(User::factory()->create())->get(route('admin.checkpoints.index'))
+        $this->actingAs(User::factory()->create())->get(route('admin.maps.qr-codes', $this->map))
             ->assertOk()
             ->assertSee('Print signs at real size')
             ->assertSee('data-width-cm="18"', false)

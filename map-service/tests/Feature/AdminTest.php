@@ -35,7 +35,7 @@ class AdminTest extends TestCase
         $this->putJson("/admin/maps/{$map->id}/annotations", ['annotations' => []])->assertUnauthorized();
     }
 
-    public function test_admin_can_preview_a_private_raw_scan_from_the_maps_page(): void
+    public function test_admin_can_preview_a_private_raw_scan_by_its_address(): void
     {
         Storage::disk('local')->put('scans/Stairs demo.glb', 'scan bytes');
         Storage::disk('local')->put('scans/notes.txt', 'private notes');
@@ -43,7 +43,8 @@ class AdminTest extends TestCase
 
         $this->get($preview)->assertRedirect('/login');
         $this->get($preview.'/model')->assertRedirect('/login');
-        $this->actingAs($this->admin)->get('/admin/maps')->assertSee($preview)->assertDontSee('notes.txt');
+        // The Maps page no longer lists raw scans (ISM-193): maps are imported from a .glb file instead.
+        $this->actingAs($this->admin)->get('/admin/maps')->assertDontSee($preview)->assertDontSee('Raw scans');
         $this->get($preview)->assertOk()->assertSee($preview.'/model');
         $this->get($preview.'/model')->assertOk()->assertHeader('Content-Type', 'model/gltf-binary')->assertStreamedContent('scan bytes');
         $this->get('/admin/scans/Missing.glb')->assertNotFound();
@@ -59,22 +60,17 @@ class AdminTest extends TestCase
         $this->assertAuthenticatedAs($this->admin);
     }
 
-    public function test_the_maps_page_lists_packages_and_imports_one(): void
+    public function test_the_maps_page_no_longer_imports_package_folders(): void
     {
         $root = sys_get_temp_dir().DIRECTORY_SEPARATOR.'ism-root-'.uniqid();
         $this->packageFolder(root: $root);
         config(['mapservice.import_root' => $root]);
 
-        $this->actingAs($this->admin)->get('/admin/maps')->assertOk()->assertSee('sample/package');
-
+        $this->actingAs($this->admin)->get('/admin/maps')->assertOk()->assertDontSee('sample/package')->assertSee('name="model"', false);
+        // Packages from Blender are imported with php artisan map:import; the page takes a .glb file only.
         $this->actingAs($this->admin)->post('/admin/maps/import', ['folder' => 'sample/package', 'name' => 'Sample floor', 'publish' => '1'])
-            ->assertRedirect('/admin/maps')
-            ->assertSessionHas('status', 'Imported “Sample floor”.');
-        $this->assertTrue(MallMap::query()->sole()->isPublished());
-
-        $this->actingAs($this->admin)->post('/admin/maps/import', ['folder' => '../../', 'name' => 'Escape'])
-            ->assertSessionHasErrors(['folder' => 'Choose a package folder from the list.']);
-        $this->assertDatabaseCount('mall_maps', 1);
+            ->assertSessionHasErrors(['model' => 'Choose a .glb file.']);
+        $this->assertDatabaseCount('mall_maps', 0);
     }
 
     public function test_the_viewer_loads_a_map_and_saves_all_annotations(): void
@@ -174,7 +170,8 @@ class AdminTest extends TestCase
 
     public function test_an_admin_creates_a_key_sees_it_once_and_revokes_it(): void
     {
-        $response = $this->actingAs($this->admin)->post('/admin/api-keys', ['name' => 'Smart Mall app', 'abilities' => ['maps:read'], 'expires_in_days' => 30]);
+        $map = MallMap::factory()->create();
+        $response = $this->actingAs($this->admin)->post('/admin/api-keys', ['name' => 'Smart Mall app', 'maps' => [$map->id], 'abilities' => ['maps:read'], 'expires_in_days' => 30]);
         $plain = session('new_key');
 
         $response->assertRedirect('/admin/api-keys');
@@ -190,7 +187,7 @@ class AdminTest extends TestCase
         $this->assertNotNull($key->fresh()->revoked_at);
         $this->withToken($plain)->getJson('/api/v1/maps')->assertUnauthorized();
 
-        $this->actingAs($this->admin)->post('/admin/api-keys', ['name' => 'Bad', 'abilities' => ['admin:all']])->assertSessionHasErrors('abilities.0');
+        $this->actingAs($this->admin)->post('/admin/api-keys', ['name' => 'Bad', 'maps' => [$map->id], 'abilities' => ['admin:all']])->assertSessionHasErrors('abilities.0');
     }
 
     public function test_the_admin_command_creates_and_resets_an_administrator(): void

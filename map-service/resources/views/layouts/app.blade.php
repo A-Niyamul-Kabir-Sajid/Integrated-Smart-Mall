@@ -3,17 +3,17 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="light">
+    <meta name="color-scheme" content="dark">
     <title>{{ $title ?? 'Map service' }} · ISM Map Service</title>
-    {{-- Every page uses the indoor theme (decision D-027). --}}
-    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=1">
+    {{-- Every page uses the indoor theme (decision D-027) in ember colours (D-028). --}}
+    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=5">
+    <script src="{{ asset('theme/admin.js') }}?v=1" defer></script>
 </head>
 <body class="{{ trim('indoor '.($bodyClass ?? '')) }}">
 @auth
 @php
     $sections = [
-        ['route' => 'admin.maps.index', 'active' => ['admin.maps.*', 'admin.scans.*'], 'icon' => 'map', 'label' => 'Maps', 'note' => 'Import, publish and edit'],
-        ['route' => 'admin.checkpoints.index', 'active' => ['admin.checkpoints.*'], 'icon' => 'qr', 'label' => 'QR codes', 'note' => 'Checkpoints and signs'],
+        ['route' => 'admin.maps.index', 'active' => ['admin.maps.*', 'admin.scans.*'], 'icon' => 'map', 'label' => 'Maps', 'note' => 'Import, QR codes, closures'],
         ['route' => 'admin.api-keys.index', 'active' => ['admin.api-keys.*'], 'icon' => 'key', 'label' => 'API keys', 'note' => 'Apps and allowed sites'],
         ['route' => 'docs', 'active' => ['docs'], 'icon' => 'book', 'label' => 'API docs', 'note' => 'Public reference'],
     ];

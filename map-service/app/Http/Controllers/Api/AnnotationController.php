@@ -15,7 +15,8 @@ use Illuminate\Validation\Rule;
 
 /**
  * Signs and advertisements of a published map. Reading needs maps:read;
- * creating, changing and deleting need annotations:write.
+ * creating, changing and deleting need annotations:write. The list holds
+ * only what visitors see now (Availability) unless all=1 is asked for.
  */
 class AnnotationController extends Controller
 {
@@ -28,7 +29,9 @@ class AnnotationController extends Controller
             'floor' => ['nullable', 'string', 'max:20'],
             'unit_code' => ['nullable', 'string', 'max:40'],
             'kind' => ['nullable', Rule::in(Annotation::KINDS)],
+            'all' => ['nullable', 'boolean'],
         ]);
+        $all = (bool) ($filters['all'] ?? false);
 
         $annotations = $mallMap->annotations()
             ->with('mallMap')
@@ -39,7 +42,8 @@ class AnnotationController extends Controller
 
         return response()->json([
             'map_id' => $mallMap->id,
-            'data' => $annotations->map(fn (Annotation $a): array => $this->presenter->annotation($a))->values(),
+            'data' => $annotations->map(fn (Annotation $a): array => $this->presenter->annotation($a))
+                ->filter(fn (array $annotation): bool => $all || $annotation['availability']['visible'])->values(),
         ]);
     }
 

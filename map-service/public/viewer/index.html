@@ -8,9 +8,39 @@
         * { box-sizing: border-box; }
         [hidden] { display: none !important; }
         html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-        #app { display: grid; grid-template-columns: 340px 1fr; height: 100%; }
+        #app { position: relative; display: grid; grid-template-areas: "panel divider map"; grid-template-columns: clamp(25%, var(--panel-width, min(50%, 720px)), 75%) 10px minmax(0, 1fr); height: 100%; }
+        #viewer-sidebar { grid-area: panel; min-width: 0; min-height: 0; }
+        #viewer-sidebar h1 { padding-left: 42px; }
+        .visibility { display: flex; flex-direction: column; gap: 6px; }
+        .visibility .days { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+        .visibility .day-hours { display: grid; grid-template-columns: 70px 1fr; gap: 6px; align-items: start; }
+        .visibility .day-hours > .check { padding-top: 6px; }
+        .visibility .intervals { display: flex; flex-direction: column; gap: 4px; }
+        .visibility .interval, .visibility .interval-head { display: grid; grid-template-columns: 1fr 1fr 28px; gap: 6px; align-items: center; }
+        .visibility .interval-head { font-size: 12px; }
+        .visibility .interval-head.indented { margin-left: 76px; }
+        .visibility .interval > button { padding: 2px 0; }
+        .visibility .more-hours { align-self: flex-start; padding: 2px 8px; font-size: 12px; }
+        .visibility .hours { display: flex; flex-direction: column; gap: 6px; }
+        .visibility-section > summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+        #list li.unseen { opacity: .6; }
+        .home-link { display: inline-flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; border-radius: 10px; }
+        .home-link[href]:hover, .home-link[href]:focus-visible { color: var(--accent, #2563eb); }
+        .home-link[href]:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 3px; }
+        .back-button { width: 32px; height: 32px; padding: 6px; display: grid; place-items: center; flex: none; }
+        .back-button svg { width: 18px; height: 18px; }
+        #app > main { grid-area: map; min-width: 0; min-height: 0; max-width: none; margin: 0; padding: 0; }
+        #app.panel-hidden { grid-template-areas: "map"; grid-template-columns: 1fr; grid-template-rows: 1fr; }
+        #app #toggle-sidebar { position: absolute; z-index: 6; left: 10px; top: 10px; width: 38px; height: 38px; padding: 8px; display: grid; place-items: center; }
+        #toggle-sidebar svg { width: 20px; height: 20px; }
+        #panel-divider { grid-area: divider; display: grid; place-items: center; cursor: col-resize; background: var(--line); touch-action: none; user-select: none; }
+        #panel-divider::after { content: ""; width: 3px; height: 36px; border-radius: 4px; background: var(--muted); }
+        #panel-divider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
         aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
         main { position: relative; overflow: hidden; }
+        .panel-section > summary { cursor: pointer; }
+        .panel-section > summary h2 { display: inline; }
+        .panel-section[open] > summary { margin-bottom: 8px; }
         #canvas-host, canvas { width: 100%; height: 100%; display: block; }
         h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
         h2 { font-size: 12px; margin: 0 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
@@ -38,6 +68,8 @@
         button.link { background: none; border: 0; padding: 0; color: var(--accent); text-align: left; font-weight: 600; }
         button.link:hover { text-decoration: underline; }
         .places { display: flex; flex-wrap: wrap; gap: 4px; }
+        .shop-selector { display: flex; flex-direction: column; gap: 6px; }
+        .shop-selector select { width: 100%; }
         button.chip { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 3px 7px; border-radius: 999px; }
         .stat { background: var(--bg); border-radius: 6px; padding: 6px; text-align: center; }
         .stat b { display: block; font-size: 16px; }
@@ -48,12 +80,39 @@
         #list .swatch { width: 14px; height: 14px; border-radius: 3px; flex: none; border: 1px solid #0006; }
         #list .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         #status { position: absolute; left: 12px; bottom: 12px; background: rgba(255, 255, 255, .9); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); pointer-events: none; max-width: calc(100% - 24px); }
-        #points, #paths, #graph-edits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
-        #points li, #paths li, #graph-edits li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 6px 8px; border-radius: 6px; background: var(--bg); cursor: pointer; }
+        #points, #paths, #graph-edits, #hidden-items, #qr-codes, #closures { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+        #points li, #paths li, #graph-edits li, #hidden-items li, #qr-codes li, #closures li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 6px 8px; border-radius: 6px; background: var(--bg); cursor: pointer; }
         #points .key, #paths .key, #graph-edits .key, .point-new .key { font: 600 14px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--in-point); letter-spacing: .04em; user-select: all; }
-        #points .actions, #paths .actions, #graph-edits .actions { grid-row: span 2; display: flex; gap: 4px; align-items: center; }
-        #points .actions button, #paths .actions button, #graph-edits .actions button { padding: 3px 7px; font-size: 12px; }
+        #points li.open, #paths li.open, #graph-edits li.open, #hidden-items li.open, #qr-codes li.open, #closures li.open { outline: 2px solid var(--accent); outline-offset: -2px; }
+        #points > .edit-form, #paths > .edit-form, #graph-edits > .edit-form, #hidden-items > .edit-form, #qr-codes > .edit-form, #closures > .edit-form { margin: 0 0 4px; }
+        #points:has(> .edit-form:not([hidden])), #paths:has(> .edit-form:not([hidden])), #graph-edits:has(> .edit-form:not([hidden])), #hidden-items:has(> .edit-form:not([hidden])), #qr-codes:has(> .edit-form:not([hidden])), #closures:has(> .edit-form:not([hidden])) { max-height: 70vh; }
+        #points .actions, #paths .actions, #graph-edits .actions, #hidden-items .actions, #qr-codes .actions, #closures .actions { grid-row: span 2; display: flex; gap: 4px; align-items: center; }
+        #points .actions button, #paths .actions button, #graph-edits .actions button, #hidden-items .actions button, #qr-codes .actions button, #closures .actions button { padding: 3px 7px; font-size: 12px; }
+        .actions a.small { padding: 3px 7px; font-size: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); text-decoration: none; white-space: nowrap; }
+        .actions a.small:hover { border-color: var(--accent); }
+        .list-note { margin: 8px 0 0; }
         .warn { color: var(--warn); }
+        #view-gizmo { position: absolute; right: 12px; bottom: 12px; z-index: 4; width: 200px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 9px; background: rgba(255, 255, 255, .94); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 18px rgba(15, 23, 42, .12); }
+        #gizmo-globe { width: 120px; height: 120px; cursor: grab; touch-action: none; border-radius: 50%; }
+        #gizmo-globe:active { cursor: grabbing; }
+        #gizmo-globe:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        #gizmo-bars { display: flex; flex-direction: column; gap: 3px; width: 100%; }
+        #gizmo-bars .gizmo-bar { display: grid; grid-template-columns: 62px 1fr 34px; align-items: center; gap: 5px; margin: 0; font-size: 11px; font-weight: 500; color: var(--muted); }
+        .gizmo-bar b { color: var(--axis); font-weight: 700; }
+        .gizmo-bar output { text-align: right; font-variant-numeric: tabular-nums; color: var(--text, #0f172a); }
+        .gizmo-bar input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: linear-gradient(to right, var(--axis) var(--fill), #e2e8f0 var(--fill)); cursor: pointer; }
+        .gizmo-bar input[type=range]:disabled { cursor: default; opacity: .75; }
+        .gizmo-bar input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 11px; border-radius: 50%; background: #fff; border: 2px solid var(--axis); }
+        .gizmo-bar input[type=range]::-moz-range-thumb { width: 8px; height: 8px; border-radius: 50%; background: #fff; border: 2px solid var(--axis); }
+        #status { max-width: calc(100% - 240px) !important; }
+        #hover-card { position: absolute; z-index: 6; pointer-events: none; max-width: 300px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 18px rgba(15, 23, 42, .14); padding: 8px 11px; font-size: 12px; line-height: 1.45; }
+        #hover-card b { display: block; font-size: 14px; margin-bottom: 2px; }
+        #hover-card span { display: block; color: var(--muted); }
+        #hover-card span:last-child { overflow-wrap: anywhere; }
+        .edit-filter { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
+        .edit-filter input { width: 100%; box-sizing: border-box; }
+        .edit-category { display: flex; gap: 4px; flex-wrap: wrap; }
+        .edit-category button { padding: 3px 10px; font-size: 12px; }
         .edit-form { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--accent); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
         .edit-form [hidden] { display: none; }
         .edit-error { background: var(--in-red-soft); border: 1px solid var(--line); color: var(--danger); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
@@ -72,7 +131,10 @@
         #messages:empty { display: none; }
         #messages { color: var(--warn); font-size: 12px; white-space: pre-wrap; }
         @media (max-width: 800px) {
-            #app { grid-template-columns: 1fr; grid-template-rows: 55% 45%; }
+            #app { grid-template-areas: "map" "divider" "panel"; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 12px clamp(25%, var(--panel-height, 70%), 80%); }
+            #viewer-sidebar h1 { padding-left: 0; }
+            #panel-divider { cursor: row-resize; }
+            #panel-divider::after { width: 36px; height: 3px; }
             #map-controls { grid-template-columns: minmax(0, 1fr); }
             #views { grid-area: 1 / 1; }
             #hint { grid-area: 2 / 1; max-width: 100%; }
@@ -80,7 +142,7 @@
         }
     </style>
     <meta name="color-scheme" content="light">
-    <link rel="stylesheet" href="../theme/indoor.css?v=1">
+    <link rel="stylesheet" href="../theme/indoor.css?v=5">
     <script>
         if (location.protocol === 'file:') {
             document.addEventListener('DOMContentLoaded', () => {
@@ -100,135 +162,210 @@
 </head>
 <body class="indoor">
 <div id="app">
-    <aside>
+    <button id="toggle-sidebar" type="button" aria-expanded="true" aria-controls="viewer-sidebar" aria-label="Hide sidebar" title="Hide sidebar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16"/></svg>
+    </button>
+    <aside id="viewer-sidebar">
         <div>
-            <h1><span class="brand-mark"><svg class="icon" aria-hidden="true" focusable="false"><use href="../theme/icons.svg?v=1#pin"></use></svg></span>ISM Map Viewer</h1>
+            <h1>
+                <button id="back-button" type="button" class="back-button" aria-label="Back" title="Back to the previous page" hidden>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+                </button>
+                <a id="home-link" class="home-link"><span class="brand-mark"><svg class="icon" aria-hidden="true" focusable="false"><use href="../theme/icons.svg?v=1#pin"></use></svg></span>ISM Map Viewer</a>
+            </h1>
             <div class="muted" id="package-name">No map package loaded</div>
         </div>
 
         <section id="authoring-tools">
-            <h2>Add in 3D</h2>
-            <div class="row">
-                <button id="add-sign">＋ Shop sign</button>
-                <button id="add-ad">＋ Advertisement</button>
-            </div>
-            <div class="row" style="margin-top:6px">
-                <button id="add-point" hidden>＋ Point</button>
-                <button id="add-qr" hidden>＋ QR code</button>
-                <button id="add-path" hidden>＋ Path</button>
-                <button id="edit-graph" hidden>✎ Graph</button>
-            </div>
-            <details class="tool-help"><summary>Tool instructions</summary><p class="muted">Click any node, walkway or point to see what it is, its walkways and its name; rename it there. Signs and advertisements: click a wall (flat on it) or the floor (on a stand). Point: click the floor, then say what it is. QR code: click the wall it hangs on. Path: click each corner on the floor, then Finish path. Graph: click a node or a walkway of the navigation graph to move, connect, change or remove it; every change is listed under Graph changes with Edit and Undo. With one floor shown, clicks beside the scan land on that floor's level.</p></details>
+            <details class="panel-section" open>
+                <summary><h2>Add in 3D</h2></summary>
+                <div class="row">
+                    <button id="add-sign">＋ Shop sign</button>
+                    <button id="add-ad">＋ Advertisement</button>
+                </div>
+                <div class="row" style="margin-top:6px">
+                    <button id="add-point" hidden>＋ Point</button>
+                    <button id="add-qr" hidden>＋ QR code</button>
+                    <button id="add-path" hidden>＋ Path</button>
+                    <button id="edit-graph" hidden>✎ Graph</button>
+                </div>
+                <details class="tool-help"><summary>Tool instructions</summary><p class="muted">Click any node, walkway or point to see what it is, its walkways and its name; rename it there. Signs and advertisements: click a wall (flat on it) or the floor (on a stand). Point: click the floor, then say what it is. QR code: click the wall it hangs on. Path: click each corner on the floor, then Finish path. Graph: click a node or a walkway of the navigation graph to move, connect, change or remove it; every change is listed under Graph changes with Edit and Undo. With one floor shown, clicks beside the scan land on that floor's level.</p></details>
+            </details>
         </section>
 
         <section>
-            <h2 id="stats-title">Map package</h2>
-            <div class="row">
-                <button id="open-folder" class="primary">Open package folder…</button>
-                <input id="folder-input" type="file" webkitdirectory multiple hidden>
-            </div>
-            <div class="stats" id="stats" style="margin-top:10px"></div>
+            <details class="panel-section" open>
+                <summary><h2 id="stats-title">Map package</h2></summary>
+                <div class="row">
+                    <button id="open-folder" class="primary">Open package folder…</button>
+                    <input id="folder-input" type="file" webkitdirectory multiple hidden>
+                </div>
+                <div class="stats" id="stats" style="margin-top:10px"></div>
+            </details>
         </section>
 
         <section>
-            <h2>View</h2>
-            <label>Floor
-                <select id="floor-select"></select>
-            </label>
-            <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px">
-                <label class="check"><input type="checkbox" id="show-graph" checked> Navigation graph</label>
-                <label class="check"><input type="checkbox" id="show-points" checked> Points</label>
-                <label class="check"><input type="checkbox" id="show-checkpoints" checked> QR checkpoints</label>
-                <label class="check"><input type="checkbox" id="show-annotations" checked> Signs and advertisements</label>
-                <label class="check"><input type="checkbox" id="unlit" checked> True scan colours (no lighting)</label>
-            </div>
-            <label style="margin-top:8px">Node labels
-                <select id="label-mode">
-                    <option value="names">Names</option>
-                    <option value="codes">Names and codes</option>
-                    <option value="none">None</option>
-                </select>
-            </label>
+            <details class="panel-section" open>
+                <summary><h2>View</h2></summary>
+                <label>Floor
+                    <select id="floor-select"></select>
+                </label>
+                <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px">
+                    <label class="check"><input type="checkbox" id="show-graph" checked> Navigation graph</label>
+                    <label class="check"><input type="checkbox" id="show-points" checked> Points</label>
+                    <label class="check"><input type="checkbox" id="show-checkpoints" checked> QR checkpoints</label>
+                    <label class="check"><input type="checkbox" id="show-annotations" checked> Signs and advertisements</label>
+                    <label class="check" title="Signs, advertisements, shop doors, facilities and points visitors do not see now (hidden, or outside their hours)"><input type="checkbox" id="show-hidden" checked> Show hidden items too</label>
+                    <label class="check" title="Leave everything else out, to find what is hidden"><input type="checkbox" id="only-hidden"> Show only hidden items</label>
+                    <label class="check"><input type="checkbox" id="unlit" checked> True scan colours (no lighting)</label>
+                </div>
+                <label style="margin-top:8px">Node labels
+                    <select id="label-mode">
+                        <option value="names">Names</option>
+                        <option value="codes">Names and codes</option>
+                        <option value="none">None</option>
+                    </select>
+                </label>
+            </details>
         </section>
 
 
 
         <section id="edits-section" hidden>
-            <h2>Points and paths</h2>
-            <div id="edit-error" class="edit-error" hidden></div>
-            <div id="edit-form" class="edit-form" hidden></div>
-            <div id="point-new" class="point-new" hidden></div>
-            <h3 class="sub">Points <span id="points-count" class="muted"></span></h3>
-            <ul id="points"></ul>
-            <h3 class="sub">Paths <span id="paths-count" class="muted"></span></h3>
-            <ul id="paths"></ul>
-            <h3 class="sub">Graph changes <span id="graph-count" class="muted"></span></h3>
-            <ul id="graph-edits"></ul>
-            <p class="muted" style="margin:8px 0 0">Every point and path has a unique key; apps route to a point with <code>point:&lt;key&gt;</code>. <a id="points-page" href="#">Points and paths page</a></p>
+            <details class="panel-section" open>
+                <summary><h2>Map points and edits</h2></summary>
+                <p class="muted" style="margin:0 0 8px"><b>All</b> lists every point on the map, from the scan or added here. <b>Recently edited</b> and <b>Previously edited</b> list what an administrator added or changed, in the last 24 hours or before.</p>
+                <div id="edit-error" class="edit-error" hidden></div>
+                <div id="edit-form" class="edit-form" hidden></div>
+                <div id="point-new" class="point-new" hidden></div>
+                <div id="edit-filter" class="edit-filter">
+                    <input id="edit-search" type="search" placeholder="Search code, key, name, floor, unit…" aria-label="Search map points and edits" autocomplete="off">
+                    <div id="edit-category" class="edit-category" role="group" aria-label="Show"></div>
+                </div>
+                <h3 class="sub">Points <span id="points-count" class="muted"></span></h3>
+                <ul id="points"></ul>
+                <h3 class="sub">Drawn paths <span id="paths-count" class="muted"></span></h3>
+                <ul id="paths"></ul>
+                <h3 class="sub">Graph changes <span id="graph-count" class="muted"></span></h3>
+                <ul id="graph-edits"></ul>
+                <h3 class="sub" id="hidden-title">Hidden from visitors <span id="hidden-count" class="muted"></span></h3>
+                <div class="edit-filter">
+                    <input id="hidden-search" type="search" placeholder="Search hidden signs, ads, doors, facilities, points…" aria-label="Search hidden items" aria-describedby="hidden-title" autocomplete="off">
+                </div>
+                <ul id="hidden-items"></ul>
+                <p class="muted" style="margin:8px 0 0">Every added point and drawn path has a unique key; apps route to a point with <code>point:&lt;key&gt;</code>. <a id="points-page" href="#">Points and paths page</a></p>
+            </details>
         </section>
 
         <section id="editor" hidden>
-            <h2>Selected</h2>
-            <div style="display:flex; flex-direction:column; gap:8px">
-                <div class="grid2">
-                    <label>Kind
-                        <select id="f-kind">
-                            <option value="shop_sign">Shop sign</option>
-                            <option value="advertisement">Advertisement</option>
-                        </select>
-                    </label>
-                    <label>Mount
-                        <select id="f-mount">
-                            <option value="wall">On a wall</option>
-                            <option value="floor">Standing on the floor</option>
-                        </select>
-                    </label>
+            <details class="panel-section" open>
+                <summary><h2>Selected</h2></summary>
+                <div style="display:flex; flex-direction:column; gap:8px">
+                    <div class="grid2">
+                        <label>Kind
+                            <select id="f-kind">
+                                <option value="shop_sign">Shop sign</option>
+                                <option value="advertisement">Advertisement</option>
+                            </select>
+                        </label>
+                        <label>Mount
+                            <select id="f-mount">
+                                <option value="wall">On a wall</option>
+                                <option value="floor">Standing on the floor</option>
+                            </select>
+                        </label>
+                    </div>
+                    <label>Text <input type="text" id="f-text" maxlength="60"></label>
+                    <label>Second line <input type="text" id="f-subtitle" maxlength="80"></label>
+                    <label>Shop unit code (optional) <input type="text" id="f-unit" maxlength="40" placeholder="e.g. G-101"></label>
+                    <div id="f-node-block" class="node-tie" hidden>
+                        <label>Tied to node <span id="v-node" class="muted"></span><select id="f-node" aria-describedby="v-node"></select></label>
+                        <div class="row"><button id="go-node" type="button">Go to node</button></div>
+                    </div>
+                    <details class="visibility-section" open>
+                        <summary>Visitors see it</summary>
+                        <div id="f-visibility"></div>
+                    </details>
+                    <div class="grid2">
+                        <label>Background <input type="color" id="f-background"></label>
+                        <label>Text colour <input type="color" id="f-color"></label>
+                    </div>
+                    <label>Width <span id="v-width" class="muted"></span><input type="range" id="f-width" min="0.2" max="6" step="0.05"></label>
+                    <label>Height <span id="v-lift" class="muted"></span><input type="range" id="f-lift" min="-2" max="4" step="0.05"></label>
+                    <label>Facing (yaw) <span id="v-yaw" class="muted"></span><input type="range" id="f-yaw" min="0" max="359" step="1"></label>
+                    <div class="row">
+                        <button id="face-camera">Face me</button>
+                        <button id="move">Move…</button>
+                        <button id="pick-image">Image…</button>
+                        <button id="clear-image">No image</button>
+                        <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                    </div>
+                    <div class="row">
+                        <button id="annotation-done" type="button" class="primary">Done</button>
+                        <button id="duplicate">Duplicate</button>
+                        <button id="delete" class="danger">Delete</button>
+                    </div>
+                    <div class="muted" id="f-where"></div>
                 </div>
-                <label>Text <input type="text" id="f-text" maxlength="60"></label>
-                <label>Second line <input type="text" id="f-subtitle" maxlength="80"></label>
-                <label>Shop unit code (optional) <input type="text" id="f-unit" maxlength="40" placeholder="e.g. G-101"></label>
-                <div class="grid2">
-                    <label>Background <input type="color" id="f-background"></label>
-                    <label>Text colour <input type="color" id="f-color"></label>
-                </div>
-                <label>Width <span id="v-width" class="muted"></span><input type="range" id="f-width" min="0.2" max="6" step="0.05"></label>
-                <label>Height <span id="v-lift" class="muted"></span><input type="range" id="f-lift" min="-2" max="4" step="0.05"></label>
-                <label>Facing (yaw) <span id="v-yaw" class="muted"></span><input type="range" id="f-yaw" min="0" max="359" step="1"></label>
-                <div class="row">
-                    <button id="face-camera">Face me</button>
-                    <button id="move">Move…</button>
-                    <button id="pick-image">Image…</button>
-                    <button id="clear-image">No image</button>
-                    <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-                </div>
-                <div class="row">
-                    <button id="duplicate">Duplicate</button>
-                    <button id="delete" class="danger">Delete</button>
-                </div>
-                <div class="muted" id="f-where"></div>
-            </div>
+            </details>
         </section>
 
         <section>
-            <h2>Signs and advertisements <span id="count" class="muted"></span></h2>
-            <ul id="list"></ul>
-            <div class="row" style="margin-top:10px">
-                <button id="save">Save annotations…</button>
-                <button id="load">Open annotations…</button>
-                <input id="annotations-input" type="file" accept="application/json,.json" hidden>
-            </div>
-            <div id="save-feedback">
-                <p class="muted" style="margin:8px 0 0" id="save-note">Changes are also kept in this browser automatically.</p>
-                <div id="save-conflict" hidden>
-                    <button id="keep-local">Keep my conflicting edits</button>
-                    <button id="use-remote">Use saved edits for conflicts</button>
+            <details class="panel-section" open>
+                <summary><h2>Signs and advertisements <span id="count" class="muted"></span></h2></summary>
+                <div class="edit-filter">
+                    <input id="sign-search" type="search" placeholder="Search text, unit, node, floor…" aria-label="Search signs and advertisements" autocomplete="off">
+                    <div class="row">
+                        <div id="sign-kind" class="edit-category" role="group" aria-label="Show"></div>
+                        <select id="sign-floor" aria-label="Floor"><option value="">All floors</option></select>
+                    </div>
                 </div>
-                <button id="retry-save" hidden>Retry save</button>
-                <button id="recover-draft" hidden>Restore unsaved edits</button>
-            </div>
-            <div id="messages" role="status"></div>
+                <ul id="list"></ul>
+                <div class="row" style="margin-top:10px">
+                    <button id="save">Save annotations…</button>
+                    <button id="load">Open annotations…</button>
+                    <input id="annotations-input" type="file" accept="application/json,.json" hidden>
+                </div>
+                <div id="save-feedback">
+                    <p class="muted" style="margin:8px 0 0" id="save-note">Changes are also kept in this browser automatically.</p>
+                    <div id="save-conflict" hidden>
+                        <button id="keep-local">Keep my conflicting edits</button>
+                        <button id="use-remote">Use saved edits for conflicts</button>
+                    </div>
+                    <button id="retry-save" hidden>Retry save</button>
+                    <button id="recover-draft" hidden>Restore unsaved edits</button>
+                </div>
+                <div id="messages" role="status"></div>
+            </details>
+        </section>
+
+        <section id="qr-section" hidden>
+            <details class="panel-section" open>
+                <summary><h2>QR codes <span id="qr-count" class="muted"></span></h2></summary>
+                <div id="qr-error" class="edit-error" hidden></div>
+                <div class="edit-filter">
+                    <input id="qr-search" type="search" placeholder="Search code, place, floor…" aria-label="Search QR codes" autocomplete="off">
+                </div>
+                <ul id="qr-codes"></ul>
+                <p class="muted list-note">Click a code to go to it. <b>Page</b> opens one code to print, download, rename or colour it. <a id="qr-page" href="#" target="_blank" rel="noopener">QR codes page</a>: check new and moved signs, retire or give a code a new address.</p>
+            </details>
+        </section>
+
+        <section id="closures-section" hidden>
+            <details class="panel-section" open>
+                <summary><h2>Closures <span id="closures-count" class="muted"></span></h2></summary>
+                <p class="muted" style="margin:0 0 8px">Close a walkway, lift or escalator for a while: routes go around it at once. Reopen it when it is clear.</p>
+                <div id="closure-error" class="edit-error" hidden></div>
+                <div class="edit-filter">
+                    <input id="closure-search" type="search" placeholder="Search node, name, floor, lift, reason…" aria-label="Search walkways" autocomplete="off">
+                    <div id="closure-filter" class="edit-category" role="group" aria-label="Show"></div>
+                </div>
+                <ul id="closures"></ul>
+                <p class="muted list-note"><a id="closures-page" href="#" target="_blank" rel="noopener">Closures page</a></p>
+            </details>
         </section>
     </aside>
+    <div id="panel-divider" role="separator" tabindex="0" aria-label="Resize sidebar" aria-controls="viewer-sidebar" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75" aria-valuenow="50" title="Drag or use arrow keys to resize"></div>
 
     <main>
         <div id="canvas-host"></div>
@@ -237,10 +374,16 @@
                 <button id="view-3d">3D</button>
                 <button id="view-top">Top</button>
                 <button id="view-fit">Fit</button>
+                <button id="view-raw" type="button" aria-pressed="false" title="Show the 3D model alone, without the graph, points, QR codes, signs and labels">Raw map</button>
             </div>
             <div id="hint"></div>
         </div>
         <div id="status">Drag to orbit · right-drag to pan · scroll to zoom</div>
+        <div id="hover-card" role="tooltip" hidden></div>
+        <div id="view-gizmo" role="group" aria-label="View direction">
+            <canvas id="gizmo-globe" width="120" height="120" tabindex="0" aria-label="Navigation globe: drag to turn the view, click an axis to look from it, arrow keys turn by 15°"></canvas>
+            <div id="gizmo-bars"></div>
+        </div>
         <div id="overlay">
             <div class="card">
                 <h1 style="margin-bottom:10px">ISM Map Viewer</h1>
@@ -249,6 +392,7 @@
         </div>
     </main>
 </div>
-<script type="module" src="./viewer.js?v=5"></script>
+<script src="./sidebar.js?v=1"></script>
+<script type="module" src="./viewer.js?v=13"></script>
 </body>
 </html>

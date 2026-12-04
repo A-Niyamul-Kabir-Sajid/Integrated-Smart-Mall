@@ -1,31 +1,42 @@
 /*
- * The visitor's embedded map (ISM-64) in the indoor look (decision D-027):
- * white rounded panels with soft shadows, a searchable directory beside the
- * map, and floating white controls over it. The colour tokens come from
+ * The visitor's embedded map (ISM-64) in the indoor layout (decision D-027)
+ * and ember colours (decision D-028): dark rounded panels over a glowing
+ * near-black page, a searchable directory beside the map, floating dark
+ * controls over it and the route in orange. The colour tokens come from
  * theme/indoor.css; the fallbacks keep the page usable without it.
  */
 :root {
-    --bg: var(--in-bg, #eef3f9);
-    --panel: var(--in-surface, #ffffff);
-    --panel-2: var(--in-surface-2, #f6f9fd);
-    --line: var(--in-line, #dfe6ef);
-    --line-strong: var(--in-line-strong, #c8d4e3);
-    --text: var(--in-text, #0f172a);
-    --ink: var(--in-ink, #0b2a5b);
-    --muted: var(--in-muted, #56657c);
-    --accent: var(--in-primary, #2563eb);
-    --accent-strong: var(--in-primary-strong, #1d4ed8);
-    --accent-soft: var(--in-primary-soft, #e8f0fe);
-    --accent-line: var(--in-primary-line, #a9c5fb);
-    --shadow: var(--in-shadow, 0 1px 2px rgba(15, 23, 42, .05), 0 6px 18px rgba(15, 23, 42, .06));
-    --float: var(--in-shadow-float, 0 2px 4px rgba(15, 23, 42, .06), 0 10px 28px rgba(15, 23, 42, .14));
-    --map-bg: var(--map-scene, #eef3f9);
-    --route: #2563eb; --walk: #c3cfdd; --closed: #dc2626;
-    --shop: #16a34a; --facility: #ea580c; --qr: #1d4ed8; --lift: #7c3aed;
+    --bg: var(--in-bg, #0c0705);
+    --backdrop: var(--in-backdrop, #0c0705);
+    --panel: var(--in-surface, #1a110d);
+    --panel-2: var(--in-surface-2, #23160f);
+    --card: var(--in-card, rgba(30, 19, 14, .74));
+    --sheen: var(--in-sheen, linear-gradient(transparent, transparent));
+    --line: var(--in-line, #3a261b);
+    --line-strong: var(--in-line-strong, #573826);
+    --text: var(--in-text, #f2e4da);
+    --ink: var(--in-ink, #fff3ea);
+    --muted: var(--in-muted, #bba395);
+    --accent: var(--in-primary, #f05a14);
+    --accent-strong: var(--in-primary-strong, #ff9447);
+    --accent-soft: var(--in-primary-soft, #3b190b);
+    --accent-line: var(--in-primary-line, #8c3d16);
+    --gradient: var(--in-gradient, #f05a14);
+    --gradient-hover: var(--in-gradient-hover, #ff7a2a);
+    --glow: var(--in-glow-accent, none);
+    --shadow: var(--in-shadow, 0 1px 2px rgba(0, 0, 0, .35), 0 8px 24px rgba(0, 0, 0, .3));
+    --float: var(--in-shadow-float, 0 2px 6px rgba(0, 0, 0, .4), 0 14px 36px rgba(0, 0, 0, .5));
+    --map-bg: var(--map-scene, #120b08);
+    /* The plan's outline and labels sit on the dark floor with a dark halo. */
+    --halo: var(--map-casing, #140b07);
+    --route: var(--map-walk, #ff7a2a); --walk: #5a3a2b; --closed: var(--map-closed, #f87171);
+    --shop: var(--map-shop, #4ade80); --facility: var(--map-facility, #facc15); --qr: var(--map-qr, #60a5fa); --lift: var(--map-lift, #a78bfa);
+    --endpoint: var(--map-point, #f0a0ff);
+    color-scheme: dark;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Bengali", sans-serif; }
+html, body { margin: 0; height: 100%; background: var(--backdrop); background-color: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Bengali", sans-serif; }
 button, select, input { font: inherit; }
 button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible, .map:focus-visible, svg .hop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -33,9 +44,9 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .app { display: flex; flex-direction: column; height: 100%; padding: 10px; gap: 10px; }
 
 /* Top bar: the map's name and the destination search. */
-.mast { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+.mast { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; background: var(--sheen), var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
 .title { display: flex; align-items: center; gap: 11px; min-width: 0; }
-.mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: linear-gradient(145deg, #2f74f0, #1d4ed8); color: #fff; flex: none; box-shadow: 0 4px 12px rgba(37, 99, 235, .3); }
+.mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: var(--gradient); color: #fff; flex: none; box-shadow: var(--glow); }
 .mark svg, .search svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .mark svg { width: 20px; height: 20px; }
 .eyebrow { display: block; font-size: 12px; color: var(--muted); }
@@ -46,23 +57,23 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .search input:focus { background: var(--panel); border-color: var(--accent); }
 
 .workspace { display: grid; grid-template-columns: clamp(220px, 27%, 300px) minmax(0, 1fr); flex: 1; min-height: 0; gap: 10px; }
-.sidebar, .canvas-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); min-height: 0; }
+.sidebar, .canvas-panel { background: var(--sheen), var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); min-height: 0; }
 
 /* Sidebar: the directory as tiles, then From, To and the route buttons. */
 .sidebar { overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
 .sidebar summary { font-size: 15px; font-weight: 650; color: var(--ink); cursor: pointer; padding: 2px 0; }
 #directory { display: grid; gap: 6px; max-height: 34vh; overflow: auto; margin: 10px 0 0; padding: 1px; color: var(--muted); }
-#directory button { text-align: left; background: var(--panel); border: 1px solid var(--line); color: var(--text); border-radius: 12px; padding: 9px 11px; cursor: pointer; font-weight: 500; }
-#directory button:hover { background: var(--panel-2); border-color: var(--line-strong); }
-#directory button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-strong); box-shadow: inset 3px 0 0 var(--accent); }
+#directory button { text-align: left; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 12px; padding: 9px 11px; cursor: pointer; font-weight: 500; }
+#directory button:hover { background: var(--accent-soft); border-color: var(--line-strong); }
+#directory button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-strong); }
 .ask { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); min-width: 0; }
 .field select { font-size: 14px; color: var(--text); padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); width: 100%; min-width: 0; }
 .check { display: flex; align-items: center; gap: 8px; color: var(--text); }
 .check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
 .actions-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.go { flex: 1; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 10px; padding: 9px 16px; cursor: pointer; }
-.go:hover { background: var(--accent-strong); }
+.go { flex: 1; font-weight: 600; color: #fff; background: var(--gradient); border: 0; border-radius: 10px; padding: 9px 16px; cursor: pointer; box-shadow: var(--glow); }
+.go:hover { background: var(--gradient-hover); }
 .go:disabled { opacity: .6; cursor: default; }
 .ar { font-weight: 600; color: var(--accent-strong); background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 10px; padding: 8px 14px; cursor: pointer; }
 .ar:disabled { opacity: .6; cursor: default; }
@@ -73,7 +84,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .summary:not(:empty)::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--route); flex: none; }
 .summary.error { color: var(--closed); font-weight: 500; }
 .summary.error::before { background: var(--closed); }
-.summary a { color: var(--accent); }
+.summary a { color: var(--accent-strong); }
 .body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .mapbox { position: relative; flex: 1; min-height: 0; background: var(--map-bg); }
 .map { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; background: var(--map-bg); }
@@ -82,7 +93,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .floors { position: absolute; top: 12px; left: 12px; right: 120px; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
 .floors button { pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 6px 13px; box-shadow: var(--float); color: var(--text); font-weight: 600; cursor: pointer; }
 .floors button:hover { border-color: var(--accent-line); }
-.floors button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.floors button[aria-selected="true"] { background: var(--gradient); border-color: var(--accent); color: #fff; }
 .floors button.on-route::after { content: " •"; }
 .modes { position: absolute; top: 12px; right: 12px; z-index: 2; display: flex; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--float); }
 .modes button { background: transparent; border: 0; border-radius: 9px; padding: 6px 12px; font-weight: 650; color: var(--muted); cursor: pointer; }
@@ -104,24 +115,28 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .steps li:last-child { border-bottom: 0; }
 .steps li .meta { color: var(--muted); font-size: 12px; }
 .steps li.connector { font-weight: 600; }
-.steps li.connector::before { background: #efe7fe; color: var(--lift); }
+.steps li.connector::before { background: rgba(167, 139, 250, .18); color: var(--lift); }
 .steps:empty { padding: 12px 16px; }
 .steps:empty::before { content: attr(data-empty); color: var(--muted); }
 .unavailable { display: grid; place-content: center; height: 100%; text-align: center; color: var(--muted); padding: 16px; }
 
+/* The plan picture (cream floor, slate walls) graded to the dark page: a warm floor just lighter than the
+   page and walls a little lighter again. */
+svg image { filter: invert(.86) contrast(.45) brightness(.36) sepia(1) saturate(1.8) hue-rotate(-8deg); }
 svg .walk { stroke: var(--walk); stroke-width: .35; stroke-linecap: round; fill: none; }
 svg .walk.closed { stroke: var(--closed); stroke-dasharray: .6 .5; }
-svg .route { stroke: var(--route); stroke-width: .7; stroke-linecap: round; stroke-linejoin: round; fill: none; }
-svg .place { stroke: #fff; stroke-width: .12; }
+svg .route { stroke: var(--route); stroke-width: .7; stroke-linecap: round; stroke-linejoin: round; fill: none; filter: drop-shadow(0 0 .35px rgba(255, 106, 31, .75)); }
+svg .place { stroke: var(--halo); stroke-width: .12; }
 svg .place.entrance { fill: var(--shop); }
 svg .place.facility { fill: var(--facility); }
 svg .place.checkpoint { fill: var(--qr); }
 svg .place.connector { fill: var(--lift); }
-svg .place.endpoint { fill: #c026d3; }
-svg .label { font-size: .9px; fill: var(--text); paint-order: stroke; stroke: #fff; stroke-width: .25px; }
-svg .marker-start { fill: #16a34a; stroke: #fff; stroke-width: .2; }
-svg .marker-end { fill: #dc2626; stroke: #fff; stroke-width: .2; }
-svg .hop { fill: var(--lift); font-size: .9px; font-weight: 700; cursor: pointer; paint-order: stroke; stroke: #fff; stroke-width: .3px; }
+svg .place.endpoint { fill: var(--endpoint); }
+svg .label { font-size: .9px; fill: var(--text); paint-order: stroke; stroke: var(--halo); stroke-width: .25px; }
+svg .label.closed { fill: var(--muted, #6b7280); font-style: italic; }
+svg .marker-start { fill: #22c55e; stroke: var(--halo); stroke-width: .2; }
+svg .marker-end { fill: #ef4444; stroke: var(--halo); stroke-width: .2; }
+svg .hop { fill: var(--lift); font-size: .9px; font-weight: 700; cursor: pointer; paint-order: stroke; stroke: var(--halo); stroke-width: .3px; }
 
 @media (max-width: 640px) {
     .app { height: auto; min-height: 100%; padding: 8px; gap: 8px; }

@@ -59,7 +59,7 @@ class DirectoryService
         };
 
         $page = $query
-            ->with(['category', 'units.floor', 'openingHours'])
+            ->with(['category', 'units.floor'])
             ->orderBy('shop_id')
             ->paginate($perPage)
             ->withQueryString();
@@ -80,9 +80,8 @@ class DirectoryService
 
         return $this->listedShops($mall)
             ->where('status', ShopStatus::Active->value)
-            ->with('openingHours')
-            ->get(['shop_id'])
-            ->filter(fn (Shop $shop): bool => $this->openingStatus->isOpenAt($shop->openingHours, $now, $mall->timezone))
+            ->get(['shop_id', 'opening_schedule'])
+            ->filter(fn (Shop $shop): bool => $this->openingStatus->isOpenAt($shop->opening_schedule, $now, $mall->timezone))
             ->pluck('shop_id')
             ->values()
             ->all();
@@ -127,7 +126,7 @@ class DirectoryService
 
         foreach ($shops as $shop) {
             $shop->setAttribute('is_open_now', $shop->status === ShopStatus::Active
-                && $this->openingStatus->isOpenAt($shop->openingHours, $now, $mall->timezone));
+                && $this->openingStatus->isOpenAt($shop->opening_schedule, $now, $mall->timezone));
         }
     }
 }

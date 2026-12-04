@@ -15,7 +15,6 @@ use App\Modules\MallShopDirectory\Models\Floor;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\MallShopDirectory\Models\ShopCategory;
-use App\Modules\MallShopDirectory\Models\ShopOpeningHour;
 use App\Modules\MallShopDirectory\Models\ShopUnit;
 use App\Modules\ProductsCatalogue\Models\Product;
 use App\Modules\ProductsCatalogue\Models\ProductCategory;
@@ -99,9 +98,7 @@ trait BuildsAssistantMall
             ShopUnit::factory()->for($shop)->create(['floor_id' => $floor->getKey(), 'unit_code' => $unit]);
         }
 
-        ShopOpeningHour::query()->insert(array_map(fn (int $weekday): array => [
-            'shop_id' => $shop->getKey(), 'weekday' => $weekday, 'interval_no' => 1, 'opens_at' => $hours[0], 'closes_at' => $hours[1], 'closes_next_day' => false,
-        ], range(1, 7)));
+        $shop->forceFill(['opening_schedule' => ['type' => 'daily', 'opens' => $hours[0], 'closes' => $hours[1]]])->save();
 
         return $shop;
     }

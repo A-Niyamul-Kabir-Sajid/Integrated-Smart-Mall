@@ -36,22 +36,18 @@ class MallHomeTest extends TestCase
 
         $this->mall = Mall::factory()->create(['name' => 'Harbour Mall', 'slug' => 'harbour-mall']);
         $this->ground = Floor::factory()->create(['mall_id' => $this->mall->getKey(), 'code' => 'G', 'name' => 'Ground Floor', 'sort_order' => 0]);
-        $this->cafe = $this->shopAt('Harbour Cafe', 'G-01', ['08:00', '23:00', false]);
-        $this->shopAt('All Night Pharmacy', 'G-02', ['00:00', '00:00', true]);
+        $this->cafe = $this->shopAt('Harbour Cafe', 'G-01', ['type' => 'daily', 'opens' => '08:00', 'closes' => '23:00']);
+        $this->shopAt('All Night Pharmacy', 'G-02', ['type' => 'always']);
         $this->shopAt('Weekend Books', 'G-03', null);
     }
 
     /**
-     * @param  array{0: string, 1: string, 2: bool}|null  $hours  opening every day, or never
+     * @param  array<string, mixed>|null  $schedule  opening hours in the shared format, or none (closed)
      */
-    private function shopAt(string $name, string $unitCode, ?array $hours): Shop
+    private function shopAt(string $name, string $unitCode, ?array $schedule): Shop
     {
-        $shop = Shop::factory()->create(['mall_id' => $this->mall->getKey(), 'name' => $name]);
+        $shop = Shop::factory()->openingSchedule($schedule)->create(['mall_id' => $this->mall->getKey(), 'name' => $name]);
         ShopUnit::factory()->create(['shop_id' => $shop->getKey(), 'floor_id' => $this->ground->getKey(), 'unit_code' => $unitCode]);
-
-        foreach ($hours === null ? [] : range(1, 7) as $weekday) {
-            $shop->openingHours()->create(['weekday' => $weekday, 'interval_no' => 1, 'opens_at' => $hours[0], 'closes_at' => $hours[1], 'closes_next_day' => $hours[2]]);
-        }
 
         return $shop;
     }

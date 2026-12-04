@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * One change an administrator made to a map's navigation graph (ISM-114).
@@ -24,19 +25,20 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $to_code
  * @property array<string, mixed>|null $data
  * @property string|null $problem
+ * @property Carbon|null $edited_at When an administrator last added or changed it (not touched by rebuilds)
  */
 class MapGraphEdit extends Model
 {
     public const ACTIONS = ['move_node', 'remove_node', 'connect', 'edit_edge', 'remove_edge'];
 
-    protected $fillable = ['mall_map_id', 'key', 'sequence', 'action', 'node_code', 'from_code', 'to_code', 'data', 'problem'];
+    protected $fillable = ['mall_map_id', 'key', 'sequence', 'action', 'node_code', 'from_code', 'to_code', 'data', 'problem', 'edited_at'];
 
     /**
      * @return array<string, string>
      */
     protected function casts(): array
     {
-        return ['data' => 'array', 'sequence' => 'integer'];
+        return ['data' => 'array', 'sequence' => 'integer', 'edited_at' => 'datetime'];
     }
 
     /**
@@ -48,7 +50,7 @@ class MapGraphEdit extends Model
 
         return match ($this->action) {
             'move_node' => sprintf('Move node %s to x %.2f, y %.2f', $this->node_code, $data['x'] ?? 0, $data['y'] ?? 0),
-            'remove_node' => "Remove node {$this->node_code}",
+            'remove_node' => "Remove node {$this->node_code}".(! empty($data['force']) ? ' with what stands on it' : ''),
             'connect' => "Connect {$this->from_code} and {$this->to_code}".(! empty($data['one_way']) ? ' (one way)' : '').(($data['step_free'] ?? true) ? '' : ' (not step-free)'),
             'edit_edge' => "Change the walkway {$this->from_code} – {$this->to_code}: ".implode(', ', array_filter([
                 isset($data['step_free']) ? ($data['step_free'] ? 'step-free' : 'not step-free') : null,

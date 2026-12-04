@@ -29,12 +29,12 @@ class MapPageDirectory
         $openShopIds = $this->directory->openShopIds($mall);
 
         $shops = Shop::query()->whereBelongsTo($mall)->listed()
-            ->with(['category', 'openingHours', 'units' => fn ($units) => $units->where('status', '!=', 'archived')->with('floor')->orderBy('unit_code')])
+            ->with(['category', 'units' => fn ($units) => $units->where('status', '!=', 'archived')->with('floor')->orderBy('unit_code')])
             ->orderBy('name')
             ->get()
             ->each(fn (Shop $shop): Shop => $shop
                 ->setAttribute('is_open_now', in_array($shop->getKey(), $openShopIds, true))
-                ->setAttribute('closes_at', $this->openingStatus->closesAt($shop->openingHours, $now, $mall->timezone)));
+                ->setAttribute('closes_at', $this->openingStatus->closesAt($shop->opening_schedule, $now, $mall->timezone)));
 
         $floors = $mall->floors()->active()->get()->sortByDesc('sort_order')->values()
             ->each(fn (Floor $floor): Floor => $floor->setAttribute('listed_shops_count', $shops->filter(fn (Shop $shop): bool => $shop->units->contains('floor_id', $floor->getKey()))->count()));

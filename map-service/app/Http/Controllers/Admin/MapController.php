@@ -6,12 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Annotation;
 use App\Models\MallMap;
 use App\Services\AnnotationStore;
+use App\Services\GlbImporter;
 use App\Services\MapPublisher;
-use App\Services\PackageImporter;
 use App\Services\PackagePresenter;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -21,35 +23,44 @@ use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Administrators import map packages, publish them to the API and edit their
- * signs and advertisements in the 3D viewer.
+ * Administrators import maps from .glb scans, rename, publish and delete them,
+ * and edit their signs and advertisements in the 3D viewer.
  */
 class MapController extends Controller
 {
+    /** The largest .glb the Maps page accepts, in kilobytes (PHP's upload limits must allow it too). */
+    public const MAX_UPLOAD_KB = 65536;
+
     public function __construct(
-        private PackageImporter $importer,
+        private GlbImporter $glb,
         private PackagePresenter $presenter,
         private AnnotationStore $store,
         private MapPublisher $publisher,
     ) {}
 
-    public function index(): View
+    /**
+     * The imported maps, newest first, narrowed by ?q= to those whose name,
+     * id or mall slug contains it.
+     */
+    public function index(Request $request): View
     {
-        $maps = MallMap::query()->withCount(['annotations', 'nodes', 'checkpointAnchors', 'endPoints', 'paths', 'graphEdits', 'nodeNames'])->latest()->get();
-        $published = $maps->filter(fn (MallMap $map): bool => $map->isPublished() && $map->mall_ref !== null)->keyBy('mall_ref');
-        $packages = $this->importer->availablePackages();
+        $search = trim((string) $request->query('q', ''));
+        $all = MallMap::query()->withCount(['annotations', 'nodes', 'checkpointAnchors', 'endPoints', 'paths', 'graphEdits', 'nodeNames'])->latest()->get();
+        $maps = $search === '' ? $all : $all->filter(fn (MallMap $map): bool => Str::contains($map->name.' '.$map->id.' '.$map->mall_ref, $search, ignoreCase: true))->values();
+        $published = $all->filter(fn (MallMap $map): bool => $map->isPublished() && $map->mall_ref !== null)->keyBy('mall_ref');
 
         return view('admin.maps.index', [
             'maps' => $maps,
+            'total' => $all->count(),
+            'search' => $search,
             'walkways' => $this->walkwayCounts(),
             'replaces' => $maps->mapWithKeys(fn (MallMap $map): array => [
                 $map->id => $map->mall_ref !== null && ! $map->isPublished() ? $published->get($map->mall_ref)?->name : null,
             ]),
-            'mallRefs' => $maps->pluck('mall_ref')->filter()->unique()->sort()->values(),
-            'packages' => $packages,
-            'scans' => $this->scanNames(),
-            'suggestedName' => $packages === [] ? '' : Str::headline(explode('/', $packages[0])[0]),
-            'importRoot' => config('mapservice.import_root'),
+            'mallRefs' => $all->pluck('mall_ref')->filter()->unique()->sort()->values(),
+            'recipients' => $this->recipients(),
+            'mallNames' => $this->mallNames(),
+            'maxUploadMb' => intdiv(self::MAX_UPLOAD_KB, 1024),
         ]);
     }
 
@@ -79,22 +90,48 @@ class MapController extends Controller
         ]);
     }
 
+    /**
+     * Import a raw .glb scan chosen in the file picker as a draft map
+     * (ISM-193, D-030). Blender packages are imported with map:import.
+     */
     public function import(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'folder' => ['required', 'string', 'max:300'],
-            'name' => ['required', 'string', 'max:120'],
-            'mall_ref' => ['nullable', 'string', 'max:100', 'regex:'.MapPublisher::MALL_REF_PATTERN],
-            'publish' => ['nullable', 'boolean'],
-        ], ['mall_ref.regex' => MapPublisher::MALL_REF_MESSAGE]);
+            'model' => ['required', 'file', 'max:'.self::MAX_UPLOAD_KB, function (string $attribute, mixed $file, Closure $fail): void {
+                if ($file instanceof UploadedFile && strtolower($file->getClientOriginalExtension()) !== 'glb') {
+                    $fail('Choose a .glb file.');
+                }
+            }],
+            'name' => ['required', 'string', 'max:120', Rule::unique('mall_maps', 'name')],
+        ], [
+            'model.required' => 'Choose a .glb file.',
+            'model.max' => 'The file is larger than '.intdiv(self::MAX_UPLOAD_KB, 1024).' MB.',
+            'model.uploaded' => 'The file did not arrive: it may be larger than the server accepts ('.ini_get('upload_max_filesize').').',
+            'name.unique' => 'Another map already has this name.',
+        ]);
 
         try {
-            $map = $this->importer->import($this->importer->resolveFromImportRoot($data['folder']), $data['name'], (bool) ($data['publish'] ?? false), $data['mall_ref'] ?? null);
+            $map = $this->glb->import($data['model'], trim($data['name']));
         } catch (InvalidArgumentException $error) {
-            return back()->withErrors(['folder' => $error->getMessage()])->withInput();
+            return back()->withErrors(['model' => $error->getMessage()])->withInput();
         }
 
-        return redirect()->route('admin.maps.index')->with('status', "Imported “{$map->name}”.");
+        return redirect()->route('admin.maps.index')->with('status', "Imported “{$map->name}” as a draft. Open it in the 3D editor to draw its walkways.");
+    }
+
+    /**
+     * Rename a map. Names are unique, so administrators can tell maps apart.
+     */
+    public function rename(Request $request, MallMap $mallMap): RedirectResponse
+    {
+        $data = $request->validate(
+            ['name' => ['required', 'string', 'max:120', Rule::unique('mall_maps', 'name')->ignore($mallMap->id)]],
+            ['name.unique' => 'Another map already has this name.'],
+        );
+        $old = $mallMap->name;
+        $mallMap->forceFill(['name' => trim($data['name'])])->save();
+
+        return back()->with('status', "“{$old}” is now called “{$mallMap->name}”.");
     }
 
     public function show(MallMap $mallMap): RedirectResponse
@@ -159,12 +196,64 @@ class MapController extends Controller
         return back()->with('status', $mallMap->mall_ref === null ? "“{$mallMap->name}” belongs to no mall." : "“{$mallMap->name}” belongs to mall {$mallMap->mall_ref}.");
     }
 
+    /**
+     * The time zone opening hours are read in. It is the mall's: every map of
+     * the same mall gets it (a map without a mall only itself). Empty: the
+     * service's default (config mapservice.timezone).
+     */
+    public function timezone(Request $request, MallMap $mallMap): RedirectResponse
+    {
+        $data = $request->validate(['timezone' => ['nullable', 'string', 'timezone:all']]);
+        $timezone = $data['timezone'] ?? null;
+        MallMap::query()
+            ->when($mallMap->mall_ref !== null, fn ($query) => $query->where('mall_ref', $mallMap->mall_ref), fn ($query) => $query->whereKey($mallMap->id))
+            ->update(['timezone' => $timezone]);
+        $shown = $timezone ?? config('mapservice.timezone').' (default)';
+
+        return back()->with('status', $mallMap->mall_ref === null
+            ? "Opening hours of “{$mallMap->name}” are read in {$shown}."
+            : "Opening hours of mall {$mallMap->mall_ref} are read in {$shown}.");
+    }
+
     public function destroy(MallMap $mallMap): RedirectResponse
     {
         Storage::disk('local')->deleteDirectory($mallMap->storage_dir);
         $mallMap->delete();
 
         return redirect()->route('admin.maps.index')->with('status', "Deleted “{$mallMap->name}”.");
+    }
+
+    /**
+     * The mall names of the active keys given each map, in the order they
+     * were given it (ISM-194, D-030).
+     *
+     * @return array<string, list<string>>
+     */
+    private function recipients(): array
+    {
+        return DB::table('api_key_map')
+            ->join('api_keys', 'api_keys.id', '=', 'api_key_map.api_key_id')
+            ->whereNull('api_keys.revoked_at')
+            ->where(fn ($query) => $query->whereNull('api_keys.expires_at')->orWhere('api_keys.expires_at', '>', now()))
+            ->orderBy('api_key_map.created_at')->orderBy('api_keys.id')
+            ->get(['api_key_map.mall_map_id', 'api_keys.name'])
+            ->groupBy('mall_map_id')
+            ->map(fn ($rows): array => $rows->pluck('name')->all())
+            ->all();
+    }
+
+    /**
+     * The names of the keys serving each Smart Mall app mall, by its id, so
+     * the Maps page can say which mall edits a map's shops (ISM-197).
+     *
+     * @return array<string, list<string>>
+     */
+    private function mallNames(): array
+    {
+        return DB::table('api_keys')->whereNotNull('mall_id')->whereNull('revoked_at')->orderBy('name')
+            ->get(['mall_id', 'name'])->groupBy('mall_id')
+            ->map(fn ($rows): array => $rows->pluck('name')->unique()->values()->all())
+            ->all();
     }
 
     /**
@@ -192,6 +281,7 @@ class MapController extends Controller
             'coordinate_frame' => 'ism-mall-local-v1 (same as map_package.json)',
             'map_id' => $mallMap->id,
             'revision' => $mallMap->annotation_revision,
+            'timezone' => $mallMap->timezone ?: config('mapservice.timezone'),
             'annotations' => $mallMap->annotations()->with('mallMap')->get()
                 ->map(fn (Annotation $annotation): array => $this->presenter->annotation($annotation))->values(),
         ];

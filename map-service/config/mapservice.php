@@ -40,6 +40,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Time zone of opening hours
+    |--------------------------------------------------------------------------
+    |
+    | The time zone opening hours of signs, advertisements, doors and
+    | facilities are read in when a mall has none of its own (Maps page).
+    |
+    */
+
+    'timezone' => env('MAP_TIMEZONE', 'Asia/Dhaka'),
+
+    /*
+    |--------------------------------------------------------------------------
     | QR checkpoint address
     |--------------------------------------------------------------------------
     |

@@ -54,6 +54,13 @@ return [
         'url' => env('MAP_SERVICE_URL', 'http://127.0.0.1:8100'),
         'key' => env('MAP_SERVICE_KEY'),
         'timeout' => (int) env('MAP_SERVICE_TIMEOUT', 10),
+        // ISM-197: each mall's own key, as "mall-id=key,mall-id=key". What a mall may do is the key's
+        // abilities on the map service: maps:read to view its map, shops:sync to keep its shops there.
+        // A mall without one views with MAP_SERVICE_KEY and sends no shops.
+        'mall_keys' => array_filter(array_column(array_map(
+            fn (string $pair): array => array_map('trim', explode('=', $pair, 2)) + [1 => ''],
+            array_filter(array_map('trim', explode(',', (string) env('MAP_SERVICE_KEYS', '')))),
+        ), 1, 0), fn (string $key, int|string $mallId): bool => $key !== '' && $mallId !== '', ARRAY_FILTER_USE_BOTH),
     ],
 
 ];

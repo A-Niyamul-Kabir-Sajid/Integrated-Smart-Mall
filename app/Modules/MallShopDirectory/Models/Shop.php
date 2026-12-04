@@ -19,6 +19,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * SHOP: one business in one mall; its physical locations are SHOP_UNIT rows.
+ *
+ * opening_schedule holds its hours in the format shared with the map service
+ * (ShopSchedule; null for no hours, closed). directory_version grows with
+ * every change of what the map service is sent (name, unit codes, hours,
+ * status), so a late, older update is ignored there (ISM-197, D-032). Both
+ * change only through ShopService.
  */
 #[Table(name: 'shops', key: 'shop_id')]
 #[Fillable(['mall_id', 'shop_category_id', 'slug', 'name', 'description', 'contact_phone', 'status'])]
@@ -53,6 +59,8 @@ class Shop extends Model
     }
 
     /**
+     * The weekly hours saved before ISM-197, kept as a record; opening_schedule replaced them.
+     *
      * @return HasMany<ShopOpeningHour, $this>
      */
     public function openingHours(): HasMany
@@ -87,6 +95,8 @@ class Shop extends Model
     {
         return [
             'status' => ShopStatus::class,
+            'opening_schedule' => 'array',
+            'directory_version' => 'integer',
         ];
     }
 }

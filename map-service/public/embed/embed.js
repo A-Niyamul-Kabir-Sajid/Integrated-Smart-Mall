@@ -16,7 +16,7 @@
             chooseStart: 'Where are you?', chooseDest: 'Where to?', qr: 'QR codes', shops: 'Shops', facilities: 'Facilities', nearest: 'Nearest', points: 'Places',
             shop: 'Shop', min: 'min', m: 'm', s: 's', loading: 'Loading the map…', failed: 'Something went wrong. Try again.',
             expired: 'This map has expired. Reload the page.', pick: 'Choose where you are and where to go.', updated: 'Route updated: a walkway changed.',
-            youAreHere: 'You are here', floor: 'Floor', start: 'Start',
+            youAreHere: 'You are here', floor: 'Floor', start: 'Start', closed: 'Closed',
             types: { toilet: 'Toilet', prayer_room: 'Prayer room', atm: 'ATM', exit: 'Exit', information: 'Information desk', baby_care: 'Baby care', first_aid: 'First aid', parking: 'Parking' },
         },
         bn: {
@@ -25,7 +25,7 @@
             chooseStart: 'আপনি কোথায় আছেন?', chooseDest: 'কোথায় যাবেন?', qr: 'কিউআর কোড', shops: 'দোকান', facilities: 'সুবিধা', nearest: 'সবচেয়ে কাছের', points: 'স্থান',
             shop: 'দোকান', min: 'মিনিট', m: 'মিটার', s: 'সেকেন্ড', loading: 'ম্যাপ লোড হচ্ছে…', failed: 'কিছু একটা ভুল হয়েছে। আবার চেষ্টা করুন।',
             expired: 'এই ম্যাপের মেয়াদ শেষ। পাতাটি আবার লোড করুন।', pick: 'আপনি কোথায় আছেন এবং কোথায় যাবেন তা বেছে নিন।', updated: 'পথ বদলেছে: একটি হাঁটার পথ বন্ধ বা খোলা হয়েছে।',
-            youAreHere: 'আপনি এখানে', floor: 'তলা', start: 'শুরু',
+            youAreHere: 'আপনি এখানে', floor: 'তলা', start: 'শুরু', closed: 'বন্ধ',
             types: { toilet: 'টয়লেট', prayer_room: 'নামাজের ঘর', atm: 'এটিএম', exit: 'বের হওয়ার পথ', information: 'তথ্য কেন্দ্র', baby_care: 'শিশু যত্ন কক্ষ', first_aid: 'প্রাথমিক চিকিৎসা', parking: 'পার্কিং' },
         },
     };
@@ -95,7 +95,14 @@
 
     function shopLabel(unit) {
         const sign = state.data.signs[unit.unit_code];
-        return sign ? `${sign} (${unit.unit_code})` : `${t('shop')} ${unit.unit_code}`;
+        const name = sign ? `${sign} (${unit.unit_code})` : `${t('shop')} ${unit.unit_code}`;
+        return unit.open_now === false ? `${name} · ${t('closed')}` : name;
+    }
+
+    // A Smart Mall app shop linked to its doors (ISM-197): its synced name, codes and whether it is open now.
+    function syncedShopLabel(shop) {
+        const name = shop.codes && shop.codes.length ? `${shop.name} (${shop.codes.join(', ')})` : shop.name;
+        return shop.open_now === false ? `${name} · ${t('closed')}` : name;
     }
 
     function fillForm() {
@@ -111,10 +118,17 @@
             const qr = group(from, t('qr'));
             places.checkpoints.forEach((item) => option(from, item.place, `${item.label || item.checkpoint_code} (${item.floor_code})`, qr));
         }
-        if (places.units.length) {
+        // Linked shops by their synced name; units whose doors no shop is linked to by their sign or code.
+        const shops = places.shops || [];
+        const units = places.units.filter((unit) => !unit.shop_id);
+        if (shops.length || units.length) {
             const shopsFrom = group(from, t('shops'));
             const shopsTo = group(to, t('shops'));
-            places.units.forEach((unit) => {
+            shops.forEach((shop) => {
+                option(from, shop.place, syncedShopLabel(shop), shopsFrom);
+                option(to, shop.place, syncedShopLabel(shop), shopsTo);
+            });
+            units.forEach((unit) => {
                 option(from, unit.place, shopLabel(unit), shopsFrom);
                 option(to, unit.place, shopLabel(unit), shopsTo);
             });
@@ -126,11 +140,11 @@
         const nodes = (places.end_points || []).filter((item) => (item.kind || 'node') === 'node');
         if (nodes.length) {
             const pointsTo = group(to, t('points'));
-            nodes.forEach((item) => option(to, item.place, `${item.name} (${item.floor_code})`, pointsTo));
+            nodes.forEach((item) => option(to, item.place, `${item.name} (${item.floor_code})${item.open_now === false ? ` · ${t('closed')}` : ''}`, pointsTo));
         }
         if (places.facilities.length) {
             const facilities = group(to, t('facilities'));
-            places.facilities.forEach((item) => option(to, item.place, `${item.name} (${item.floor_code})`, facilities));
+            places.facilities.forEach((item) => option(to, item.place, `${item.name} (${item.floor_code})${item.open_now === false ? ` · ${t('closed')}` : ''}`, facilities));
         }
 
         if (config.from) setSelect(from, config.from);
@@ -441,7 +455,8 @@
         state.data.nodes.filter((node) => node.floor === code && node.type !== 'junction').forEach((node) => {
             element('circle', { cx: node.x, cy: -node.y, r: node.type === 'checkpoint' ? 0.45 : 0.35, class: 'place ' + node.type }, layer);
             const label = node.type === 'checkpoint' ? 'QR' : (state.data.labels[node.code] ?? null);
-            if (label) element('text', { x: node.x + 0.6, y: -node.y + 0.3, class: 'label' }, layer).textContent = label;
+            const closed = state.data.closed.includes(node.code);
+            if (label) element('text', { x: node.x + 0.6, y: -node.y + 0.3, class: 'label' + (closed ? ' closed' : '') }, layer).textContent = closed ? `${label} · ${t('closed')}` : label;
         });
 
         if (!route) {
@@ -574,6 +589,8 @@
         const from = config.from || '';
         const match = [...places.checkpoints, ...places.units, ...places.facilities, ...(places.end_points || [])].find((item) => item.place === from);
         if (match) return match.floor_code;
+        const shop = (places.shops || []).find((item) => item.place === from);
+        if (shop) return shop.floor_codes[0] ?? null;
         if (from.startsWith('node:')) return state.nodes.get(from.slice(5))?.floor ?? null;
         return null;
     }
@@ -600,6 +617,7 @@
         state.data.nodes.forEach((node) => state.nodes.set(node.code, node));
         state.data.signs = state.data.signs || {};
         state.data.labels = state.data.labels || {};
+        state.data.closed = state.data.closed || [];
         fillForm();
         renderDirectory();
         $('browse').open = !window.matchMedia('(max-width: 640px)').matches;

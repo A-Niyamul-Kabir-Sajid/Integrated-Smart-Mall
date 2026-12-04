@@ -28,20 +28,21 @@
     <a href="#messages">Embed messages</a>
     <a href="#ar">AR directions</a>
     <a href="#closures">Closures</a>
+    <a href="#shops">Shops (shops:sync)</a>
     <a href="#errors">Errors and limits</a>
     <a href="#frame">Coordinates</a>
 </nav>
 
 <h2 id="start">Getting started</h2>
 <ol>
-    <li>An administrator of this service imports a map package from the Blender pipeline, sets its <b>mall</b> to the Smart Mall app's mall slug (for example <code>kuet-city-mall</code>) and publishes it. A mall has at most one published map; publishing a new one replaces the old one at once.</li>
-    <li>The administrator creates an <b>API key</b> for your app on the API keys page, with the abilities it needs and the web origins allowed to show the embedded map (for example <code>http://127.0.0.1:8000</code>). The key is shown once.</li>
+    <li>An administrator of this service imports a map (a <code>.glb</code> scan on the Maps page, or a Blender package with <code>php artisan map:import</code>), sets its <b>mall</b> to the Smart Mall app's mall slug (for example <code>kuet-city-mall</code>) and publishes it. A mall has at most one published map; publishing a new one replaces the old one at once.</li>
+    <li>The administrator creates an <b>API key</b> for your mall on the API keys page, with the maps it may use, the abilities it needs and the web origins allowed to show the embedded map (for example <code>http://127.0.0.1:8000</code>). The key is shown once.</li>
     <li>Your server keeps the key (never put it in a web page) and calls this API. To show the map to a visitor, your server asks for an <a href="#embed">embed link</a> and puts it in an <code>&lt;iframe&gt;</code>.</li>
 </ol>
 <pre><code>curl -H "Authorization: Bearer ism_..." {{ $base }}/malls/kuet-city-mall</code></pre>
 
 <h2 id="auth">Keys and abilities</h2>
-<p>Send the key as <code>Authorization: Bearer ism_...</code> or <code>X-Api-Key: ism_...</code>. The key is checked before anything else, so a wrong key learns nothing about which maps exist. Only published maps are visible.</p>
+<p>Send the key as <code>Authorization: Bearer ism_...</code> or <code>X-Api-Key: ism_...</code>. The key is checked before anything else, so a wrong key learns nothing about which maps exist. Only published maps are visible, and only those given to your key: any other map answers 404 as if it did not exist. Several keys can be given the same map; they all read the same map, navigation and places. Changing a key's name, maps, abilities or expiry on the API keys page keeps the same key.</p>
 <x-scroll-table label="API key abilities">
     <thead><tr><th>Ability</th><th>Allows</th></tr></thead>
     <tbody>
@@ -65,8 +66,13 @@
         <tr><td><span class="method">GET POST</span><code>/maps/{id}/routes</code></td><td><code>maps:read</code></td><td>A route on one map</td></tr>
         <tr><td><span class="method">GET</span><code>/maps/{id}/closures</code></td><td><code>maps:read</code></td><td>Walkways closed now</td></tr>
         <tr><td><span class="method">PATCH</span><code>/maps/{id}/edges</code></td><td><code>graph:write</code></td><td>Close or reopen a walkway (<a href="#closures">closures</a>)</td></tr>
-        <tr><td><span class="method">GET</span><code>/maps/{id}/annotations</code></td><td><code>maps:read</code></td><td>Shop signs and advertisements placed in 3D; filters <code>floor</code>, <code>unit_code</code>, <code>kind</code></td></tr>
+        <tr><td><span class="method">GET</span><code>/maps/{id}/annotations</code></td><td><code>maps:read</code></td><td>Shop signs and advertisements placed in 3D, each with <code>node_code</code>, the node of its floor it is tied to (route to it with <code>node:&lt;code&gt;</code>), and <code>hidden</code>, <code>schedule</code>, <code>when_closed</code> and <code>availability</code> (what visitors see now); filters <code>floor</code>, <code>unit_code</code>, <code>kind</code>; only what visitors see now unless <code>all=1</code></td></tr>
         <tr><td><span class="method">POST PUT DELETE</span><code>/maps/{id}/annotations[/{code}]</code></td><td><code>annotations:write</code></td><td>Create, change or delete a sign or advertisement</td></tr>
+        <tr><td><span class="method">GET</span><code>/maps/{map}/shops</code></td><td><code>shops:sync</code></td><td>The <a href="#shops">shops</a> attached to the map, with their entrances there, and <code>editor_mall_id</code>, the mall that edits them</td></tr>
+        <tr><td><span class="method">GET</span><code>/maps/{map}/entrances</code></td><td><code>shops:sync</code></td><td>Every shop entrance of the map and the shop it is assigned to</td></tr>
+        <tr><td><span class="method">PUT DELETE</span><code>/maps/{map}/shops/{shopId}</code></td><td><code>shops:sync</code></td><td>Attach a shop (201 the first time, 200 after) or detach it (204; 409 while entrances are assigned)</td></tr>
+        <tr><td><span class="method">PUT DELETE</span><code>/maps/{map}/entrances/{node}/shop</code></td><td><code>shops:sync</code></td><td>Assign an entrance to an attached shop, or clear it</td></tr>
+        <tr><td><span class="method">PATCH</span><code>/shops/{shopId}</code></td><td><code>shops:sync</code></td><td>New name, codes and opening schedule for every map of the key where the shop is attached</td></tr>
     </tbody>
 </x-scroll-table>
 
@@ -76,7 +82,8 @@
     <thead><tr><th>Place</th><th>Means</th></tr></thead>
     <tbody>
         <tr><td><code>checkpoint:&lt;slug&gt;</code></td><td>Where the visitor stands at a scanned QR code (the slug printed in the code)</td></tr>
-        <tr><td><code>unit:G-101</code></td><td>A shop by its unit code in the Smart Mall app; the nearest of its doors is used</td></tr>
+        <tr><td><code>unit:G-101</code></td><td>A shop by its unit code in the Smart Mall app; the nearest of its doors is used. Doors assigned to a synced shop that has this code count too.</td></tr>
+        <tr><td><code>shop:&lt;shop id&gt;</code></td><td>A Smart Mall app shop by its stable id: the nearest of the doors assigned to it. Places list them under <code>shops</code> with the synced <code>name</code>, <code>codes</code>, <code>hours</code> and <code>open_now</code>.</td></tr>
         <tr><td><code>facility:Toilets G</code></td><td>One facility by name</td></tr>
         <tr><td><code>facility-type:toilet</code></td><td>The nearest facility of that type</td></tr>
         <tr><td><code>point:k7m2x9q4ab</code></td><td>A point an administrator added (a node, shop entrance, facility or QR code); the unique key is shown on the map's Points and paths page and in the 3D editor, and stays the same for new map versions of the mall. Places list them under <code>end_points</code> with their <code>kind</code>.</td></tr>
@@ -149,7 +156,7 @@ Authorization: Bearer ism_...
         <tr><td><code>ism-map:ready</code></td><td>The map has loaded</td><td><code>floors</code>, <code>name</code></td></tr>
         <tr><td><code>ism-map:route</code></td><td>A route is shown (also when it changes after a closure; the map asks again every minute)</td><td><code>total</code>, <code>floors</code>, <code>from</code>, <code>to</code>, <code>step_free</code></td></tr>
         <tr><td><code>ism-map:floor</code></td><td>Another floor is shown</td><td><code>floor</code></td></tr>
-        <tr><td><code>ism-map:error</code></td><td>A route or the map could not be loaded</td><td><code>reason</code> (<code>unknown_place</code>, <code>unreachable</code>, <code>session</code>, ...), <code>message</code></td></tr>
+        <tr><td><code>ism-map:error</code></td><td>A route or the map could not be loaded</td><td><code>reason</code> (<code>unknown_place</code>, <code>unreachable</code>, <code>closed</code>, <code>session</code>, ...), <code>message</code></td></tr>
     </tbody>
 </x-scroll-table>
 <p>Your page can steer the map (messages from other origins are ignored):</p>
@@ -167,7 +174,7 @@ window.addEventListener('message', (event) => {
 <ul>
     <li>The visitor moves the phone over the floor until a ring appears, then lines it up with any QR code of the mall: the camera reads the code from about half a metre (Chrome's camera access and barcode reader), or the phone is held flat against the code and <b>Align</b> tapped. The route then starts at that code.</li>
     <li>Arrows on the floor, a pin at the destination, the next step with its distance, and the distance and time left. After a lift, escalator or stairs the visitor lines up again at a code of the new floor. More than 4 m off the route for a few seconds offers a new route from where the visitor stands.</li>
-    <li>QR codes must be printed at their real size (18 cm unless the map package says otherwise): the phone measures its distance to a code by the code's size. Administrators print them from the QR codes page with <b>Print signs at real size</b>.</li>
+    <li>QR codes must be printed at their real size (18 cm unless the map package says otherwise): the phone measures its distance to a code by the code's size. Administrators print them from the map's <b>QR codes</b> page with <b>Print signs at real size</b>.</li>
     <li>WebXR needs a secure page: the service must be reached over https (or as <code>localhost</code> / <code>127.0.0.1</code>, for example through <code>adb reverse</code> while testing).</li>
 </ul>
 <p>The AR page cannot be framed (<code>frame-ancestors 'none'</code>); its link is signed, valid {{ $linkMinutes }} minutes, and asked for by the open embedded map with its own session, so your server does nothing extra.</p>
@@ -178,15 +185,33 @@ window.addEventListener('message', (event) => {
 {"from": "G-X-Central-Lift", "to": "1-X-Central-Lift", "status": "closed", "reason": "Lift maintenance", "both_ways": true}</code></pre>
 <p><code>status</code> is <code>closed</code> or <code>open</code>; <code>both_ways</code> defaults to true. Node codes come from the map package. 422 when the two nodes are not joined by a walkway.</p>
 
+<h2 id="shops">Shops (shops:sync)</h2>
+<p>The Smart Mall app owns each shop: its stable id within its mall, its name, its codes and its opening schedule. The map service owns where the entrances are, their walkways and which entrance belongs to which shop. A key with <code>shops:sync</code> serves one mall, named by the app's stable mall id on the API keys page; it sends only that mall's shops and only on the maps given to it. One mall edits a map's shop list: the first to change it, or the one an administrator chose with <b>Set shop editor</b> on the Maps page. Every other key given the map only views the shops; the editor attaches its own shops and assigns, clears and detaches any shop of the list. It cannot move entrances, change walkways or touch signs, and <code>maps:read</code>, <code>annotations:write</code> and <code>graph:write</code> do not include it. Names and codes are never used to match a shop to a door.</p>
+<pre><code>PUT {{ $base }}/maps/{map}/shops/5f1c2a77-…        attach (safe to repeat)
+{"name": "Tech Galaxy", "codes": ["G-07"], "timezone": "Asia/Dhaka", "version": 12,
+ "schedule": {"type": "daily", "intervals": [{"opens": "10:00", "closes": "14:00"}, {"opens": "16:00", "closes": "22:00"}]}}
+
+PATCH {{ $base }}/shops/5f1c2a77-…                 same body: new details for every map of the key where it is attached
+PUT {{ $base }}/maps/{map}/entrances/E-G-101/shop    {"shop_id": "5f1c2a77-…"}
+DELETE {{ $base }}/maps/{map}/entrances/E-G-101/shop  clear; the entrance and its walkways stay
+DELETE {{ $base }}/maps/{map}/shops/5f1c2a77-…      detach; 409 with "entrances" while any are assigned</code></pre>
+<ul>
+    <li><b>Version.</b> Send a number that grows with every change of the shop. A repeat of the same version answers <code>"details": "unchanged"</code>; an older version that arrives late answers <code>"stale"</code> and changes nothing. Updating never attaches the shop to another map.</li>
+    <li><b>Schedule.</b> Always the full schedule, in the same format as door and sign hours: <code>{"type": "always"}</code>, <code>once</code> (<code>start</code>, <code>end</code> as <code>2026-12-10T09:00</code>), <code>daily</code> (<code>opens</code>, <code>closes</code>), <code>weekly</code> (<code>days</code> 0 Sunday … 6 Saturday, <code>opens</code>, <code>closes</code>) or <code>per_day</code> (<code>hours</code> by day). A day may give up to four <code>intervals</code> instead of one opens and closes; they must not overlap. A closing time before the opening time runs past midnight into the next day, must be the day's last interval and must end before the next day's first one. <code>null</code> means the shop has no opening hours: it is closed. Times are wall-clock times in <code>timezone</code>. A weekly day off is a day without hours; a closure on one date is sent as <code>null</code> while the mall has the shop suspended.</li>
+    <li><b>Doors.</b> A shop may have several entrances and several main doors. <code>shop:&lt;id&gt;</code> and <code>unit:&lt;code&gt;</code> stand for all of them; a route goes to whichever is nearest from the start.</li>
+    <li><b>Open or closed</b> is worked out when a map is read, so no call is needed when a shop opens or closes. A door assigned to a shop takes the shop's hours; whether visitors see it closed or not at all outside them stays the map's own setting.</li>
+    <li><b>Errors.</b> 403 with <code>reason</code> <code>missing_ability</code> for a key without <code>shops:sync</code> (one made only to view), <code>no_mall</code> for a key that serves no mall, or <code>not_editor</code> when another mall edits the map's shops; 404 for a map not given to the key, or a <code>PATCH</code> for a shop attached to none of its maps; 409 <code>still_assigned</code>; 422 <code>not_attached</code> (the shop is not attached to that map) or <code>not_an_entrance</code>.</li>
+</ul>
+
 <h2 id="errors">Errors and limits</h2>
 <x-scroll-table label="HTTP statuses">
     <thead><tr><th>Status</th><th>Means</th></tr></thead>
     <tbody>
         <tr><td>401</td><td>No key, or a key that is unknown, revoked or expired</td></tr>
-        <tr><td>403</td><td>The key lacks the ability; or a tampered or expired embed link</td></tr>
-        <tr><td>404</td><td>Unknown or unpublished map, a mall without a published map, an unknown QR code</td></tr>
+        <tr><td>403</td><td>The key lacks the ability (<code>reason: missing_ability</code>; or, for <code>shops:sync</code>, it serves no mall or its mall does not edit the map's shops); or a tampered or expired embed link</td></tr>
+        <tr><td>404</td><td>Unknown or unpublished map, a map not given to the key, a mall without a published map (or whose map is not given to the key), an unknown QR code</td></tr>
         <tr><td>409, 410</td><td>A QR code not on the current map, or retired</td></tr>
-        <tr><td>422</td><td>Validation failed (<code>errors</code> per field), with <code>reason</code> <code>unknown_place</code>, <code>unreachable</code> or <code>no_origins</code> where it applies</td></tr>
+        <tr><td>422</td><td>Validation failed (<code>errors</code> per field), with <code>reason</code> <code>unknown_place</code>, <code>unreachable</code>, <code>closed</code> (the destination is hidden, or closed now and hidden when closed) or <code>no_origins</code> where it applies</td></tr>
         <tr><td>429</td><td>Too many requests: {{ $perMinute }} per minute per key</td></tr>
     </tbody>
 </x-scroll-table>

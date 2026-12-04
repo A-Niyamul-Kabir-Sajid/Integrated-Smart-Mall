@@ -126,6 +126,41 @@ export function describeWay(walkway) {
 }
 
 /**
+ * What the hover card over a node shows: its name, what it is, where (a node
+ * is always on its floor's walking surface), its walkways and the places apps
+ * route to it with.
+ *
+ * @param {object} node a node of the graph JSON
+ * @param {{ typeName?: string, floorLevel?: number, walkways?: number, signs?: number }} context
+ * @returns {{ title: string, lines: string[] }}
+ */
+export function nodeHoverCard(node, { typeName = node.type, floorLevel = 0, walkways = 0, signs = 0, visitors = '' } = {}) {
+    const lines = [
+        `${node.code} · ${typeName} · floor ${node.floor}`,
+        node.what ?? typeName,
+        `On the floor: x ${node.x.toFixed(2)}, y ${node.y.toFixed(2)}, ${(node.z - floorLevel).toFixed(2)} m above floor ${node.floor}`,
+        `${walkways} walkway${walkways === 1 ? '' : 's'}${signs ? ` · ${signs} sign${signs === 1 ? '' : 's'} or ads tied here` : ''}`,
+        `Route with ${(node.places ?? [`node:${node.code}`]).join(', ')}`,
+    ];
+    if (visitors) {
+        lines.push(`Visitors: ${visitors}`);
+    }
+    return { title: node.label ?? node.code, lines };
+}
+
+/** What the hover card over a walkway shows. */
+export function edgeHoverCard(edge) {
+    const way = edge.direction === 'both' ? 'both ways' : `one way ${edge.direction === 'forward' ? `${edge.from} → ${edge.to}` : `${edge.to} → ${edge.from}`}`;
+    return {
+        title: `Walkway ${edge.from} – ${edge.to}`,
+        lines: [
+            `${edge.connector ? 'Lift, escalator or stairs' : `${Number(edge.length_m).toFixed(1)} m`} · ${way}`,
+            `${edge.step_free ? 'step-free' : 'not step-free'}${edge.closed ? ' · closed now' : ''}`,
+        ],
+    };
+}
+
+/**
  * Counts of what a map has now, for the editor's summary: the graph after
  * every edit, not the numbers written in the map package.
  *
@@ -134,6 +169,38 @@ export function describeWay(walkway) {
  * @param {Array<unknown>} points
  * @param {Array<unknown>} paths
  */
+/**
+ * The nodes of a floor, nearest first to a mall position (horizontal
+ * distance in metres).
+ *
+ * @returns {Array<{node: object, distance: number}>}
+ */
+export function nodesByDistance(nodes, floor, position) {
+    return (nodes ?? [])
+        .filter((node) => node.floor === floor)
+        .map((node) => ({ node, distance: Math.hypot(node.x - position.x, node.y - position.y) }))
+        .sort((a, b) => a.distance - b.distance || a.node.code.localeCompare(b.node.code));
+}
+
+/**
+ * The node that stands for a shop sign or advertisement on its floor, as the
+ * map service chooses it (AnnotationNodeTie in app/Services): the chosen node
+ * while it is on that floor, else the nearest door of the sign's unit on that
+ * floor, else the nearest node of the floor; null when the floor has none.
+ */
+export function tieNodeFor(annotation, nodes) {
+    const onFloor = nodesByDistance(nodes, annotation.floor_code, annotation.position);
+    if (!onFloor.length) {
+        return null;
+    }
+    if (annotation.node_code && onFloor.some(({ node }) => node.code === annotation.node_code)) {
+        return annotation.node_code;
+    }
+    const unit = annotation.unit_code ? `unit:${annotation.unit_code}` : null;
+    const doors = unit ? onFloor.filter(({ node }) => node.type === 'entrance' && (node.places ?? []).includes(unit)) : [];
+    return (doors.length ? doors : onFloor)[0].node.code;
+}
+
 export function graphCounts(graph, floors, points = [], paths = []) {
     const nodes = graph?.nodes ?? [];
     const edges = graph?.edges ?? [];

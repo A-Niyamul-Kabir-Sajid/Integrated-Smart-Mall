@@ -73,8 +73,8 @@ class NodeNameTest extends TestCase
     {
         $slug = Checkpoint::query()->where('checkpoint_code', 'G-C01')->value('public_slug');
 
-        $this->assertSame(['Unit G-101 main door', 'Shop entrance of unit G-101 (main door)', ['node:E-G-101', 'unit:G-101']], $this->summary('E-G-101'));
-        $this->assertSame(['Unit G-101 door', 'Shop entrance of unit G-101 (side door)', ['node:E-G-101-B', 'unit:G-101']], $this->summary('E-G-101-B'));
+        $this->assertSame(['Unit G-101 main door', 'Shop entrance of unit G-101 (not linked), main door', ['node:E-G-101', 'unit:G-101']], $this->summary('E-G-101'));
+        $this->assertSame(['Unit G-101 door', 'Shop entrance of unit G-101 (not linked), side door', ['node:E-G-101-B', 'unit:G-101']], $this->summary('E-G-101-B'));
         $this->assertSame(['Toilets G', 'Facility “Toilets G” (toilet)', ['node:G-F-Toilets-G', 'facility:Toilets G', 'facility-type:toilet']], $this->summary('G-F-Toilets-G'));
         $this->assertSame(['Main entrance, pillar facing the doors', 'Where visitors stand at QR code G-C01 · Main entrance, pillar facing the doors', ['node:G-C01', "checkpoint:{$slug}"]], $this->summary('G-C01'));
         $this->assertSame(['Central Lift', 'Stop of the lift “Central Lift” on floor G', ['node:G-X-Central-Lift']], $this->summary('G-X-Central-Lift'));
@@ -105,6 +105,24 @@ class NodeNameTest extends TestCase
 
         $this->expectExceptionMessage('a point always has a name');
         $catalog->rename($this->map, 'P-'.$point->key, '');
+    }
+
+    public function test_the_graph_inspector_can_resolve_and_delete_the_owning_point(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $point = app(MapEditService::class)->createPoint($this->map, [
+            'kind' => 'facility', 'name' => 'East prayer room', 'facility_type' => 'prayer_room',
+            'floor_code' => 'G', 'x' => 15.0, 'y' => 1.5,
+        ]);
+        $code = 'P-'.$point->key;
+        $graph = $this->getJson(route('admin.maps.graph', $this->map))->assertOk();
+        $key = collect($graph->json('nodes'))->firstWhere('code', $code)['point_key'];
+        $points = $this->getJson(route('admin.maps.end-points', $this->map))->assertOk();
+        $target = collect($points->json('data'))->firstWhere('key', $key);
+        $this->assertSame('facility', $target['kind']);
+        $this->deleteJson($target['update_url'])->assertNoContent();
+        $this->getJson(route('admin.maps.graph', $this->map))->assertOk()->assertJsonMissing(['code' => $code])
+            ->assertJsonFragment(['code' => 'G-N0001']);
     }
 
     public function test_unknown_nodes_and_long_names_are_refused_and_nothing_is_saved(): void
@@ -147,7 +165,7 @@ class NodeNameTest extends TestCase
         $this->from($page)->post(route('admin.maps.node-names', $this->map), ['node_code' => 'G-N0002', 'name' => 'Food court corner'])
             ->assertRedirect($page)->assertSessionHas('status', 'Node G-N0002 is now called “Food court corner”.');
         $this->get($page)->assertOk()->assertSee('Node names')->assertSee('Food court corner')
-            ->assertSee('label="Unit G-101 main door · Shop entrance of unit G-101 (main door)"', false);
+            ->assertSee('label="Unit G-101 main door · Shop entrance of unit G-101 (not linked), main door"', false);
 
         $this->from($page)->post(route('admin.maps.node-names', $this->map), ['node_code' => 'G-N0002', 'name' => ''])
             ->assertSessionHas('status', 'Node G-N0002 has no name now.');

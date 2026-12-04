@@ -140,6 +140,8 @@ class PathController extends Controller
             'one_way' => $path->one_way,
             'joined' => $joined,
             'problem' => $path->problem,
+            'created_at' => $path->created_at?->toIso8601String(),
+            'edited_at' => $path->edited_at?->toIso8601String(),
             'update_url' => route('admin.maps.paths.update', [$map, $path]),
             'merge_url' => route('admin.maps.paths.merge', [$map, $path]),
             'ends' => [array_values($path->points)[0], array_values($path->points)[count($path->points) - 1]],

@@ -138,3 +138,63 @@ test('leaving before save retains the revision and local edits for the same map'
     reopened.saved(reopened.latest());
     assert.deepEqual(reopened.otherKeys(), []);
 });
+
+test('a panel centre is lifted on a wall and stands on its pole on the floor; node codes are checked', () => {
+    const wall = A.createAnnotation('shop_sign', { x: 1, y: 2, z: 3.4 }, { mount: 'wall', floor_code: 'F1' });
+    assert.equal(wall.node_code, null);
+    wall.lift_m = 0.5;
+    assert.deepEqual(A.panelCentre(wall), { x: 1, y: 2, z: 3.9 });
+    const stand = A.createAnnotation('advertisement', { x: 0, y: 0, z: 0 }, { mount: 'floor', floor_code: 'G' });
+    close(A.panelCentre(stand).z, stand.lift_m + A.panelHeight(stand) / 2);
+    assert.deepEqual(A.validateAnnotation({ ...wall, node_code: 'E-F1-02' }), []);
+    assert.equal(A.validateAnnotation({ ...wall, node_code: 'x'.repeat(81) }).length, 1);
+});
+
+test('the sign list filters by kind, floor and every word of the search', () => {
+    const signs = [
+        { id: 'ann-0001', kind: 'shop_sign', floor_code: 'G', unit_code: 'G-03', node_code: 'E-G-03', text: 'Bata', subtitle: '' },
+        { id: 'ann-0002', kind: 'advertisement', floor_code: 'F1', unit_code: null, node_code: 'F1-N0017', text: 'Winter sale', subtitle: 'Bata shoes 30% off' },
+        { id: 'ann-0003', kind: 'shop_sign', floor_code: 'F1', unit_code: 'F1-02', node_code: 'E-F1-02', text: 'Apple Gadgets', subtitle: '' },
+    ];
+    const ids = (list) => list.map((sign) => sign.id);
+    assert.deepEqual(ids(A.filterSigns(signs)), ['ann-0001', 'ann-0002', 'ann-0003']);
+    assert.deepEqual(ids(A.filterSigns(signs, { kind: 'shop_sign' })), ['ann-0001', 'ann-0003']);
+    assert.deepEqual(ids(A.filterSigns(signs, { kind: 'advertisement' })), ['ann-0002']);
+    assert.deepEqual(ids(A.filterSigns(signs, { floor: 'F1' })), ['ann-0002', 'ann-0003']);
+    assert.deepEqual(ids(A.filterSigns(signs, { query: 'BATA' })), ['ann-0001', 'ann-0002']);
+    assert.deepEqual(ids(A.filterSigns(signs, { query: 'bata  floor g' })), ['ann-0001']);
+    assert.deepEqual(ids(A.filterSigns(signs, { query: 'e-f1-02' })), ['ann-0003']);
+    assert.deepEqual(ids(A.filterSigns(signs, { query: 'advertisement' })), ['ann-0002']);
+    assert.deepEqual(A.filterSigns(signs, { kind: 'advertisement', floor: 'G' }), []);
+    assert.deepEqual(A.SIGN_FILTERS.map((filter) => filter.label), ['All', 'Shop signs', 'Advertisements', 'Hidden']);
+});
+
+test('the sign list keeps hidden signs under All and lists them alone under Hidden', () => {
+    const signs = [
+        { id: 'ann-0001', kind: 'shop_sign', text: 'Bata', floor_code: 'G' },
+        { id: 'ann-0002', kind: 'advertisement', text: 'Winter sale', floor_code: 'G', hidden: true },
+        { id: 'ann-0003', kind: 'shop_sign', text: 'Night market', floor_code: '1', schedule: { type: 'daily', opens: '18:00', closes: '23:00' } },
+    ];
+    const ids = (list) => list.map((annotation) => annotation.id);
+    assert.deepEqual(ids(A.filterSigns(signs)), ['ann-0001', 'ann-0002', 'ann-0003'], 'All shows every one, hidden ones included');
+    assert.deepEqual(ids(A.filterSigns(signs, { kind: 'hidden' })), ['ann-0002'], 'by default only a hide by an administrator counts');
+    const closedNow = (annotation) => Boolean(annotation.hidden) || Boolean(annotation.schedule);
+    assert.deepEqual(ids(A.filterSigns(signs, { kind: 'hidden', isHidden: closedNow })), ['ann-0002', 'ann-0003'], 'the editor says which are hidden now');
+    assert.deepEqual(ids(A.filterSigns(signs, { kind: 'hidden', floor: '1', isHidden: closedNow })), ['ann-0003']);
+    assert.deepEqual(ids(A.filterSigns(signs, { query: 'hidden' })), ['ann-0002'], 'the word hidden finds them');
+    assert.deepEqual(ids(A.filterSigns(signs, { kind: 'shop_sign', isHidden: closedNow })), ['ann-0001', 'ann-0003'], 'kinds keep their hidden ones');
+});
+
+test('a new sign is always on and shown; wrong hide or hours settings are reported', () => {
+    const sign = A.createAnnotation('advertisement', { x: 1, y: 2, z: 0 }, { floor_code: 'G' });
+    assert.equal(sign.hidden, false);
+    assert.equal(sign.when_closed, 'hide');
+    assert.equal(sign.schedule, null);
+    assert.deepEqual(A.validateAnnotation(sign), []);
+    assert.deepEqual(A.validateAnnotation({ ...sign, schedule: { type: 'weekly', days: [5], opens: '12:00', closes: '14:00' }, when_closed: 'show_closed', hidden: true }), []);
+    assert.match(A.validateAnnotation({ ...sign, schedule: { type: 'daily', opens: '10:00' } }).join(), /closing time/);
+    assert.match(A.validateAnnotation({ ...sign, when_closed: 'grey' }).join(), /when closed/);
+    assert.match(A.validateAnnotation({ ...sign, hidden: 'yes' }).join(), /hidden/);
+    const { annotations } = A.parse({ format: A.FORMAT, format_version: A.FORMAT_VERSION, annotations: [{ ...sign, id: 'ann-0001' }] });
+    assert.equal(annotations.length, 1, 'older files without these fields still load');
+});

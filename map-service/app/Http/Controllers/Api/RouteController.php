@@ -26,7 +26,7 @@ class RouteController extends Controller
 
     public function forMall(RouteRequest $request, string $mallRef): JsonResponse
     {
-        $map = MallMap::publishedFor($mallRef);
+        $map = MallMap::publishedFor($mallRef, $request->attributes->get('api_key'));
         abort_if($map === null, 404, 'This mall has no published map.');
 
         return $this->answer($request, $map);

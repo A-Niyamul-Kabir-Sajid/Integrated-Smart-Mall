@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Checkpoint;
+use App\Models\MallMap;
 use App\Models\User;
 use App\Services\MapPublisher;
 use Database\Factories\MallMapFactory;
@@ -114,14 +115,14 @@ class CheckpointTest extends TestCase
     public function test_the_admin_page_lists_codes_with_the_address_printed_in_them(): void
     {
         config(['mapservice.qr_url' => 'https://mall.example/malls/{mall}/map/qr/{slug}']);
-        $this->pilotMap();
+        $map = $this->pilotMap();
         $slug = $this->slugOf('G-C01');
 
-        $this->actingAs(User::factory()->create())->get(route('admin.checkpoints.index'))
+        $this->actingAs(User::factory()->create())->get(route('admin.maps.qr-codes', $map))
             ->assertOk()
             ->assertSee('G-C01')
             ->assertSee("https://mall.example/malls/demo-mall/map/qr/{$slug}")
-            ->assertSee('on the published map, floor G');
+            ->assertSee('floor G');
     }
 
     public function test_administrators_retire_reactivate_and_replace_a_code(): void
@@ -149,8 +150,9 @@ class CheckpointTest extends TestCase
     public function test_guests_cannot_manage_codes(): void
     {
         $checkpoint = Checkpoint::factory()->create();
+        $map = MallMap::factory()->create();
 
-        $this->get(route('admin.checkpoints.index'))->assertRedirect(route('login'));
+        $this->get(route('admin.maps.qr-codes', $map))->assertRedirect(route('login'));
         $this->post(route('admin.checkpoints.retire', $checkpoint))->assertRedirect(route('login'));
         $this->post(route('admin.checkpoints.replace', $checkpoint))->assertRedirect(route('login'));
         $this->assertTrue($checkpoint->refresh()->isActive());
