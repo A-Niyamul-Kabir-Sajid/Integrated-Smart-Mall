@@ -3,15 +3,15 @@
 Branch `feature/ISM-193-map-admin`. Epic ISM-184 (EPIC-15). Started 2026-12-04.
 Tick a box when the step is built, tested and has its manual check.
 
-Progress: **4 / 5 stories done**
+Progress: **5 / 5 stories done**
 
 | Story | Scope | State |
 |---|---|---|
 | ISM-193 | Maps page, GLB file import, map-oriented closures | done |
 | ISM-194 | Map-scoped API keys | done |
 | ISM-195 | 3D editor: QR codes, raw map, closures, hidden catalogue | done |
-| ISM-196 | Map QR codes page | not started |
-| ISM-197 | Shop directory sync and entrance assignment (Smart Mall app and map service) | not started |
+| ISM-196 | Map QR codes page | done |
+| ISM-197 | Shop directory sync and entrance assignment (Smart Mall app and map service) | done |
 
 ## Decisions and limits (agreed 2026-12-04)
 
@@ -69,18 +69,18 @@ Asked 2026-12-04 and joined to this work. Ownership: the Smart Mall app owns eac
 
 Read first: the MallShopDirectory, ShopOwnerOperations and MapsNavigation module READMEs; the shop profile and hours forms; `Availability` and its five schedule types; the 3D editor's entrance form; the key abilities and grants of ISM-194.
 
-- [ ] **Key's mall.** A key gets the stable id of the Smart Mall app mall it serves (`api_keys.mall_id`). It is separate from the mall name label, so renaming the mall keeps its id and its grants. `shops:sync` needs it.
-- [ ] **New ability `shops:sync`.** It manages the attached shop lists of the key's granted maps and nothing else: it cannot move entrances, edit walkways or change annotations. Other abilities never imply it. It shows in the key form and the API docs.
-- [ ] **Data.** `map_shops` holds one row per mall shop (mall id, shop id, name, schedule, time zone, `synced_version` or source time). `map_shop_attachments` links a shop to a map. Each entrance gets a nullable `map_shop_id`. A shop may sit on several maps and have several entrances on one map.
-- [ ] **API** (`shops:sync`, mall and grants checked on every call): list a map's attached shops; attach (`PUT`, safe to repeat); update name and schedule for every attachment, never attaching new maps (stale versions ignored); assign or clear the shop of an entrance; detach (refused with the list of entrances while any are assigned). Clearing an assignment keeps the entrance and its walkways.
-- [ ] **3D editor.** The free-text unit field of a shop entrance becomes a searchable **Shop** selector from the map's attached shops (name, plus code if known), with **Unassigned**, or "No shops attached to this map". Reopen to assign, change or clear. Several entrances may share one shop, and the main-door rule stays. The server validates the choice: a shop from another map or mall is refused.
-- [ ] **Existing entrances.** An entrance with a unit code and no linked shop shows "unit G-07 (not linked)", keeps its `unit:` routes and is never linked by matching names. An unassigned entrance without a code stays in the editor but is no named destination for visitors.
-- [ ] **Hours.** The shop owner's hours form in the Smart Mall app uses the same five types (always, one time, every day, weekly, per day) and the same validation and overnight rule. Saved schedules are converted, not lost. After the save commits, a queued, retried job sends the shop id, name, full schedule, time zone and a version. The map service works out open or closed when it reads (no sync at opening time) and keeps each map's "outside hours: hide or show as closed" setting.
-- [ ] **Visitor map.** It shows the synced name and open or closed status for linked entrances. Hand-written sign text stays editable.
-- [ ] **Tests and checks.** Both apps: an empty list, an unassigned save, attach and select, another map or mall refused, two entrances for one shop, rename and new hours keeping both assignments, the visitor map's name and status, the five types with the same rules in both apps, unauthorised calls refused and a multi-map key accepted, retries, duplicates and stale updates, clear and detach keeping geometry, old maps, codes, links and schedules kept. Manual check, `update_map Logic.md`, API docs (map-service README, `/docs`, DOCS/07_API_CONTRACTS.md).
+- [x] **Key's mall.** A key gets the stable id of the Smart Mall app mall it serves (`api_keys.mall_id`). It is separate from the mall name label, so renaming the mall keeps its id and its grants. `shops:sync` needs it.
+- [x] **New ability `shops:sync`.** It manages the attached shop lists of the key's granted maps and nothing else: it cannot move entrances, edit walkways or change annotations. Other abilities never imply it. It shows in the key form and the API docs.
+- [x] **Data.** `map_shops` holds one row per mall shop (mall id, shop id, name, codes, schedule, time zone, `synced_version`). `map_shop_attachments` links a shop to a map. An entrance's shop is kept in `map_entrance_shops` by the entrance's node code (map, node code, shop), not as a column on `map_shop_entrances`, because the graph tables are rebuilt on every edit. A shop may sit on several maps and have several entrances on one map. A map holds one mall's shops.
+- [x] **API** (`shops:sync`, mall and grants checked on every call): list a map's attached shops; attach (`PUT`, safe to repeat); update name and schedule for every attachment, never attaching new maps (stale versions ignored); assign or clear the shop of an entrance; detach (refused with the list of entrances while any are assigned). Clearing an assignment keeps the entrance and its walkways.
+- [x] **3D editor.** The free-text unit field of a shop entrance becomes a searchable **Shop** selector from the map's attached shops (name, plus code if known), with **Unassigned**, or "No shops attached to this map". Reopen to assign, change or clear. Several entrances may share one shop, and the main-door rule stays. The server validates the choice: a shop from another map or mall is refused.
+- [x] **Existing entrances.** An entrance with a unit code and no linked shop shows "unit G-07 (not linked)", keeps its `unit:` routes and is never linked by matching names. An unassigned entrance without a code stays in the editor but is no named destination for visitors.
+- [x] **Hours.** The shop owner's hours form in the Smart Mall app uses the same five types (always, one time, every day, weekly, per day) and the same validation and overnight rule. Saved schedules are converted, not lost. After the save commits, a queued, retried job sends the shop id, name, full schedule, time zone and a version. The map service works out open or closed when it reads (no sync at opening time) and keeps each map's "outside hours: hide or show as closed" setting.
+- [x] **Visitor map.** It shows the synced name and open or closed status for linked entrances. Hand-written sign text stays editable.
+- [x] **Tests and checks.** Both apps: an empty list, an unassigned save, attach and select, another map or mall refused, two entrances for one shop, rename and new hours keeping both assignments, the visitor map's name and status, the five types with the same rules in both apps, unauthorised calls refused and a multi-map key accepted, retries, duplicates and stale updates, clear and detach keeping geometry, old maps, codes, links and schedules kept. Manual check, `update_map Logic.md`, API docs (map-service README, `/docs`, DOCS/07_API_CONTRACTS.md).
 
 ## Finish
 
-- [ ] DECISIONS D-029 and D-030 (done), map-service README, `update_map Logic.md`, PROGRESS entry, guide index
-- [ ] Full PHP suite, every JS test file, Pint on changed PHP files
-- [ ] One commit per story (no push, no merge)
+- [x] DECISIONS D-029 to D-032, map-service README, `update_map Logic.md`, PROGRESS entry, guide index
+- [x] Full PHP suite, every JS test file, Pint on changed PHP files
+- [x] One commit per story (no push, no merge)

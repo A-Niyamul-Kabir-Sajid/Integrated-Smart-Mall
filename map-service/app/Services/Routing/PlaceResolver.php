@@ -6,6 +6,7 @@ use App\Exceptions\RouteNotPossible;
 use App\Models\Checkpoint;
 use App\Models\MallMap;
 use App\Services\Availability;
+use App\Services\EntranceShops;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -13,7 +14,11 @@ use Illuminate\Support\Facades\DB;
  *
  * - checkpoint:<public slug>   where the visitor stands at a scanned QR code
  * - node:<node code>           one graph node
- * - unit:<shop unit code>      every entrance of the shop (the nearest is used)
+ * - unit:<shop unit code>      every entrance of the shop (the nearest is used):
+ *                              those with the code, and those assigned to a
+ *                              synced shop that has the code (ISM-197)
+ * - shop:<shop id>             every entrance assigned to the Smart Mall app
+ *                              shop with that stable id (ISM-197)
  * - facility:<facility name>   one facility
  * - facility-type:<type>       every facility of that type (the nearest is used)
  * - point:<key>                a point an administrator added (ISM-114): a node,
@@ -21,9 +26,9 @@ use Illuminate\Support\Facades\DB;
  */
 class PlaceResolver
 {
-    public function __construct(private Availability $availability) {}
+    public function __construct(private Availability $availability, private EntranceShops $entranceShops) {}
 
-    public const KINDS = ['checkpoint', 'node', 'unit', 'facility', 'facility-type', 'point'];
+    public const KINDS = ['checkpoint', 'node', 'unit', 'shop', 'facility', 'facility-type', 'point'];
 
     /**
      * @return array{place: string, kind: string, value: string, label: string, node_ids: list<int>}
@@ -40,7 +45,8 @@ class PlaceResolver
         [$label, $nodeIds] = match ($kind) {
             'checkpoint' => $this->checkpoint($map, $value),
             'node' => $this->node($graph, $value),
-            'unit' => ["Shop {$value}", $this->ids(DB::table('map_shop_entrances')->where('mall_map_id', $map->id)->where('unit_code', $value)->orderByDesc('is_primary')->pluck('map_node_id'))],
+            'unit' => ["Shop {$value}", $this->unit($map, $value)],
+            'shop' => $this->shop($map, $value),
             'facility' => [$value, $this->ids(DB::table('map_facility_anchors')->where('mall_map_id', $map->id)->where('facility_name', $value)->pluck('map_node_id'))],
             'facility-type' => ['the nearest '.str_replace('_', ' ', $value), $this->ids(DB::table('map_facility_anchors')->where('mall_map_id', $map->id)->where('facility_type', $value)->pluck('map_node_id'))],
             'point' => $this->endPoint($map, $value),
@@ -74,6 +80,43 @@ class PlaceResolver
         $nodeId = DB::table('map_checkpoint_anchors')->where('mall_map_id', $map->id)->where('checkpoint_code', $checkpoint->checkpoint_code)->value('map_node_id');
 
         return [$checkpoint->label ?? "QR code {$checkpoint->checkpoint_code}", $nodeId === null ? [] : [(int) $nodeId]];
+    }
+
+    /**
+     * The entrances with the unit code, then those assigned to a shop of the
+     * map that has the code; main doors first.
+     *
+     * @return list<int>
+     */
+    private function unit(MallMap $map, string $unitCode): array
+    {
+        $ids = DB::table('map_shop_entrances')->where('mall_map_id', $map->id)->where('unit_code', $unitCode)->orderByDesc('is_primary')->pluck('map_node_id')->all();
+        $linked = array_filter($this->entranceShops->links($map), fn (array $link): bool => in_array($unitCode, $link['shop']->codes ?? [], true));
+
+        return $this->ids([...$ids, ...$this->mainDoorsFirst($map, array_column($linked, 'node_id'))]);
+    }
+
+    /**
+     * @return array{0: string, 1: list<int>}
+     */
+    private function shop(MallMap $map, string $shopId): array
+    {
+        $links = array_values(array_filter($this->entranceShops->links($map), fn (array $link): bool => $link['shop']->shop_id === $shopId));
+
+        return $links === [] ? ['', []] : [$links[0]['shop']->name, $this->mainDoorsFirst($map, array_column($links, 'node_id'))];
+    }
+
+    /**
+     * @param  list<int>  $nodeIds
+     * @return list<int>
+     */
+    private function mainDoorsFirst(MallMap $map, array $nodeIds): array
+    {
+        if ($nodeIds === []) {
+            return [];
+        }
+
+        return $this->ids(DB::table('map_shop_entrances')->where('mall_map_id', $map->id)->whereIn('map_node_id', $nodeIds)->orderByDesc('is_primary')->orderBy('map_node_id')->pluck('map_node_id'));
     }
 
     /**

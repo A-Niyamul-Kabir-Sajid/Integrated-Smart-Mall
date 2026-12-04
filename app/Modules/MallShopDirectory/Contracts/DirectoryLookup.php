@@ -13,7 +13,7 @@ use Illuminate\Support\Collection;
  * go through ShopService, MallService and FloorService, never through this contract.
  *
  * Consumers: ProductsCatalogue (which shops may sell, which are visible),
- * MapsNavigation (floors and shop locations), ShopOwnerOperations and
+ * MapsNavigation (floors, shop locations and what the map service is sent of a shop), ShopOwnerOperations and
  * MallOwnerAdmin (the shop or mall being worked on).
  */
 interface DirectoryLookup
@@ -68,4 +68,13 @@ interface DirectoryLookup
      * @return Collection<int, ShopUnit>
      */
     public function locationsOf(string $shopId): Collection;
+
+    /**
+     * What the map service is sent of a shop (ISM-197, D-032): its mall, name, current unit
+     * codes, opening schedule in the shared format (ShopSchedule; null, closed, unless the shop
+     * is active), the mall's time zone and its directory version. Null when unknown.
+     *
+     * @return array{mall_id: string, name: string, codes: list<string>, schedule: array<string, mixed>|null, timezone: string, version: int}|null
+     */
+    public function mapDetails(string $shopId): ?array;
 }

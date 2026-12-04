@@ -45,7 +45,7 @@ class ShopDirectoryController extends Controller
 
     public function show(Mall $publicMall, Shop $publicShop, OpeningStatusService $openingStatus): View
     {
-        $publicShop->load(['category', 'units.floor', 'openingHours']);
+        $publicShop->load(['category', 'units.floor']);
         $now = Date::now();
 
         VisitorActivity::report(new VisitorActivity(ActivityType::ShopView, $publicMall->getKey(), shopId: $publicShop->getKey()));
@@ -53,8 +53,9 @@ class ShopDirectoryController extends Controller
         return view('customer.shops.show', [
             'mall' => $publicMall,
             'shop' => $publicShop,
-            'isOpenNow' => $publicShop->status === ShopStatus::Active && $openingStatus->isOpenAt($publicShop->openingHours, $now, $publicMall->timezone),
-            'weeklySchedule' => $openingStatus->weeklySchedule($publicShop->openingHours),
+            'isOpenNow' => $publicShop->status === ShopStatus::Active && $openingStatus->isOpenAt($publicShop->opening_schedule, $now, $publicMall->timezone),
+            'weeklySchedule' => $openingStatus->weeklySchedule($publicShop->opening_schedule),
+            'oneTimeHours' => ($publicShop->opening_schedule['type'] ?? null) === 'once' ? $openingStatus->describe($publicShop->opening_schedule) : null,
             'todayWeekday' => $now->setTimezone($publicMall->timezone)->isoWeekday(),
         ]);
     }

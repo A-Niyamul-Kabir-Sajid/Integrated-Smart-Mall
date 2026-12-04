@@ -28,6 +28,7 @@
     <a href="#messages">Embed messages</a>
     <a href="#ar">AR directions</a>
     <a href="#closures">Closures</a>
+    <a href="#shops">Shops (shops:sync)</a>
     <a href="#errors">Errors and limits</a>
     <a href="#frame">Coordinates</a>
 </nav>
@@ -67,6 +68,11 @@
         <tr><td><span class="method">PATCH</span><code>/maps/{id}/edges</code></td><td><code>graph:write</code></td><td>Close or reopen a walkway (<a href="#closures">closures</a>)</td></tr>
         <tr><td><span class="method">GET</span><code>/maps/{id}/annotations</code></td><td><code>maps:read</code></td><td>Shop signs and advertisements placed in 3D, each with <code>node_code</code>, the node of its floor it is tied to (route to it with <code>node:&lt;code&gt;</code>), and <code>hidden</code>, <code>schedule</code>, <code>when_closed</code> and <code>availability</code> (what visitors see now); filters <code>floor</code>, <code>unit_code</code>, <code>kind</code>; only what visitors see now unless <code>all=1</code></td></tr>
         <tr><td><span class="method">POST PUT DELETE</span><code>/maps/{id}/annotations[/{code}]</code></td><td><code>annotations:write</code></td><td>Create, change or delete a sign or advertisement</td></tr>
+        <tr><td><span class="method">GET</span><code>/maps/{map}/shops</code></td><td><code>shops:sync</code></td><td>The mall's <a href="#shops">shops</a> attached to the map, with their entrances there</td></tr>
+        <tr><td><span class="method">GET</span><code>/maps/{map}/entrances</code></td><td><code>shops:sync</code></td><td>Every shop entrance of the map and the shop it is assigned to</td></tr>
+        <tr><td><span class="method">PUT DELETE</span><code>/maps/{map}/shops/{shopId}</code></td><td><code>shops:sync</code></td><td>Attach a shop (201 the first time, 200 after) or detach it (204; 409 while entrances are assigned)</td></tr>
+        <tr><td><span class="method">PUT DELETE</span><code>/maps/{map}/entrances/{node}/shop</code></td><td><code>shops:sync</code></td><td>Assign an entrance to an attached shop, or clear it</td></tr>
+        <tr><td><span class="method">PATCH</span><code>/shops/{shopId}</code></td><td><code>shops:sync</code></td><td>New name, codes and opening schedule for every map of the key where the shop is attached</td></tr>
     </tbody>
 </x-scroll-table>
 
@@ -76,7 +82,8 @@
     <thead><tr><th>Place</th><th>Means</th></tr></thead>
     <tbody>
         <tr><td><code>checkpoint:&lt;slug&gt;</code></td><td>Where the visitor stands at a scanned QR code (the slug printed in the code)</td></tr>
-        <tr><td><code>unit:G-101</code></td><td>A shop by its unit code in the Smart Mall app; the nearest of its doors is used</td></tr>
+        <tr><td><code>unit:G-101</code></td><td>A shop by its unit code in the Smart Mall app; the nearest of its doors is used. Doors assigned to a synced shop that has this code count too.</td></tr>
+        <tr><td><code>shop:&lt;shop id&gt;</code></td><td>A Smart Mall app shop by its stable id: the nearest of the doors assigned to it. Places list them under <code>shops</code> with the synced <code>name</code>, <code>codes</code>, <code>hours</code> and <code>open_now</code>.</td></tr>
         <tr><td><code>facility:Toilets G</code></td><td>One facility by name</td></tr>
         <tr><td><code>facility-type:toilet</code></td><td>The nearest facility of that type</td></tr>
         <tr><td><code>point:k7m2x9q4ab</code></td><td>A point an administrator added (a node, shop entrance, facility or QR code); the unique key is shown on the map's Points and paths page and in the 3D editor, and stays the same for new map versions of the mall. Places list them under <code>end_points</code> with their <code>kind</code>.</td></tr>
@@ -178,12 +185,29 @@ window.addEventListener('message', (event) => {
 {"from": "G-X-Central-Lift", "to": "1-X-Central-Lift", "status": "closed", "reason": "Lift maintenance", "both_ways": true}</code></pre>
 <p><code>status</code> is <code>closed</code> or <code>open</code>; <code>both_ways</code> defaults to true. Node codes come from the map package. 422 when the two nodes are not joined by a walkway.</p>
 
+<h2 id="shops">Shops (shops:sync)</h2>
+<p>The Smart Mall app owns each shop: its stable id within its mall, its name, its codes and its opening schedule. The map service owns where the entrances are, their walkways and which entrance belongs to which shop. A key with <code>shops:sync</code> serves one mall, named by the app's stable mall id on the API keys page; it changes only that mall's shops and only on the maps given to it. It cannot move entrances, change walkways or touch signs, and <code>maps:read</code>, <code>annotations:write</code> and <code>graph:write</code> do not include it. Names and codes are never used to match a shop to a door.</p>
+<pre><code>PUT {{ $base }}/maps/{map}/shops/5f1c2a77-…        attach (safe to repeat)
+{"name": "Tech Galaxy", "codes": ["G-07"], "timezone": "Asia/Dhaka", "version": 12,
+ "schedule": {"type": "daily", "intervals": [{"opens": "10:00", "closes": "14:00"}, {"opens": "16:00", "closes": "22:00"}]}}
+
+PATCH {{ $base }}/shops/5f1c2a77-…                 same body: new details for every map of the key where it is attached
+PUT {{ $base }}/maps/{map}/entrances/E-G-101/shop    {"shop_id": "5f1c2a77-…"}
+DELETE {{ $base }}/maps/{map}/entrances/E-G-101/shop  clear; the entrance and its walkways stay
+DELETE {{ $base }}/maps/{map}/shops/5f1c2a77-…      detach; 409 with "entrances" while any are assigned</code></pre>
+<ul>
+    <li><b>Version.</b> Send a number that grows with every change of the shop. A repeat of the same version answers <code>"details": "unchanged"</code>; an older version that arrives late answers <code>"stale"</code> and changes nothing. Updating never attaches the shop to another map.</li>
+    <li><b>Schedule.</b> Always the full schedule, in the same format as door and sign hours: <code>{"type": "always"}</code>, <code>once</code> (<code>start</code>, <code>end</code> as <code>2026-12-10T09:00</code>), <code>daily</code> (<code>opens</code>, <code>closes</code>), <code>weekly</code> (<code>days</code> 0 Sunday … 6 Saturday, <code>opens</code>, <code>closes</code>) or <code>per_day</code> (<code>hours</code> by day). A day may give up to four <code>intervals</code> instead of one opens and closes; they must not overlap. A closing time before the opening time runs past midnight into the next day, must be the day's last interval and must end before the next day's first one. <code>null</code> means the shop has no opening hours: it is closed. Times are wall-clock times in <code>timezone</code>; there are no holiday exceptions.</li>
+    <li><b>Open or closed</b> is worked out when a map is read, so no call is needed when a shop opens or closes. A door assigned to a shop takes the shop's hours; whether visitors see it closed or not at all outside them stays the map's own setting.</li>
+    <li><b>Errors.</b> 403 with <code>reason</code> <code>no_mall</code> for a key that serves no mall; 404 for a map not given to the key, or a <code>PATCH</code> for a shop attached to none of its maps; 409 <code>still_assigned</code> or <code>other_mall</code> (a map shows one mall's shops); 422 <code>not_attached</code> (the shop is not attached to that map) or <code>not_an_entrance</code>.</li>
+</ul>
+
 <h2 id="errors">Errors and limits</h2>
 <x-scroll-table label="HTTP statuses">
     <thead><tr><th>Status</th><th>Means</th></tr></thead>
     <tbody>
         <tr><td>401</td><td>No key, or a key that is unknown, revoked or expired</td></tr>
-        <tr><td>403</td><td>The key lacks the ability; or a tampered or expired embed link</td></tr>
+        <tr><td>403</td><td>The key lacks the ability (or, for <code>shops:sync</code>, serves no mall); or a tampered or expired embed link</td></tr>
         <tr><td>404</td><td>Unknown or unpublished map, a map not given to the key, a mall without a published map (or whose map is not given to the key), an unknown QR code</td></tr>
         <tr><td>409, 410</td><td>A QR code not on the current map, or retired</td></tr>
         <tr><td>422</td><td>Validation failed (<code>errors</code> per field), with <code>reason</code> <code>unknown_place</code>, <code>unreachable</code>, <code>closed</code> (the destination is hidden, or closed now and hidden when closed) or <code>no_origins</code> where it applies</td></tr>

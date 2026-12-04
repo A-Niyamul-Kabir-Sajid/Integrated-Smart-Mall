@@ -45,6 +45,7 @@
                 </div>
             </fieldset>
             <label>Mall name (who gets the key) <input type="text" name="name" value="{{ old('name') }}" maxlength="80" required placeholder="e.g. Niagara City Mall"></label>
+            <label>Smart Mall app mall id (needed for <code>shops:sync</code>) <input type="text" name="mall_id" value="{{ old('mall_id') }}" maxlength="64" pattern="{{ \App\Models\ApiKey::ID_PATTERN }}" placeholder="e.g. 9b0d6f4e-…: php artisan maps:shops list prints it in the Smart Mall app"></label>
             <div>
                 <span class="muted" style="display:block;margin-bottom:4px">Abilities</span>
                 @foreach ($abilities as $ability => $description)
@@ -55,7 +56,7 @@
             <label>Sites that may show the embedded map (one origin per line) <textarea name="allowed_origins" rows="2" placeholder="http://127.0.0.1:8000">{{ old('allowed_origins', 'http://127.0.0.1:8000') }}</textarea></label>
             <div><button class="primary" type="submit">Create key</button></div>
         </form>
-        <p class="muted" style="margin-bottom:0">@foreach ($abilities as $ability => $description)<code>{{ $ability }}</code> {{ $description }}. @endforeach The sites only decide where a browser may show the embedded map; they do not protect the API.</p>
+        <p class="muted" style="margin-bottom:0">@foreach ($abilities as $ability => $description)<code>{{ $ability }}</code> {{ $description }}. @endforeach The sites only decide where a browser may show the embedded map; they do not protect the API. The mall id is the Smart Mall app's own id of the mall: it stays when the mall is renamed, and a key with <code>shops:sync</code> changes only that mall's shops on its own maps.</p>
     @endif
 </div>
 
@@ -69,12 +70,24 @@
             <thead><tr><th>Mall name</th><th>Status</th><th>Maps</th><th>Abilities and sites</th><th>Actions</th></tr></thead>
             <tbody id="key-rows">
             @foreach ($keys as $key)
-                <tr data-search="{{ $key->name }} {{ $key->prefix }} {{ $key->maps->pluck('name')->implode(' ') }}">
+                <tr data-search="{{ $key->name }} {{ $key->mall_id }} {{ $key->prefix }} {{ $key->maps->pluck('name')->implode(' ') }}">
                     <td>
                         <button type="button" class="edit-name" data-edit="#key-name-{{ $key->id }}" title="Rename">{{ $key->name }}<x-icon name="pencil" /></button>
                         <form method="post" action="{{ route('admin.api-keys.rename', $key) }}" class="inline-name" id="key-name-{{ $key->id }}" hidden>
                             @csrf @method('patch')
                             <input type="text" name="name" value="{{ $key->name }}" maxlength="80" required aria-label="Mall name of the key {{ $key->prefix }}">
+                            <button type="submit">Save</button>
+                            <button type="button" data-cancel>Cancel</button>
+                        </form>
+                        <div class="muted" style="font-size:12px;margin-top:4px">
+                            Mall id: @if ($key->mall_id)<code>{{ $key->mall_id }}</code>@else none @endif
+                            @unless ($key->isRevoked())
+                                <button type="button" class="edit-name" data-edit="#key-mall-{{ $key->id }}" title="Set the Smart Mall app mall id">change<x-icon name="pencil" /></button>
+                            @endunless
+                        </div>
+                        <form method="post" action="{{ route('admin.api-keys.mall-id', $key) }}" class="inline-name" id="key-mall-{{ $key->id }}" hidden>
+                            @csrf @method('patch')
+                            <input type="text" name="mall_id" value="{{ $key->mall_id }}" maxlength="64" pattern="{{ \App\Models\ApiKey::ID_PATTERN }}" aria-label="Smart Mall app mall id of the key {{ $key->prefix }}">
                             <button type="submit">Save</button>
                             <button type="button" data-cancel>Cancel</button>
                         </form>

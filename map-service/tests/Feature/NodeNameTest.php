@@ -73,8 +73,8 @@ class NodeNameTest extends TestCase
     {
         $slug = Checkpoint::query()->where('checkpoint_code', 'G-C01')->value('public_slug');
 
-        $this->assertSame(['Unit G-101 main door', 'Shop entrance of unit G-101 (main door)', ['node:E-G-101', 'unit:G-101']], $this->summary('E-G-101'));
-        $this->assertSame(['Unit G-101 door', 'Shop entrance of unit G-101 (side door)', ['node:E-G-101-B', 'unit:G-101']], $this->summary('E-G-101-B'));
+        $this->assertSame(['Unit G-101 main door', 'Shop entrance of unit G-101 (not linked), main door', ['node:E-G-101', 'unit:G-101']], $this->summary('E-G-101'));
+        $this->assertSame(['Unit G-101 door', 'Shop entrance of unit G-101 (not linked), side door', ['node:E-G-101-B', 'unit:G-101']], $this->summary('E-G-101-B'));
         $this->assertSame(['Toilets G', 'Facility “Toilets G” (toilet)', ['node:G-F-Toilets-G', 'facility:Toilets G', 'facility-type:toilet']], $this->summary('G-F-Toilets-G'));
         $this->assertSame(['Main entrance, pillar facing the doors', 'Where visitors stand at QR code G-C01 · Main entrance, pillar facing the doors', ['node:G-C01', "checkpoint:{$slug}"]], $this->summary('G-C01'));
         $this->assertSame(['Central Lift', 'Stop of the lift “Central Lift” on floor G', ['node:G-X-Central-Lift']], $this->summary('G-X-Central-Lift'));
@@ -165,7 +165,7 @@ class NodeNameTest extends TestCase
         $this->from($page)->post(route('admin.maps.node-names', $this->map), ['node_code' => 'G-N0002', 'name' => 'Food court corner'])
             ->assertRedirect($page)->assertSessionHas('status', 'Node G-N0002 is now called “Food court corner”.');
         $this->get($page)->assertOk()->assertSee('Node names')->assertSee('Food court corner')
-            ->assertSee('label="Unit G-101 main door · Shop entrance of unit G-101 (main door)"', false);
+            ->assertSee('label="Unit G-101 main door · Shop entrance of unit G-101 (not linked), main door"', false);
 
         $this->from($page)->post(route('admin.maps.node-names', $this->map), ['node_code' => 'G-N0002', 'name' => ''])
             ->assertSessionHas('status', 'Node G-N0002 has no name now.');

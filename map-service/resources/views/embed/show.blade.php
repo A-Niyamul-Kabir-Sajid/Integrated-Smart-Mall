@@ -61,6 +61,6 @@
     </div>
 </div>
 <script type="application/json" id="embed-config">@json($config)</script>
-<script src="{{ asset('embed/embed.js') }}?v=9" defer></script>
+<script src="{{ asset('embed/embed.js') }}?v=10" defer></script>
 </body>
 </html>

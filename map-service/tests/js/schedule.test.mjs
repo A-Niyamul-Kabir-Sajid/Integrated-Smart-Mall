@@ -74,3 +74,39 @@ test('state, words and the editor summary; hidden and show-as-closed are separat
     assert.equal(S.summary(S.state(true, 'hide', null, monday, ZONE)), 'Hidden from visitors');
     assert.equal(S.TYPES.map((type) => type.value).join(','), 'always,once,daily,weekly,per_day');
 });
+
+test('the editor reads the schedules shared with the Smart Mall app as the contract says (ISM-197)', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const contract = JSON.parse(await readFile(new URL('../Fixtures/schedule-contract.json', import.meta.url), 'utf8'));
+    assert.equal(contract.time_zone, ZONE, 'the moments below are written in Dhaka time');
+    for (const item of contract.cases) {
+        if (!item.valid) {
+            assert.ok(S.problem(item.schedule)?.includes(item.error), `“${item.name}” is refused with “${item.error}”, not “${S.problem(item.schedule)}”`);
+            continue;
+        }
+        const schedule = S.normalise(item.schedule);
+        for (const [local, open] of Object.entries(item.open)) {
+            assert.equal(S.isOpenAt(schedule, at(local), ZONE), open, `“${item.name}” at ${local}`);
+        }
+    }
+    assert.equal(S.describe(S.normalise({ type: 'daily', intervals: [{ opens: '17:00', closes: '23:30' }, { opens: '11:00', closes: '15:00' }] })), 'Every day 11:00–15:00, 17:00–23:30');
+    assert.deepEqual(S.normalise({ type: 'weekly', days: [1], intervals: [{ opens: '10:00', closes: '22:00' }] }), { type: 'weekly', days: [1], opens: '10:00', closes: '22:00' }, 'one interval keeps the short form');
+    assert.equal(S.describe({ type: 'always' }), 'Always on');
+    assert.equal(S.isOpenAt({ type: 'always' }, at('2026-12-07T03:00'), ZONE), true);
+});
+
+test('a door of a synced shop opens and closes with the shop, in the shop time zone; no hours is closed (ISM-197)', () => {
+    // Monday 2026-12-07 12:00 in Dhaka is 06:00 UTC.
+    const noon = new Date('2026-12-07T06:00:00Z');
+    const shop = { name: 'Tech Galaxy', timezone: 'Asia/Dhaka', schedule: { type: 'daily', opens: '10:00', closes: '22:00' } };
+    // The door's own hours (always on) are not used while it is linked.
+    assert.equal(S.stateOf({ hidden: false, when_closed: 'hide', schedule: null, shop }, noon, 'UTC').state, 'open');
+    assert.equal(S.stateOf({ hidden: false, when_closed: 'hide', schedule: null, shop: { ...shop, schedule: { type: 'daily', opens: '13:00', closes: '22:00' } } }, noon, 'UTC').visible, false);
+    const closed = S.stateOf({ hidden: false, when_closed: 'show_closed', schedule: null, shop: { ...shop, schedule: null } }, noon, 'UTC');
+    assert.deepEqual(closed, { state: 'closed', visible: true, open_now: false, hours: 'No opening hours (closed)' });
+    assert.equal(S.stateOf({ hidden: true, when_closed: 'show_closed', shop }, noon, 'UTC').state, 'hidden');
+    assert.equal(S.stateOf({ hidden: false, when_closed: 'hide', shop: { ...shop, schedule: { type: 'always' } } }, noon, 'UTC').hours, 'Always open');
+    // Without a shop it is the node's own hours, as before.
+    assert.equal(S.stateOf({ hidden: false, when_closed: 'hide', schedule: { type: 'daily', opens: '13:00', closes: '22:00' } }, noon, 'Asia/Dhaka').state, 'closed');
+    assert.equal(S.stateOf(null, noon, 'Asia/Dhaka').state, 'open');
+});

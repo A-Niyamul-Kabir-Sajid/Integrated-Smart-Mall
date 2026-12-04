@@ -6,12 +6,12 @@ use App\Core\Exceptions\BusinessRuleViolation;
 use App\Core\Services\PhoneNumberNormalizer;
 use App\Modules\MallShopDirectory\Enums\MallStatus;
 use App\Modules\MallShopDirectory\Enums\ShopStatus;
+use App\Modules\MallShopDirectory\Events\ShopDirectoryChanged;
 use App\Modules\MallShopDirectory\Events\ShopStatusChanged;
 use App\Modules\MallShopDirectory\Models\Floor;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\MallShopDirectory\Models\ShopCategory;
-use App\Modules\MallShopDirectory\Models\ShopOpeningHour;
 use App\Modules\MallShopDirectory\Models\ShopUnit;
 use App\Modules\SharedPlatform\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;
@@ -96,6 +96,10 @@ class ShopService
 
             $this->audit->record('shop.profile_changed', $shop, ['fields' => array_keys($shop->getChanges())], $shop->mall_id, $shop->getKey());
 
+            if ($shop->wasChanged('name')) {
+                $this->directoryChanged($shop);
+            }
+
             return $shop;
         });
     }
@@ -136,6 +140,7 @@ class ShopService
             $unit->fill(['shop_id' => $shop->getKey(), 'area_sq_m' => $areaSqM, 'status' => 'open'])->save();
 
             $this->audit->record('shop.unit_assigned', $shop, ['unit_code' => $unitCode, 'floor' => $floor->code], $shop->mall_id, $shop->getKey());
+            $this->directoryChanged($shop);
 
             return $unit;
         });
@@ -174,16 +179,48 @@ class ShopService
             throw new BusinessRuleViolation('shop_unit.already_released', __('This unit is already released.'));
         }
 
-        $unit->update(['status' => 'archived']);
+        DB::transaction(function () use ($shop, $unit): void {
+            $unit->update(['status' => 'archived']);
 
-        $this->audit->record('shop.unit_released', $shop, ['unit_code' => $unit->unit_code], $shop->mall_id, $shop->getKey());
+            $this->audit->record('shop.unit_released', $shop, ['unit_code' => $unit->unit_code], $shop->mall_id, $shop->getKey());
+            $this->directoryChanged($shop);
+        });
 
         return $unit;
     }
 
     /**
-     * Replaces the shop's weekly opening hours. Times are local to the mall's
-     * timezone; a weekday without intervals means closed.
+     * Replaces the shop's opening schedule (the format shared with the map
+     * service, ShopSchedule): null for no opening hours (closed). Times are
+     * local to the mall's time zone. A change is sent to the map service
+     * after it commits (ShopDirectoryChanged).
+     *
+     * @param  array<string, mixed>|null  $schedule
+     *
+     * @throws BusinessRuleViolation opening_schedule.invalid
+     */
+    public function setOpeningSchedule(Shop $shop, ?array $schedule): Shop
+    {
+        $schedule = ShopSchedule::normalise($schedule);
+
+        return DB::transaction(function () use ($shop, $schedule): Shop {
+            $shop->forceFill(['opening_schedule' => $schedule])->save();
+
+            $this->audit->record('shop.hours_changed', $shop, ['type' => $schedule['type'] ?? 'closed'], $shop->mall_id, $shop->getKey());
+
+            if ($shop->wasChanged('opening_schedule')) {
+                $this->directoryChanged($shop);
+            }
+
+            return $shop;
+        });
+    }
+
+    /**
+     * Replaces the shop's hours with weekly intervals in the earlier form
+     * (ISO weekday 1 Monday … 7 Sunday, closes_next_day for past midnight,
+     * equal times with closes_next_day for 24 hours), converted to the shared
+     * schedule. No intervals means closed.
      *
      * @param  list<array{weekday: int, opens_at: string, closes_at: string, closes_next_day?: bool}>  $intervals
      */
@@ -203,26 +240,7 @@ class ShopService
             }
         }
 
-        $rows = collect($intervals)
-            ->sortBy([['weekday', 'asc'], ['opens_at', 'asc']])
-            ->groupBy('weekday')
-            ->flatMap(fn ($day) => $day->values()->map(fn (array $interval, int $index): array => [
-                'shop_id' => $shop->getKey(),
-                'weekday' => $interval['weekday'],
-                'interval_no' => $index + 1,
-                'opens_at' => $interval['opens_at'],
-                'closes_at' => $interval['closes_at'],
-                'closes_next_day' => (bool) ($interval['closes_next_day'] ?? false),
-            ]))
-            ->values()
-            ->all();
-
-        DB::transaction(function () use ($shop, $rows): void {
-            $shop->openingHours()->delete();
-            ShopOpeningHour::query()->insert($rows);
-
-            $this->audit->record('shop.hours_changed', $shop, ['intervals' => count($rows)], $shop->mall_id, $shop->getKey());
-        });
+        $this->setOpeningSchedule($shop, ShopSchedule::fromWeeklyIntervals($intervals));
     }
 
     public function changeStatus(Shop $shop, ShopStatus $to, ?string $reason = null): Shop
@@ -243,6 +261,7 @@ class ShopService
             ]), $shop->mall_id, $shop->getKey());
 
             ShopStatusChanged::dispatch($shop->getKey(), $shop->mall_id, $from, $to);
+            $this->directoryChanged($shop);
         });
 
         return $shop;
@@ -281,6 +300,20 @@ class ShopService
         $week = 7 * 1440;
 
         return $end <= $week ? [[$start, $end]] : [[$start, $week], [0, $end - $week]];
+    }
+
+    /**
+     * Raises the shop's directory version and tells the map service, after the commit.
+     * Call inside the transaction of the change.
+     */
+    private function directoryChanged(Shop $shop): void
+    {
+        $shop->increment('directory_version');
+        // Read back: the model may not hold the column's default, and the increment is atomic in the database.
+        $version = (int) $shop->newQuery()->whereKey($shop->getKey())->value('directory_version');
+        $shop->forceFill(['directory_version' => $version])->syncOriginalAttribute('directory_version');
+
+        ShopDirectoryChanged::dispatch($shop->getKey(), $shop->mall_id, $version);
     }
 
     private function minutes(string $time): int

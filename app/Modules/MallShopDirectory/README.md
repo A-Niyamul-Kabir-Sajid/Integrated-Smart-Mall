@@ -25,9 +25,9 @@ FLOOR 1──* FACILITY
 | MALL | `malls` | Unique `slug`; IANA `timezone` (e.g. Asia/Dhaka); status draft, active or archived |
 | FLOOR | `floors` | Unique `(mall_id, code)`; `sort_order` is display order only; status active or archived |
 | SHOP_CATEGORY | `shop_categories` | Unique `slug`; optional parent; the parent chain must stay acyclic |
-| SHOP | `shops` | One business in one mall; unique `(mall_id, slug)`; status draft, active, closed or archived |
+| SHOP | `shops` | One business in one mall; unique `(mall_id, slug)`; status draft, active, closed or archived. `opening_schedule` (ISM-197, D-032): its hours in the format shared with the map service (`Services\ShopSchedule`): null for no hours (closed), `always`, `once`, `daily`, `weekly` or `per_day`, up to four intervals a day. `directory_version` grows with every change of name, unit codes, hours or status |
 | SHOP_UNIT | `shop_units` | Unique `(floor_id, unit_code)`; the floor must belong to the shop's mall; positive area when given |
-| SHOP_OPENING_HOUR | `shop_opening_hours` | Key `(shop_id, weekday, interval_no)`; ISO weekday 1–7; intervals on a day never overlap; no interval means closed; overnight via `closes_next_day`; equal times with `closes_next_day` mean 24 hours |
+| SHOP_OPENING_HOUR | `shop_opening_hours` | **Kept, no longer read or written (ISM-197):** the weekly hours saved before `opening_schedule`, which converted them. Key `(shop_id, weekday, interval_no)`; ISO weekday 1–7; intervals on a day never overlap; no interval means closed; overnight via `closes_next_day`; equal times with `closes_next_day` mean 24 hours |
 | FACILITY | `facilities` | Washroom, prayer room, information desk, exit, ATM, lift or other on one active floor, with an optional location note (D-013); written by `FacilityService`, screens in ParkingFacilities (EPIC-09) |
 
 Rules a foreign key cannot express (unit floor in the shop's mall, acyclic categories, non-overlapping intervals) are enforced by this module's services and reported with `BusinessRuleViolation`.
@@ -36,7 +36,8 @@ Rules a foreign key cannot express (unit floor in the shop's mall, acyclic categ
 
 - Customers see only **active** malls and **active or closed** shops; drafts are visible to their owners and mall administrators only.
 - Archive instead of delete: archived shops, units, floors and malls stay referenced by listings, reviews and history.
-- Opening hours are local times interpreted in the mall's timezone; holiday exceptions are not part of the baseline.
+- Opening hours are local times interpreted in the mall's timezone; holiday exceptions are not part of the baseline (a one-time schedule opens a shop only on given dates). A closing time before the opening time runs past midnight; touching intervals read as one stretch.
+- After a change of name, unit codes, hours or status commits, `Events\ShopDirectoryChanged(shopId, mallId, version)` is dispatched; MapsNavigation sends the shop to the map service.
 
 ## Provided to other modules
 
@@ -58,5 +59,6 @@ Reads go through `Contracts\DirectoryLookup` (bound to `Services\DirectoryLookup
 | `listedShopIds(mallId)` | Active and closed shops of the mall | ProductsCatalogue (public search scope) |
 | `floorsOf(mallId)` | Active floors in display order | MapsNavigation |
 | `locationsOf(shopId)` | Non-archived units with their floor loaded | MapsNavigation (entrances) |
+| `mapDetails(shopId)` | Mall id, name, current unit codes, schedule (null unless active), the mall's time zone, directory version | MapsNavigation (shop sync, ISM-197) |
 
 Writes go through `ShopService`, `MallService`, `FloorService` and `FacilityService` (which also finds customer-visible facilities by type, floor, step-free and open status). `ShopStatusChanged` is dispatched after commit whenever a shop changes status.

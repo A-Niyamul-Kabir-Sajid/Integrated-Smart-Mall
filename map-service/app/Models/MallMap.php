@@ -155,6 +155,27 @@ class MallMap extends Model
     }
 
     /**
+     * The Smart Mall app shops attached to this map (ISM-197), the ones its
+     * entrances can be assigned to, by name.
+     *
+     * @return BelongsToMany<MapShop, $this>
+     */
+    public function shops(): BelongsToMany
+    {
+        return $this->belongsToMany(MapShop::class, 'map_shop_attachments')->withTimestamps()->orderBy('map_shops.name');
+    }
+
+    /**
+     * Which shop each assigned shop entrance belongs to, by node code.
+     *
+     * @return HasMany<MapEntranceShop, $this>
+     */
+    public function entranceShops(): HasMany
+    {
+        return $this->hasMany(MapEntranceShop::class)->orderBy('node_code');
+    }
+
+    /**
      * The API keys granted this map (ISM-194, D-030), in the order they were
      * granted. Keys from before grants reach every map and are not listed.
      *

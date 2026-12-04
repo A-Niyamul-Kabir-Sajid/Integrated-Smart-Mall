@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\EndPointController;
 use App\Http\Controllers\Admin\GraphController;
 use App\Http\Controllers\Admin\LoginController;
 use App\Http\Controllers\Admin\MapController;
+use App\Http\Controllers\Admin\MapShopController;
 use App\Http\Controllers\Admin\PathController;
 use App\Http\Controllers\DocsController;
 use App\Http\Controllers\EmbedController;
@@ -45,6 +46,8 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::patch('/maps/{mallMap}/paths/{path}', [PathController::class, 'update'])->name('maps.paths.update');
     Route::delete('/maps/{mallMap}/paths/{path}', [PathController::class, 'destroy'])->name('maps.paths.destroy');
     Route::post('/maps/{mallMap}/paths/{path}/merge', [PathController::class, 'merge'])->name('maps.paths.merge');
+    Route::get('/maps/{mallMap}/shops', [MapShopController::class, 'index'])->name('maps.shops');
+    Route::put('/maps/{mallMap}/entrances/{nodeCode}/shop', [MapShopController::class, 'assign'])->where('nodeCode', '[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}')->name('maps.entrances.shop');
     Route::get('/maps/{mallMap}/graph', [GraphController::class, 'index'])->name('maps.graph');
     Route::post('/maps/{mallMap}/graph', [GraphController::class, 'store'])->name('maps.graph.store');
     Route::patch('/maps/{mallMap}/graph/{graphEdit}', [GraphController::class, 'update'])->name('maps.graph.update');
@@ -71,6 +74,7 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::patch('/api-keys/{apiKey}/name', [ApiKeyController::class, 'rename'])->name('api-keys.rename');
     Route::patch('/api-keys/{apiKey}/maps', [ApiKeyController::class, 'maps'])->name('api-keys.maps');
     Route::patch('/api-keys/{apiKey}/abilities', [ApiKeyController::class, 'abilities'])->name('api-keys.abilities');
+    Route::patch('/api-keys/{apiKey}/mall-id', [ApiKeyController::class, 'mallId'])->name('api-keys.mall-id');
     Route::patch('/api-keys/{apiKey}/expiry', [ApiKeyController::class, 'extend'])->name('api-keys.extend');
     Route::patch('/api-keys/{apiKey}/origins', [ApiKeyController::class, 'origins'])->name('api-keys.origins');
     Route::post('/api-keys/{apiKey}/revoke', [ApiKeyController::class, 'revoke'])->name('api-keys.revoke');

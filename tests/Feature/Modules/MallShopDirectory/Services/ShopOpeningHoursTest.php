@@ -4,7 +4,6 @@ namespace Tests\Feature\Modules\MallShopDirectory\Services;
 
 use App\Core\Exceptions\BusinessRuleViolation;
 use App\Modules\MallShopDirectory\Models\Shop;
-use App\Modules\MallShopDirectory\Models\ShopOpeningHour;
 use App\Modules\MallShopDirectory\Services\ShopService;
 use App\Modules\SharedPlatform\Models\AuditLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -16,13 +15,14 @@ class ShopOpeningHoursTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * @return list<array{0: int, 1: int, 2: string, 3: string, 4: bool}>
+     * Weekly intervals in the earlier form (ISO weekday, closes_next_day) are kept in the
+     * schedule format shared with the map service (ISM-197, D-032).
+     *
+     * @return array<string, mixed>|null
      */
-    private function storedHours(Shop $shop): array
+    private function storedHours(Shop $shop): ?array
     {
-        return $shop->openingHours()->get()->map(fn (ShopOpeningHour $hour): array => [
-            $hour->weekday, $hour->interval_no, substr($hour->opens_at, 0, 5), substr($hour->closes_at, 0, 5), $hour->closes_next_day,
-        ])->all();
+        return $shop->refresh()->opening_schedule;
     }
 
     public function test_stores_split_overnight_and_all_day_intervals_numbered_per_day(): void
@@ -36,13 +36,13 @@ class ShopOpeningHoursTest extends TestCase
             ['weekday' => 6, 'opens_at' => '03:00', 'closes_at' => '03:00', 'closes_next_day' => true],
         ]);
 
-        $this->assertSame([
-            [1, 1, '11:00', '15:00', false],
-            [1, 2, '17:00', '23:30', false],
-            [5, 1, '18:00', '02:00', true],
-            [6, 1, '03:00', '03:00', true],
-        ], $this->storedHours($shop));
-        $this->assertSame(['intervals' => 4], AuditLog::query()->sole()->metadata);
+        // Saturday's 24 hours from 03:00 become two touching intervals, the second past midnight.
+        $this->assertSame(['type' => 'per_day', 'hours' => [
+            '1' => ['intervals' => [['opens' => '11:00', 'closes' => '15:00'], ['opens' => '17:00', 'closes' => '23:30']]],
+            '5' => ['opens' => '18:00', 'closes' => '02:00'],
+            '6' => ['intervals' => [['opens' => '03:00', 'closes' => '13:30'], ['opens' => '13:30', 'closes' => '03:00']]],
+        ]], $this->storedHours($shop));
+        $this->assertSame(['type' => 'per_day'], AuditLog::query()->sole()->metadata);
     }
 
     public function test_replaces_the_previous_schedule(): void
@@ -53,7 +53,7 @@ class ShopOpeningHoursTest extends TestCase
 
         $service->setOpeningHours($shop, [['weekday' => 2, 'opens_at' => '09:00', 'closes_at' => '18:00']]);
 
-        $this->assertSame([[2, 1, '09:00', '18:00', false]], $this->storedHours($shop));
+        $this->assertSame(['type' => 'weekly', 'days' => [2], 'opens' => '09:00', 'closes' => '18:00'], $this->storedHours($shop));
     }
 
     /**
@@ -103,6 +103,6 @@ class ShopOpeningHoursTest extends TestCase
             $this->assertSame($rule, $violation->rule);
         }
 
-        $this->assertSame([[1, 1, '10:00', '20:00', false]], $this->storedHours($shop));
+        $this->assertSame(['type' => 'weekly', 'days' => [1], 'opens' => '10:00', 'closes' => '20:00'], $this->storedHours($shop));
     }
 }

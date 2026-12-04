@@ -1,0 +1,258 @@
+# 54 Shops on the map: directory sync, entrance assignment and shared opening hours
+
+**Covers:** EPIC-15, Jira ISM-197, decision D-032: MallShopDirectory (shop hours), ShopOwnerOperations (the owner's hours form), MapsNavigation (sync to the map service) and the separate app `map-service/` (attached shops, the 3D editor's **Shop** selector, the `shops:sync` API)
+**Automated tests:** Smart Mall app: `tests/Feature/Modules/MallShopDirectory/Services/ShopScheduleTest.php` (the shared schedule contract, saved weekly hours converted), `ShopDirectoryVersionTest.php` (versions raised and announced after commit), `OpeningStatusServiceTest.php`, `ShopOpeningHoursTest.php`, `tests/Feature/Modules/MallShopDirectory/Models/OpeningScheduleMigrationTest.php`, `tests/Feature/Modules/ShopOwnerOperations/ShopProfileTest.php` (the five types and refusals), `tests/Feature/Modules/MallShopDirectory/Http/ShopDetailTest.php`, `MallHomeTest.php`, `tests/Feature/Modules/MapsNavigation/ShopSyncTest.php` (queued sync, retries, late jobs, refusals, the gateway, `maps:shops`). Map service: `map-service/tests/Feature/ShopSyncApiTest.php`, `ShopEntranceEditorTest.php`, `ApiKeyGrantTest.php`, `map-service/tests/Unit/ScheduleContractTest.php`, `map-service/tests/js/schedule.test.mjs` and `map-lists.test.mjs`
+**Needs:** nothing else; this file is self-contained
+**Time:** about 45 minutes
+
+## What you are proving
+
+- The Smart Mall app attaches its mall's shops to a map of the map service. Each shop is known by its stable id; names and unit codes are only labels.
+- In the 3D editor a shop entrance gets its shop from a searchable **Shop** list of the attached shops, or stays **Unassigned**. An empty list says so. Two entrances can share a shop, and an old entrance with only a unit code shows "unit G-101 (not linked)" and keeps working.
+- A shop owner keeps opening hours in one of five forms (always, one time, every day, weekly, each day its own), up to four intervals a day, or none (closed). After the save, a queued job sends the name, unit codes, hours, time zone and a version to the map service, which works out open or closed when visitors ask.
+- Renames and new hours keep the assignments; retries, repeats and late, older updates do no harm; clearing and detaching keep the entrance and its walkways; keys without `shops:sync`, for other maps or for another mall are refused.
+
+## Setup
+
+You need three PowerShell windows at the repository root, plus a fourth for API calls. PHP 8.3 or newer, Composer, Node, Docker Desktop and Chrome or Edge. Port 8100 must be free: stop any map service already running there.
+
+### Window 1: the Smart Mall app (port 8000)
+
+1. Docker Desktop running; `docker compose up -d`.
+2. `php artisan migrate:fresh --seed` (clean demo database; **deletes local data**).
+3. `npm run build`.
+4. `php artisan tinker guide/TestByYourself/scripts/show-links.php` and note:
+   - `MALL_ID`: the line `Mall id`;
+   - `CAFE_ID`: the id after `Cafe Brew [active] id`;
+   - `FOOD_ID`: the id after `Food Court [active] id`.
+
+PHP too old (">= 8.4.1" error)? Use `C:\Users\Shomik\.php\8.5\php.exe artisan ...`.
+
+### Window 2: the map service (port 8100) on a throw-away database
+
+```powershell
+cd map-service
+composer install
+if (-not (Test-Path .env)) { Copy-Item .env.example .env; php artisan key:generate }
+$env:DB_CONNECTION = "sqlite"
+$env:DB_DATABASE = (New-TemporaryFile).FullName
+php artisan migrate --seed --no-interaction
+$pkg = Join-Path $env:TEMP "check54-package"
+php -r "require 'vendor/autoload.php'; `$p = Database\Factories\MallMapFactory::pilotPackage(); @mkdir('$pkg/floors', 0777, true); file_put_contents('$pkg/map_package.json', json_encode(`$p)); foreach (`$p['floors'] as `$f) { foreach (['plan.png','graph_preview.png','model.glb'] as `$n) { file_put_contents('$pkg/floors/'.`$f['floor_code'].'_'.`$n, 'x'); } }"
+php artisan map:import $pkg --name="Sync mall map" --mall=niagara-city-mall --publish
+php artisan map:import $pkg --name="Other mall map" --mall=other-mall --publish
+$map = php artisan tinker --execute 'echo App\Models\MallMap::where("name", "Sync mall map")->value("id");'
+$other = php artisan tinker --execute 'echo App\Models\MallMap::where("name", "Other mall map")->value("id");'
+"MAP_ID $map"; "OTHER_MAP_ID $other"
+php artisan api-key:create "Niagara City Mall" --ability=maps:read --ability=shops:sync --map=$map --mall-id=<MALL_ID> --origin=http://127.0.0.1:8000
+php artisan api-key:create "Reader only" --ability=maps:read --map=$map
+php artisan api-key:create "Other mall" --ability=shops:sync --map=$map --mall-id=other-mall
+php artisan serve --host=127.0.0.1 --port=8100
+```
+
+Replace `<MALL_ID>` with the id from window 1. **Expect:** two "Imported …" lines, `MAP_ID` and `OTHER_MAP_ID`, and three keys starting with `ism_`, each shown once; the first also prints "Smart Mall app mall: <MALL_ID>". Note them as `SYNC_KEY`, `READ_KEY` and `OTHER_KEY`. Keep this window open.
+
+The map has three shop entrances from its package, none linked to a shop: `E-G-101` (unit G-101, main door) and `E-G-101-B` (unit G-101, side door) on floor G, and `E-1-205` (unit 1-205, main door) on floor 1.
+
+### Back in window 1
+
+1. Add these lines to `.env` (remove them after the check):
+
+```text
+MAP_SERVICE_URL=http://127.0.0.1:8100
+MAP_SERVICE_KEY=<SYNC_KEY>
+MAP_SERVICE_SYNC_KEYS=<MALL_ID>=<SYNC_KEY>
+QUEUE_CONNECTION=database
+```
+
+2. `php artisan config:clear`, then `php artisan serve` and keep it running (<http://127.0.0.1:8000>).
+
+### Window 3: the queue worker
+
+`php artisan queue:work --tries=6` in the repository root. Keep it open: each shop change shows a line for `App\Modules\MapsNavigation\Listeners\SyncShopToMapService`.
+
+### Window 4: API calls
+
+```powershell
+$api = "http://127.0.0.1:8100/api/v1"
+$sync = @{ Authorization = "Bearer <SYNC_KEY>"; Accept = "application/json" }
+$read = @{ Authorization = "Bearer <READ_KEY>"; Accept = "application/json" }
+$otherMall = @{ Authorization = "Bearer <OTHER_KEY>"; Accept = "application/json" }
+$map = "<MAP_ID>"; $otherMap = "<OTHER_MAP_ID>"; $cafe = "<CAFE_ID>"; $food = "<FOOD_ID>"
+```
+
+Accounts: Smart Mall app `owner@demo.test` (owner of Cafe Brew), password `password`, sign in at <http://127.0.0.1:8000/login>. Map service `admin@map.test`, password `password`, sign in at <http://127.0.0.1:8100/login>.
+
+## Steps
+
+### 1. A map with no shops yet
+
+1. Sign in to the map service, open <http://127.0.0.1:8100/admin/maps> and click **Open 3D editor** on "Sync mall map".
+2. In **Map points and edits**, choose **All**, type `E-G-101` in its search box and click the row `E-G-101` (or click the label **Unit G-101 main door** over the map).
+
+**Expect:** the node's panel says "Shop entrance of unit G-101 (not linked), main door". Its **Shop** field has a list with only **Unassigned**, the note "No shops attached to this map. The Smart Mall app attaches them; until then the entrance stays Unassigned." and "Now: unit G-101 (not linked). Its code stays, so unit:G-101 links keep working. Choose its shop to link it." No shop was guessed from the code.
+
+3. Click **Save shop**.
+
+**Expect:** "E-G-101: unit G-101 (not linked). Its place and walkways did not change." Nothing else changes.
+
+### 2. Attach the mall's shops from the Smart Mall app
+
+1. In a new window at the repository root: `php artisan maps:shops attach <MAP_ID> niagara-city-mall`.
+
+**Expect:** "Mall “Niagara City Mall”, id <MALL_ID>" and a table of 13 shops (every listed shop; Tech Galaxy, still a draft, is not there), each `attached` and `created`.
+
+2. Run the same command again.
+
+**Expect:** the same 13 shops, each `already attached` and `unchanged`. Nothing is duplicated.
+
+3. `php artisan maps:shops list <MAP_ID> niagara-city-mall`.
+
+**Expect:** the 13 shops with unit codes, hours (for example Cafe Brew "Every day 08:00–23:00", Food Court "Every day 11:00–15:00, 17:00–23:30", Pharma Care "Always open", Sports Zone "No opening hours (closed)"), version 1 and 0 entrances.
+
+### 3. Assign entrances in the 3D editor
+
+1. Reload the editor page and open `E-G-101` again as in step 1.
+
+**Expect:** a search box "Search shops by name or code" and a list: **Unassigned**, then the 13 shops by name with their codes, such as "Book Nook (F1-01)" and "Cafe Brew (G-01)".
+
+2. Type `cafe` in the search box, choose **Cafe Brew (G-01)**, click **Save shop**.
+
+**Expect:** "E-G-101: Cafe Brew (G-01). Its place and walkways did not change." The panel now says "Shop entrance of “Cafe Brew”, unit G-101 (main door)", the label over the map reads **Cafe Brew main door**, and its **Visitors see it** block shows "Opening hours: Every day 08:00–23:00 · from the shop “Cafe Brew” in the Smart Mall app".
+
+3. Open `E-G-101-B`, choose **Cafe Brew (G-01)**, **Save shop**.
+
+**Expect:** the label **Cafe Brew door**: two entrances for one shop are allowed.
+
+4. Click **＋ Point**, set **What is it** to **Shop entrance**, click a floor spot of floor G near a walkway, give the **Name** `Food Court gate`, choose **Food Court (F1-05, F1-06)** in **Shop**, tick **Main door**, save.
+
+**Expect:** the point is saved and joins the nearest walkway; its row says "Food Court (F1-05, F1-06)".
+
+5. Add a second point the same way, `Food Court back gate`, **Food Court**, **Main door** ticked.
+
+**Must be refused:** "“Food Court” already has a main door on this map. Untick “Main door”, or change the other one first." Untick **Main door** and save: it is saved.
+
+6. Leave `E-1-205` as it is.
+
+**Expect:** it still says "unit 1-205 (not linked)".
+
+### 4. Visitors see the synced shop
+
+1. Window 4:
+
+```powershell
+(Invoke-RestMethod "$api/malls/niagara-city-mall" -Headers $read).data.places.shops | Format-Table name, codes, entrances, open_now, hours, place
+```
+
+**Expect:** rows for Cafe Brew (2 entrances, `shop:<CAFE_ID>`) and Food Court (2 entrances), each with its hours and whether it is open at your local time in Asia/Dhaka. No shop without an entrance is listed.
+
+2. `Invoke-RestMethod "$api/malls/niagara-city-mall/routes" -Method Post -Headers $read -ContentType 'application/json' -Body (@{ from = 'unit:1-205'; to = "shop:$cafe" } | ConvertTo-Json)`
+
+**Expect:** a route (`total`, `steps`) ending at a Cafe Brew entrance. `to = 'unit:G-101'` still works too.
+
+3. In Chrome open <http://127.0.0.1:8000/malls/niagara-city-mall/map> (signed out).
+
+**Expect:** the embedded map's **From** and **To** lists have a **Shops** group with "Cafe Brew (G-01)" and "Food Court (F1-05, F1-06)", and unit 1-205, which no shop is linked to, by its code.
+
+### 5. The owner's opening hours, five types
+
+1. Sign in as `owner@demo.test`, open `http://127.0.0.1:8000/workspace/shops/<CAFE_ID>/profile`.
+
+**Expect:** **Opening hours** with "Now: Every day 08:00–23:00." and the choices **Closed (no opening hours)**, **Always open**, **One time only**, **Every day**, **Weekly, on chosen days**, **Each day its own hours**. **Every day** is chosen and only its part is shown, with Opens 1 `08:00`, Closes 1 `23:00` and **Add an interval**.
+
+2. Choose **Closed (no opening hours)**, **Save opening hours**.
+
+**Expect:** "The opening hours were saved." and "Now: Closed (no opening hours)." Within a few seconds window 3 shows `SyncShopToMapService` … DONE.
+
+3. Window 4: repeat the `places.shops` command from step 4.1.
+
+**Expect:** Cafe Brew is gone from the list (its doors are hidden while closed, the map's default). The route of step 4.2 to `shop:<CAFE_ID>` answers 422 with `reason` `closed`.
+
+4. In the editor, open `E-G-101`. **Expect:** "Opening hours: No opening hours (closed) · from the shop “Cafe Brew” in the Smart Mall app" and "Closed now · hidden from visitors". Set **Outside its hours** to **Show it as closed**, **Save visibility**; do the same on `E-G-101-B`. Repeat step 4.1.
+
+**Expect:** Cafe Brew is listed again with `open_now` False and hours "No opening hours (closed)". The map's own setting stays the map's.
+
+5. Back on the profile page choose **Always open**, save. **Expect:** "Now: Always open." and, after the worker's line, Cafe Brew `open_now` True and "Always open" in step 4.1.
+
+6. Choose **Every day**, Opens 1 `11:00`, Closes 1 `15:00`, **Add an interval**, Opens 2 `17:00`, Closes 2 `01:00`, save.
+
+**Expect:** "Now: Every day 11:00–15:00, 17:00–01:00." (a closing time before the opening time runs past midnight). The editor's door panel says the same hours after a reload.
+
+7. Choose **Weekly, on chosen days**, tick **Friday** and **Saturday**, Opens 1 `15:00`, Closes 1 `23:00`, save. **Expect:** "Now: Fri, Sat 15:00–23:00."
+
+8. Choose **One time only**, From `2026-12-10 09:00`, Until `2026-12-12 21:00`, save. **Expect:** "Now: Only 2026-12-10 09:00 – 2026-12-12 21:00." The public page <http://127.0.0.1:8000/malls/niagara-city-mall/shops/cafe-brew> says "Only 2026-12-10 09:00 – 2026-12-12 21:00. Closed at other times." instead of a week table.
+
+9. Choose **Each day its own hours**: Monday 10:00–21:00; Friday 11:00–15:00 and (**Add an interval**) 18:00–02:00; leave the other days empty; save. **Expect:** "Now: Mon 10:00–21:00 · Fri 11:00–15:00, 18:00–02:00."
+
+### 6. A rename keeps the assignments
+
+1. On the same profile page set **Shop name** to `Cafe Brew & Bakery`, **Save profile**.
+2. After the worker's line, reload the editor.
+
+**Expect:** the labels **Cafe Brew & Bakery main door** and **Cafe Brew & Bakery door** on the same two entrances; the **Shop** list shows "Cafe Brew & Bakery (G-01)"; step 4.1 lists the new name with the same `shop:<CAFE_ID>`. No entrance lost its shop.
+
+### 7. Retries, repeats and late updates
+
+1. In window 2 press Ctrl+C (the map service stops). On the profile page choose **Always open**, save.
+
+**Expect:** the page saves at once ("The opening hours were saved."). Window 3 shows the job failing (the map service is not reachable) and waiting to try again.
+
+2. Start the map service again in window 2 with `php artisan serve --host=127.0.0.1 --port=8100` (the same window keeps the throw-away database). Wait about a minute.
+
+**Expect:** window 3 shows the job tried again and DONE (it tries again after 10 s, then 1 min, 5 min, 15 min and 1 h); step 4.1 shows Cafe Brew & Bakery "Always open".
+
+3. Window 4, send an older version by hand:
+
+```powershell
+$old = @{ name = 'Old name'; codes = @('G-01'); schedule = $null; timezone = 'Asia/Dhaka'; version = 1 } | ConvertTo-Json
+(Invoke-RestMethod "$api/shops/$cafe" -Method Patch -Headers $sync -ContentType 'application/json' -Body $old).details
+```
+
+**Expect:** `stale`. The name and hours do not change (check with step 4.1).
+
+4. Run `php artisan maps:shops list <MAP_ID> niagara-city-mall` in the repository root and note Cafe's version. Send the same details again with that version (name `Cafe Brew & Bakery`, `schedule = @{ type = 'always' }`). **Expect:** `unchanged`.
+
+### 8. Clear and detach keep the entrance
+
+1. In the editor open `E-G-101-B`, choose **Unassigned**, **Save shop**.
+
+**Expect:** "E-G-101-B: unit G-101 (not linked). Its place and walkways did not change." The node stays where it was with its walkways.
+
+2. Window 4: `Invoke-RestMethod "$api/maps/$map/shops/$cafe" -Method Delete -Headers $sync`
+
+**Must be refused:** 409 (PowerShell shows it as an error with the answer) with `reason` `still_assigned` and `entrances` naming `E-G-101`. Cafe stays attached.
+
+3. `Invoke-RestMethod "$api/maps/$map/entrances/E-G-101/shop" -Method Delete -Headers $sync` and then `php artisan maps:shops detach <MAP_ID> niagara-city-mall --shop=cafe-brew` in the repository root.
+
+**Expect:** the first answers the entrance with `shop_id` empty and `unit_code` G-101; the second prints "Detached Cafe Brew & Bakery." In the editor `E-G-101` says "unit G-101 (not linked)" again and the walkways are unchanged; `unit:G-101` routes still work.
+
+## Things that must be refused
+
+| Account | Try | Expect |
+|---|---|---|
+| Window 4, `READ_KEY` (no `shops:sync`) | `Invoke-RestMethod "$api/maps/$map/shops/$cafe" -Method Put -Headers $read -ContentType 'application/json' -Body $old` | 403; nothing attached |
+| Window 4, `SYNC_KEY` | the same `PUT` on `$otherMap` | 404: the key has no grant for that map |
+| Window 4, `OTHER_KEY` (mall `other-mall`) | `Invoke-RestMethod "$api/maps/$map/shops/someone-else" -Method Put -Headers $otherMall -ContentType 'application/json' -Body $old` | 409 `other_mall`: the map holds Niagara's shops |
+| Window 4, `SYNC_KEY` | `Invoke-RestMethod "$api/maps/$map/entrances/E-1-205/shop" -Method Put -Headers $sync -ContentType 'application/json' -Body (@{ shop_id = 'not-attached-shop' } | ConvertTo-Json)` | 422 `not_attached`; E-1-205 stays not linked |
+| Window 4, `SYNC_KEY` | `PATCH $api/shops/$cafe` with `schedule = @{ type = 'daily'; opens = '10:00'; closes = '10:00' }` | 422, `errors.schedule` "The opening and closing times must differ …" |
+| `admin@map.test` | <http://127.0.0.1:8100/admin/api-keys>, create a key with `shops:sync` and no mall id | "A key with shops:sync needs the Smart Mall app mall id it serves."; no key |
+| `owner@demo.test` | Hours form, **Every day**, Opens 1 `10:00` and Closes 1 empty | "Enter both an opening and a closing time, or leave the row empty."; the saved hours stay |
+| `owner@demo.test` | **Every day** 10:00–15:00 and 14:00–20:00 | "The hours of … overlap: 10:00–15:00 and 14:00–20:00."; nothing saved, nothing sent |
+| `owner@demo.test` | **Weekly, on chosen days** with no day ticked | "Choose at least one day of the week." |
+| `owner@demo.test` | **One time only** ending before it starts | "The end must be after the start." |
+| `owner@demo.test` | `http://127.0.0.1:8000/workspace/shops/<FOOD_ID>/profile` (not their shop) | 403 |
+
+## If something looks wrong
+
+- Nothing reaches the map service: is window 3's worker running, and did you run `php artisan config:clear` after editing `.env`? The mall id in `MAP_SERVICE_SYNC_KEYS` must be the one `maps:shops` prints.
+- `maps:shops` says "No map service key with shops:sync is set for mall …": the `MAP_SERVICE_SYNC_KEYS` line is missing or has another mall id.
+- 401 from the map service: the key was mistyped or the throw-away database was replaced (each new `New-TemporaryFile` starts empty); create the keys again.
+- A failed job: `php artisan queue:failed` lists it, `php artisan queue:retry all` sends it again.
+
+## Clean up
+
+Remove the four lines from `.env`, `php artisan config:clear`, stop the three windows.
+
+## Result
+
+Date: ____  Tester: ____  Pass / Fail: ____  Notes: ____

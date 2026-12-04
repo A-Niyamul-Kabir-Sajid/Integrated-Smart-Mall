@@ -12,8 +12,10 @@ use InvalidArgumentException;
 /**
  * Creates, changes and revokes API keys. A key looks like ism_<40 random
  * characters>; only its SHA-256 hash is stored, so the key itself is shown
- * once and can never be shown again. Changing a key's mall name, maps,
- * abilities, expiry or origins keeps the same key (ISM-194, D-030).
+ * once and can never be shown again. Changing a key's mall name, mall id,
+ * maps, abilities, expiry or origins keeps the same key (ISM-194, D-030).
+ * A key with shops:sync must name the Smart Mall app mall it serves by its
+ * stable id (ISM-197).
  */
 class ApiKeyIssuer
 {
@@ -23,18 +25,23 @@ class ApiKeyIssuer
      * @param  list<string>  $abilities
      * @param  list<string>  $allowedOrigins  web origins that may frame the embedded map
      * @param  list<string>  $mapIds  the maps the key may use; empty: every map (only from the command line)
+     * @param  string|null  $mallId  the Smart Mall app's stable mall id (needed for shops:sync)
      * @return array{0: ApiKey, 1: string} the stored key and the plain key to show once
+     *
+     * @throws InvalidArgumentException
      */
-    public function issue(string $name, array $abilities, ?Carbon $expiresAt = null, array $allowedOrigins = [], array $mapIds = []): array
+    public function issue(string $name, array $abilities, ?Carbon $expiresAt = null, array $allowedOrigins = [], array $mapIds = [], ?string $mallId = null): array
     {
         $origins = $this->normaliseOrigins($allowedOrigins);
         $abilities = $this->checkAbilities($abilities);
         $mapIds = $this->checkMaps($mapIds, required: false);
+        $mallId = $this->checkMallId($mallId, $abilities);
 
-        return DB::transaction(function () use ($name, $abilities, $expiresAt, $origins, $mapIds): array {
+        return DB::transaction(function () use ($name, $abilities, $expiresAt, $origins, $mapIds, $mallId): array {
             $plain = 'ism_'.Str::random(40);
             $key = ApiKey::create([
                 'name' => $this->checkName($name),
+                'mall_id' => $mallId,
                 'prefix' => substr($plain, 0, 12),
                 'key_hash' => ApiKey::hashOf($plain),
                 'abilities' => $abilities,
@@ -64,7 +71,7 @@ class ApiKeyIssuer
         $lifetime = $old->expires_at === null ? null : max(1, (int) round($old->created_at->diffInDays($old->expires_at)));
 
         return DB::transaction(function () use ($old, $lifetime): array {
-            [$key, $plain] = $this->issue($old->name, $old->abilities, $lifetime === null ? null : now()->addDays($lifetime), $old->origins(), $old->grantedMapIds());
+            [$key, $plain] = $this->issue($old->name, $old->abilities, $lifetime === null ? null : now()->addDays($lifetime), $old->origins(), $old->grantedMapIds(), $old->mall_id);
             $key->forceFill(['reissued_from_id' => $old->id])->save();
 
             return [$key, $plain];
@@ -92,10 +99,26 @@ class ApiKeyIssuer
 
     /**
      * @param  list<string>  $abilities
+     *
+     * @throws InvalidArgumentException
      */
     public function setAbilities(ApiKey $key, array $abilities): void
     {
-        $key->forceFill(['abilities' => $this->checkAbilities($abilities)])->save();
+        $abilities = $this->checkAbilities($abilities);
+        $this->checkMallId($key->mall_id, $abilities);
+        $key->forceFill(['abilities' => $abilities])->save();
+    }
+
+    /**
+     * Give the key the stable id of the Smart Mall app mall it serves, or
+     * take it away with null (not while it has shops:sync). Its maps, mall
+     * name and secret stay the same.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function setMallId(ApiKey $key, ?string $mallId): void
+    {
+        $key->forceFill(['mall_id' => $this->checkMallId($mallId, $key->abilities)])->save();
     }
 
     /**
@@ -171,6 +194,24 @@ class ApiKeyIssuer
         $key = ApiKey::query()->where('key_hash', ApiKey::hashOf($plain))->first();
 
         return $key !== null && $key->isActive() ? $key : null;
+    }
+
+    /**
+     * @param  list<string>  $abilities
+     *
+     * @throws InvalidArgumentException when it is not an id, or shops:sync has none
+     */
+    private function checkMallId(?string $mallId, array $abilities): ?string
+    {
+        $mallId = trim((string) $mallId);
+        if ($mallId !== '' && ! preg_match('/^'.ApiKey::ID_PATTERN.'$/', $mallId)) {
+            throw new InvalidArgumentException('A mall id is 1 to 64 letters, digits, dots, colons, dashes or underscores, as the Smart Mall app gives it.');
+        }
+        if ($mallId === '' && in_array('shops:sync', $abilities, true)) {
+            throw new InvalidArgumentException('A key with shops:sync needs the Smart Mall app mall id it serves.');
+        }
+
+        return $mallId === '' ? null : $mallId;
     }
 
     private function checkName(string $name): string

@@ -350,8 +350,9 @@ class GraphEditTest extends TestCase
         $this->assertCount(19, $graph->json('nodes'));
         $this->assertContains([
             'code' => 'E-G-101', 'floor' => 'G', 'type' => 'entrance', 'x' => 20, 'y' => 3, 'z' => 0, 'added' => false, 'holds' => 'is a shop entrance',
-            'name' => null, 'label' => 'Unit G-101 main door', 'what' => 'Shop entrance of unit G-101 (main door)', 'places' => ['node:E-G-101', 'unit:G-101'], 'point_key' => null, 'edited_at' => null,
-            'visibility' => ['hidden' => false, 'when_closed' => 'hide', 'schedule' => null, 'state' => 'open', 'visible' => true, 'open_now' => true, 'hours' => 'Always on', 'updated_at' => null],
+            'name' => null, 'label' => 'Unit G-101 main door', 'what' => 'Shop entrance of unit G-101 (not linked), main door', 'places' => ['node:E-G-101', 'unit:G-101'], 'point_key' => null, 'edited_at' => null,
+            'visibility' => ['hidden' => false, 'when_closed' => 'hide', 'schedule' => null, 'state' => 'open', 'visible' => true, 'open_now' => true, 'hours' => 'Always on', 'updated_at' => null, 'shop' => null],
+            'entrance' => ['unit_code' => 'G-101', 'main_door' => true, 'shop_id' => null, 'shop_name' => null, 'assignment' => 'unit G-101 (not linked)'],
         ], $graph->json('nodes'));
         $escalator = collect($graph->json('edges'))->firstWhere('to', 'G-X-East-Escalator');
         $this->assertNotNull($escalator);

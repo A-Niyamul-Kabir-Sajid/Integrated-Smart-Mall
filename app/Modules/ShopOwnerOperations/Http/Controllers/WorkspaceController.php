@@ -2,10 +2,13 @@
 
 namespace App\Modules\ShopOwnerOperations\Http\Controllers;
 
+use App\Core\Exceptions\BusinessRuleViolation;
 use App\Http\Controllers\Controller;
 use App\Modules\AnalyticsReports\Services\Reporting\ShopDashboardService;
 use App\Modules\AnalyticsReports\Services\ReportPeriod;
 use App\Modules\MallShopDirectory\Models\Shop;
+use App\Modules\MallShopDirectory\Services\OpeningStatusService;
+use App\Modules\MallShopDirectory\Services\ShopSchedule;
 use App\Modules\MallShopDirectory\Services\ShopService;
 use App\Modules\ShopOwnerOperations\Enums\ReturnStatus;
 use App\Modules\ShopOwnerOperations\Enums\ShopArea;
@@ -17,10 +20,11 @@ use App\Modules\ShopOwnerOperations\Services\WorkspaceNavigation;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 /**
- * The shop workspace home, the shop profile and its weekly opening hours. Routes
+ * The shop workspace home, the shop profile and its opening hours. Routes
  * require work-in-shop (home) or manage-shop (profile, hours) for the shop in the
  * URL; changes go through MallShopDirectory's ShopService.
  */
@@ -65,9 +69,13 @@ class WorkspaceController extends Controller
         ]);
     }
 
-    public function editProfile(Shop $shop): View
+    public function editProfile(Shop $shop, OpeningStatusService $openingStatus): View
     {
-        return view('shop-owner.profile', ['shop' => $shop, 'hours' => $shop->openingHours->groupBy('weekday')]);
+        return view('shop-owner.profile', [
+            'shop' => $shop,
+            'hoursForm' => $this->hoursForm($shop->opening_schedule),
+            'currentHours' => $openingStatus->describe($shop->opening_schedule),
+        ]);
     }
 
     public function updateProfile(Request $request, Shop $shop, ShopService $shops): RedirectResponse
@@ -83,39 +91,99 @@ class WorkspaceController extends Controller
         return back()->with('status', __('The shop profile was saved.'));
     }
 
+    /**
+     * Saves the opening schedule from the hours form: closed (no hours), always open, one time,
+     * every day, weekly on chosen days, or each day its own hours, with up to four intervals a
+     * day (ISM-197, D-032). The rules are ShopSchedule's, the same as the map service's.
+     */
     public function updateHours(Request $request, Shop $shop, ShopService $shops): RedirectResponse
     {
         $request->validate([
-            'hours' => ['array'],
-            'hours.*.opens_at' => ['nullable', 'date_format:H:i'],
-            'hours.*.closes_at' => ['nullable', 'date_format:H:i'],
-            'hours.*.closes_next_day' => ['nullable', 'boolean'],
+            'schedule_type' => ['required', Rule::in(['closed', ...ShopSchedule::TYPES])],
+            'once_start' => ['nullable', 'date_format:Y-m-d\TH:i'],
+            'once_end' => ['nullable', 'date_format:Y-m-d\TH:i'],
+            'weekly_days' => ['nullable', 'array'],
+            'weekly_days.*' => ['integer', 'between:0,6'],
+            'daily' => ['nullable', 'array', 'max:'.ShopSchedule::MAX_INTERVALS],
+            'weekly' => ['nullable', 'array', 'max:'.ShopSchedule::MAX_INTERVALS],
+            'per_day' => ['nullable', 'array'],
+            'per_day.*' => ['array', 'max:'.ShopSchedule::MAX_INTERVALS],
+            'daily.*.opens' => ['nullable', 'date_format:H:i'],
+            'daily.*.closes' => ['nullable', 'date_format:H:i'],
+            'weekly.*.opens' => ['nullable', 'date_format:H:i'],
+            'weekly.*.closes' => ['nullable', 'date_format:H:i'],
+            'per_day.*.*.opens' => ['nullable', 'date_format:H:i'],
+            'per_day.*.*.closes' => ['nullable', 'date_format:H:i'],
         ]);
 
+        $schedule = match ($request->input('schedule_type')) {
+            'closed' => null,
+            'always' => ['type' => 'always'],
+            'once' => ['type' => 'once', 'start' => $request->input('once_start'), 'end' => $request->input('once_end')],
+            'daily' => ['type' => 'daily', 'intervals' => $this->intervals($request->input('daily'))],
+            'weekly' => ['type' => 'weekly', 'days' => array_values((array) $request->input('weekly_days', [])), 'intervals' => $this->intervals($request->input('weekly'))],
+            'per_day' => ['type' => 'per_day', 'hours' => collect(range(0, 6))
+                ->mapWithKeys(fn (int $day): array => [(string) $day => $this->intervals($request->input("per_day.{$day}"))])
+                ->filter(fn (array $intervals): bool => $intervals !== [])
+                ->map(fn (array $intervals): array => ['intervals' => $intervals])
+                ->all()],
+        };
+
+        $shops->setOpeningSchedule($shop, $schedule);
+
+        return back()->with('status', __('The opening hours were saved.'));
+    }
+
+    /**
+     * The filled interval rows of the hours form; empty rows are skipped.
+     *
+     * @return list<array{opens: string, closes: string}>
+     *
+     * @throws BusinessRuleViolation when a row has only one of its times
+     */
+    private function intervals(mixed $rows): array
+    {
         $intervals = [];
 
-        foreach ((array) $request->input('hours', []) as $weekday => $row) {
-            $opens = $row['opens_at'] ?? null;
-            $closes = $row['closes_at'] ?? null;
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $opens = is_array($row) ? ($row['opens'] ?? null) : null;
+            $closes = is_array($row) ? ($row['closes'] ?? null) : null;
 
             if (blank($opens) && blank($closes)) {
                 continue;
             }
 
-            if (blank($opens) || blank($closes) || ! in_array((int) $weekday, range(1, 7), true)) {
-                return back()->withInput()->withErrors(['business' => __('Enter both an opening and a closing time, or leave the day empty for closed.')]);
+            if (blank($opens) || blank($closes)) {
+                throw new BusinessRuleViolation('opening_schedule.incomplete', __('Enter both an opening and a closing time, or leave the row empty.'));
             }
 
-            $intervals[] = [
-                'weekday' => (int) $weekday,
-                'opens_at' => $opens,
-                'closes_at' => $closes,
-                'closes_next_day' => (bool) ($row['closes_next_day'] ?? false),
-            ];
+            $intervals[] = ['opens' => $opens, 'closes' => $closes];
         }
 
-        $shops->setOpeningHours($shop, $intervals);
+        return $intervals;
+    }
 
-        return back()->with('status', __('The opening hours were saved.'));
+    /**
+     * The hours form filled from the saved schedule: its type, the one-time
+     * start and end, and four interval rows for every day, weekly and each
+     * day of the week (0 Sunday … 6 Saturday).
+     *
+     * @param  array<string, mixed>|null  $schedule
+     * @return array{type: string, once_start: string, once_end: string, weekly_days: list<int>, daily: list<array{opens: string, closes: string}>, weekly: list<array{opens: string, closes: string}>, per_day: array<int, list<array{opens: string, closes: string}>>}
+     */
+    private function hoursForm(?array $schedule): array
+    {
+        $rows = fn (?array $dayHours): array => array_pad(ShopSchedule::intervalsOf($dayHours), ShopSchedule::MAX_INTERVALS, ['opens' => '', 'closes' => '']);
+        $type = $schedule['type'] ?? 'closed';
+
+        return [
+            'type' => $type,
+            'once_start' => $type === 'once' ? $schedule['start'] : '',
+            'once_end' => $type === 'once' ? $schedule['end'] : '',
+            'weekly_days' => $type === 'weekly' ? $schedule['days'] : [],
+            'daily' => $rows($type === 'daily' ? $schedule : null),
+            'weekly' => $rows($type === 'weekly' ? $schedule : null),
+            'per_day' => collect(range(0, 6))->mapWithKeys(fn (int $day): array => [$day => $rows($type === 'per_day' ? ($schedule['hours'][(string) $day] ?? null) : null)])->all(),
+        ];
     }
 }

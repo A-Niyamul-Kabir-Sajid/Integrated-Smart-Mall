@@ -18,7 +18,7 @@ use Illuminate\Support\Str;
  */
 class PackagePresenter
 {
-    public function __construct(private AnnotationNodeTie $tie, private Availability $availability, private CheckpointRegistry $checkpoints) {}
+    public function __construct(private AnnotationNodeTie $tie, private Availability $availability, private CheckpointRegistry $checkpoints, private EntranceShops $entranceShops) {}
 
     /** Width in metres of a printed QR code (the code itself, without its white margin) when the package names none. */
     public const QR_PRINT_WIDTH_M = 0.18;
@@ -136,16 +136,35 @@ class PackagePresenter
         $facilities = $map->facilityAnchors->filter($visible);
         $checkpoints = $map->mall_ref === null ? collect() : Checkpoint::query()->where('mall_ref', $map->mall_ref)->where('status', 'active')->pluck('public_slug', 'checkpoint_code');
         $labels = $this->checkpoints->labels($map);
+        $shops = $this->entranceShops->byNodeId($map);
+        $shopOf = fn ($anchor) => $shops[$anchor->map_node_id] ?? null;
 
         return [
             'floors' => $map->floors->map(fn ($floor): array => ['floor_code' => $floor->floor_code, 'name' => $floor->name, 'elevation_m' => $floor->elevation_m])->values()->all(),
-            'units' => $entrances->groupBy('unit_code')->map(fn ($doors, $unit): array => [
+            // Entrances with a unit code, linked to a shop or not (ISM-197: a linked unit names its shop).
+            'units' => $entrances->whereNotNull('unit_code')->groupBy('unit_code')->map(fn ($doors, $unit): array => [
                 'unit_code' => $unit,
                 'floor_code' => $doors->first()->node->floor_code,
                 'entrances' => $doors->count(),
                 'open_now' => $doors->contains($openNow),
+                'shop_id' => $doors->map($shopOf)->filter()->first()?->shop_id,
                 'place' => 'unit:'.$unit,
             ])->sortKeys()->values()->all(),
+            // The Smart Mall app's shops with an entrance shown now, with their synced names and hours (ISM-197).
+            'shops' => $entrances->filter($shopOf)->groupBy(fn ($door): int => $shopOf($door)->id)->map(function ($doors) use ($shopOf, $openNow): array {
+                $shop = $shopOf($doors->first());
+
+                return [
+                    'shop_id' => $shop->shop_id,
+                    'name' => $shop->name,
+                    'codes' => array_values($shop->codes ?? []),
+                    'floor_codes' => $doors->map(fn ($door): string => $door->node->floor_code)->unique()->sort()->values()->all(),
+                    'entrances' => $doors->count(),
+                    'open_now' => $doors->contains($openNow),
+                    'hours' => Availability::describeShop($shop->schedule),
+                    'place' => 'shop:'.$shop->shop_id,
+                ];
+            })->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values()->all(),
             'facilities' => $facilities->sortBy('facility_name')->map(fn ($facility): array => [
                 'name' => $facility->facility_name,
                 'type' => $facility->facility_type,
@@ -159,6 +178,8 @@ class PackagePresenter
                 'place' => 'facility-type:'.$type,
             ])->sortKeys()->values()->all(),
             'end_points' => $map->endPoints()->with('node')->whereNotNull('map_node_id')->whereNull('problem')->get()
+                // An unassigned shop entrance without a unit code is no named destination (ISM-197).
+                ->reject(fn (MapEndPoint $point): bool => $point->kind === 'shop_entrance' && $point->unit_code === null && ! isset($shops[$point->map_node_id]))
                 ->filter(fn (MapEndPoint $point): bool => $point->node === null || $visible($point))
                 ->map(fn (MapEndPoint $point): array => [
                     'key' => $point->key,
