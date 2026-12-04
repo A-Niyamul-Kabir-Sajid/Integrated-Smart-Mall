@@ -55,6 +55,13 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     // QR codes belong to their map (ISM-193); the old page of every mall's codes leads to Maps.
     Route::redirect('/checkpoints', '/admin/maps')->name('checkpoints.index');
     Route::get('/maps/{mallMap}/qr-codes', [CheckpointController::class, 'index'])->name('maps.qr-codes');
+    // One code per page, checked, named and coloured (ISM-196); codes as the 3D editor accepts them.
+    Route::post('/maps/{mallMap}/qr-codes/check-all', [CheckpointController::class, 'checkAll'])->name('maps.qr-codes.check-all');
+    Route::patch('/maps/{mallMap}/qr-background', [CheckpointController::class, 'mallBackground'])->name('maps.qr-background');
+    Route::get('/maps/{mallMap}/qr-codes/{code}', [CheckpointController::class, 'show'])->where('code', '[A-Za-z0-9][A-Za-z0-9_.\-]*')->name('maps.qr-codes.show');
+    Route::post('/maps/{mallMap}/qr-codes/{code}/check', [CheckpointController::class, 'check'])->where('code', '[A-Za-z0-9][A-Za-z0-9_.\-]*')->name('maps.qr-codes.check');
+    Route::patch('/maps/{mallMap}/qr-codes/{code}/name', [CheckpointController::class, 'rename'])->where('code', '[A-Za-z0-9][A-Za-z0-9_.\-]*')->name('maps.qr-codes.rename');
+    Route::patch('/maps/{mallMap}/qr-codes/{code}/background', [CheckpointController::class, 'background'])->where('code', '[A-Za-z0-9][A-Za-z0-9_.\-]*')->name('maps.qr-codes.background');
     Route::post('/checkpoints/{checkpoint}/retire', [CheckpointController::class, 'retire'])->name('checkpoints.retire');
     Route::post('/checkpoints/{checkpoint}/reactivate', [CheckpointController::class, 'reactivate'])->name('checkpoints.reactivate');
     Route::post('/checkpoints/{checkpoint}/replace', [CheckpointController::class, 'replace'])->name('checkpoints.replace');

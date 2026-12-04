@@ -3523,13 +3523,13 @@ function renderCodes() {
     redrawList('qr-codes', () => {
         const rows = shown.map((code) => {
             const page = Object.assign(document.createElement('a'), { className: 'small', href: code.page_url, target: '_blank', rel: 'noopener', textContent: 'Page' });
-            page.title = `${code.checkpoint_code} on the QR codes page (opens a new tab)`;
+            page.title = `The page of ${code.checkpoint_code}: check, print, download, rename, colour (opens a new tab)`;
             page.addEventListener('click', (event) => event.stopPropagation());
             const details = button('Details', (event) => {
                 event.stopPropagation();
                 goToCode(code);
             });
-            const li = listItem(code.checkpoint_code, L.describeCode(code), code.status === 'active' ? 'muted' : 'warn', [details, page], () => goToCode(code));
+            const li = listItem(code.checkpoint_code, L.describeCode(code), L.codeNeedsLook(code) ? 'warn' : 'muted', [details, page], () => goToCode(code));
             li.dataset.key = code.node_code;
             return li;
         });

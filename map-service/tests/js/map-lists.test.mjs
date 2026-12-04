@@ -44,3 +44,16 @@ test('a QR code row says where it hangs and whether it works; the search finds c
     assert.deepEqual(found('1-c02-n'), ['1-C02'], 'the node code is searched');
     assert.deepEqual(found('escalator'), []);
 });
+
+test('a working code says whether its sign was checked; rows that are new, moved or not working ask for a look (ISM-196)', () => {
+    const fresh = { ...codes[0], placement: 'new' };
+    const moved = { ...codes[0], checkpoint_code: 'G-C02', placement: 'moved' };
+    const checked = { ...codes[0], checkpoint_code: 'G-C03', placement: 'checked' };
+    assert.equal(L.describeCode(fresh), 'Main entrance, pillar facing the doors · floor G · active · new: not checked yet');
+    assert.equal(L.describeCode(moved), 'Main entrance, pillar facing the doors · floor G · active · moved: check its sign');
+    assert.equal(L.describeCode(checked), 'Main entrance, pillar facing the doors · floor G · active · checked');
+    assert.equal(L.describeCode({ ...codes[1], placement: 'new' }), 'no place name · floor 1 · retired: scanning it says so', 'a retired code is not hanging');
+    assert.deepEqual([fresh, moved, checked, codes[0], codes[1], codes[2]].map(L.codeNeedsLook), [true, true, false, false, true, true]);
+    assert.deepEqual(L.filterCodes([fresh, moved, checked], 'moved').map((code) => code.checkpoint_code), ['G-C02']);
+    assert.deepEqual(L.filterCodes([fresh, moved, checked], 'not checked').map((code) => code.checkpoint_code), ['G-C01']);
+});

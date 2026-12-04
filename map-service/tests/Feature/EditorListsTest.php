@@ -127,7 +127,7 @@ class EditorListsTest extends TestCase
         $this->assertNotNull($entrance['label']);
         $this->assertStringStartsWith('https://mall.example/malls/demo-mall/map/qr/', $entrance['url']);
         $this->assertEquals(['x' => -0.8, 'y' => 0.0, 'z' => 1.4], $entrance['position'], 'where the code hangs, to go to it');
-        $this->assertSame(route('admin.maps.qr-codes', $this->map).'#qr-G-C01', $entrance['page_url']);
+        $this->assertSame(route('admin.maps.qr-codes.show', [$this->map, 'G-C01']), $entrance['page_url'], 'the page of the code itself (ISM-196)');
         $this->assertSame('retired', $codes['1-C01']['status']);
 
         $this->get(route('admin.maps.qr-codes', $this->map))->assertOk()->assertSee('id="qr-G-C01"', false);

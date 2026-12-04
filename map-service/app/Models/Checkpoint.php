@@ -18,6 +18,9 @@ use Illuminate\Support\Carbon;
  * @property string|null $label
  * @property string $status active or retired
  * @property Carbon|null $retired_at
+ * @property string|null $qr_background its own background colour (#rrggbb); null: the mall's (ISM-196)
+ * @property Carbon|null $checked_at when an administrator last checked where the printed code hangs
+ * @property array{floor: string, x: float, y: float, z: float, yaw: float}|null $checked_pose where it hung then
  */
 class Checkpoint extends Model
 {
@@ -31,7 +34,7 @@ class Checkpoint extends Model
      */
     protected function casts(): array
     {
-        return ['retired_at' => 'datetime'];
+        return ['retired_at' => 'datetime', 'checked_at' => 'datetime', 'checked_pose' => 'array'];
     }
 
     public function isActive(): bool

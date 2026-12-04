@@ -25,7 +25,7 @@ class NodeCatalog
 
     private const CONNECTOR_KINDS = ['elevator' => 'lift', 'lift' => 'lift', 'escalator' => 'escalator', 'stairs' => 'stairs', 'ramp' => 'ramp'];
 
-    public function __construct(private MapEditService $edits) {}
+    public function __construct(private MapEditService $edits, private CheckpointRegistry $checkpoints) {}
 
     /**
      * Every node of the map by code.
@@ -100,7 +100,9 @@ class NodeCatalog
 
     /**
      * Give a node a name, or take its name away with an empty one. A point's
-     * own node renames the point, which always keeps a name.
+     * own node renames the point, which always keeps a name. Renaming a QR
+     * code's node in a mall's published map renames the code for scans at
+     * once; other maps give their names when they are published (ISM-196).
      *
      * @return array{code: string, name: string|null, label: string|null, what: string, places: list<string>, point_key: string|null}
      *
@@ -131,6 +133,10 @@ class NodeCatalog
             MapNodeName::query()->where('mall_map_id', $map->id)->where('node_code', $nodeCode)->delete();
         } else {
             MapNodeName::query()->updateOrCreate(['mall_map_id' => $map->id, 'node_code' => $nodeCode], ['name' => $name]);
+        }
+        // Renaming a point rebuilds the graph, so its node is found again by code.
+        if ($map->isPublished() && $map->checkpointAnchors()->whereHas('node', fn ($query) => $query->where('node_code', $nodeCode))->exists()) {
+            $this->checkpoints->syncFromMap($map);
         }
 
         return $this->describe($map)[$nodeCode];

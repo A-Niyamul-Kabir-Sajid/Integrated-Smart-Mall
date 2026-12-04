@@ -3,7 +3,7 @@
 Branch `feature/ISM-193-map-admin`. Epic ISM-184 (EPIC-15). Started 2026-12-04.
 Tick a box when the step is built, tested and has its manual check.
 
-Progress: **3 / 5 stories done**
+Progress: **4 / 5 stories done**
 
 | Story | Scope | State |
 |---|---|---|
@@ -55,13 +55,13 @@ Progress: **3 / 5 stories done**
 
 ## ISM-196: QR codes per map
 
-- [ ] `/admin/maps/{map}/qr-codes`: the map's codes with status **new**, **moved** or **checked**, Mark checked, Mark all checked
-- [ ] Mall default QR background colour, plus a colour per code that overrides it. The slug and scan target stay the same.
-- [ ] Code detail page (full-page QR) with Print and Download (SVG and PNG)
-- [ ] Print and Download in each row
-- [ ] Rename a code, which renames it in the 3D editor
-- [ ] Retire, Reactivate, New address kept
-- [ ] Tests, manual check
+- [x] `/admin/maps/{map}/qr-codes`: the map's codes with status **new**, **moved** or **checked**, Mark checked, Mark all checked
+- [x] Mall default QR background colour, plus a colour per code that overrides it. The slug and scan target stay the same.
+- [x] Code detail page (full-page QR) with Print and Download (SVG and PNG)
+- [x] Print and Download in each row
+- [x] Rename a code, which renames it in the 3D editor
+- [x] Retire, Reactivate, New address kept
+- [x] Tests, manual check
 
 ## ISM-197: Shop directory sync and entrance assignment
 

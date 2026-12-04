@@ -18,7 +18,7 @@ use Illuminate\Support\Str;
  */
 class PackagePresenter
 {
-    public function __construct(private AnnotationNodeTie $tie, private Availability $availability) {}
+    public function __construct(private AnnotationNodeTie $tie, private Availability $availability, private CheckpointRegistry $checkpoints) {}
 
     /** Width in metres of a printed QR code (the code itself, without its white margin) when the package names none. */
     public const QR_PRINT_WIDTH_M = 0.18;
@@ -135,6 +135,7 @@ class PackagePresenter
         $entrances = $map->shopEntrances->filter($visible);
         $facilities = $map->facilityAnchors->filter($visible);
         $checkpoints = $map->mall_ref === null ? collect() : Checkpoint::query()->where('mall_ref', $map->mall_ref)->where('status', 'active')->pluck('public_slug', 'checkpoint_code');
+        $labels = $this->checkpoints->labels($map);
 
         return [
             'floors' => $map->floors->map(fn ($floor): array => ['floor_code' => $floor->floor_code, 'name' => $floor->name, 'elevation_m' => $floor->elevation_m])->values()->all(),
@@ -171,7 +172,7 @@ class PackagePresenter
                 ->filter(fn (MapCheckpointAnchor $anchor): bool => isset($checkpoints[$anchor->checkpoint_code]))
                 ->map(fn (MapCheckpointAnchor $anchor): array => [
                     'checkpoint_code' => $anchor->checkpoint_code,
-                    'label' => $anchor->label,
+                    'label' => $labels[$anchor->checkpoint_code] ?? null,
                     'floor_code' => $anchor->node->floor_code,
                     'node_code' => $anchor->node->node_code,
                     'place' => 'checkpoint:'.$checkpoints[$anchor->checkpoint_code],
@@ -189,13 +190,14 @@ class PackagePresenter
     public function qrCodes(MallMap $map): array
     {
         $slugs = $map->mall_ref === null ? collect() : Checkpoint::query()->where('mall_ref', $map->mall_ref)->where('status', 'active')->pluck('public_slug', 'checkpoint_code');
+        $labels = $this->checkpoints->labels($map);
 
         return $map->checkpointAnchors()->with('node')->orderBy('checkpoint_code')->get()
             ->filter(fn (MapCheckpointAnchor $anchor): bool => isset($slugs[$anchor->checkpoint_code]))
             ->map(fn (MapCheckpointAnchor $anchor): array => [
                 'slug' => $slugs[$anchor->checkpoint_code],
                 'checkpoint_code' => $anchor->checkpoint_code,
-                'label' => $anchor->label,
+                'label' => $labels[$anchor->checkpoint_code] ?? null,
                 'floor_code' => $anchor->node->floor_code,
                 'node_code' => $anchor->node->node_code,
                 'qr' => [

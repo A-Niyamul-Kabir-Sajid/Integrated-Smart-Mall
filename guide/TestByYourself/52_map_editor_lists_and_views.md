@@ -1,7 +1,7 @@
 # 52 Map service: QR codes, closures, hidden items and Raw map in the 3D editor
 
 **Covers:** EPIC-15, Jira ISM-195, the separate app `map-service/` (3D editor)
-**Automated tests:** `map-service/tests/Feature/EditorListsTest.php` (the walkways and QR codes as JSON for the editor, closing with a reason and reopening, a pair that is no walkway refused for the editor and the Closures page, codes of a map without a mall, guests refused), `map-service/tests/Feature/VisibilityTest.php` (the editor receives hidden and closed signs), `map-service/tests/js/hidden.test.mjs` (what is hidden now, the catalogue, its search and the view options), `map-service/tests/js/map-lists.test.mjs` (QR code and walkway rows and their search), `map-service/tests/js/annotations.test.mjs` (the sign list keeps hidden signs and its **Hidden** filter), `map-service/tests/js/editor-layout.test.mjs` (the map buttons stay clear of the hint)
+**Automated tests:** `map-service/tests/Feature/EditorListsTest.php` (the walkways and QR codes as JSON for the editor, each code linking to its own page, closing with a reason and reopening, a pair that is no walkway refused for the editor and the Closures page, codes of a map without a mall, guests refused), `map-service/tests/Feature/VisibilityTest.php` (the editor receives hidden and closed signs), `map-service/tests/js/hidden.test.mjs` (what is hidden now, the catalogue, its search and the view options), `map-service/tests/js/map-lists.test.mjs` (QR code and walkway rows and their search), `map-service/tests/js/annotations.test.mjs` (the sign list keeps hidden signs and its **Hidden** filter), `map-service/tests/js/editor-layout.test.mjs` (the map buttons stay clear of the hint)
 **Needs:** nothing else; this file is self-contained
 **Time:** about 30 minutes
 
@@ -9,7 +9,7 @@
 
 In the 3D editor of one map an administrator:
 
-- sees the map's **QR codes**, goes to each one and opens its row on the QR codes page;
+- sees the map's **QR codes** (and whether each sign was checked), goes to each one and opens its own page;
 - presses **Raw map** to see the 3D model alone and presses it again to bring everything back;
 - closes a walkway, lift or escalator in **Closures** (with a reason) and reopens it, from the list or the walkway's own form;
 - finds everything visitors do not see now under **Hidden from visitors** (in **Map points and edits**), searches it and shows an item again with **Show**;
@@ -56,7 +56,7 @@ The mall has four QR codes (`G-C01`, `G-C02`, `1-C01`, `1-C02`), the shop doors 
 1. Sign in, open <http://127.0.0.1:8100/admin/maps> and click **Open 3D editor** on "Editor mall".
 2. Scroll the left panel to **QR codes**.
 
-**Expect:** **QR CODES (4)** with `1-C01`, `1-C02`, `G-C01`, `G-C02`. Each row says where it hangs, its floor and **active**, for example `G-C01` "Pillar P3 north row, south face · floor G · active", with the buttons **Details** and **Page**, and the line "Click a code to go to it. QR codes page: print, retire or give a code a new address."
+**Expect:** **QR CODES (4)** with `1-C01`, `1-C02`, `G-C01`, `G-C02`. Each row says where it hangs, its floor, **active** and whether its sign was checked, for example `G-C01` "Pillar P3 north row, south face · floor G · active · new: not checked yet" (in orange until the sign is checked on the QR codes page), with the buttons **Details** and **Page**, and the line "Click a code to go to it. **Page** opens one code to print, download, rename or colour it. QR codes page: check new and moved signs, retire or give a code a new address."
 
 3. Type `lift` in **Search code, place, floor…**.
 
@@ -68,7 +68,7 @@ The mall has four QR codes (`G-C01`, `G-C02`, `1-C01`, `1-C02`), the shop doors 
 
 5. Click **Page** on `G-C02`.
 
-**Expect:** a new tab opens <http://127.0.0.1:8100/admin/maps> → **QR codes: Editor mall**, scrolled to the row of `G-C02`. Close the tab.
+**Expect:** a new tab opens the page of that code, <http://127.0.0.1:8100/admin/maps/<map id>/qr-codes/G-C02>: **QR code G-C02: Side corridor, west wall by the lift** with the code as large as the page. Close the tab. (The link **QR codes page** under the list opens the page of all the map's codes.)
 
 ### 2. Raw map
 
