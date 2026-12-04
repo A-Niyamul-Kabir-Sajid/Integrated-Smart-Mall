@@ -66,8 +66,9 @@ class MapEditService
                 'sequence' => $this->nextSequence($map),
                 'edited_at' => now(),
             ]);
-            $this->applyPoint($point, $map, $this->settings($map));
+            // Linked first: a shop's entrance keeps its main door when the graph is built.
             $this->linkShop($map, $point, $shop);
+            $this->applyPoint($point, $map, $this->settings($map));
             $this->syncCheckpoints($map);
 
             return $point->refresh();
@@ -107,8 +108,8 @@ class MapEditService
 
         return DB::transaction(function () use ($point, $map, $fields, $shop): MapEndPoint {
             $point->forceFill($fields + ['edited_at' => now()])->save();
-            $this->applyAll($map);
             $this->linkShop($map, $point, $shop);
+            $this->applyAll($map);
             $point->refresh();
             if ($point->problem !== null) {
                 throw new InvalidArgumentException($point->problem);
@@ -193,11 +194,9 @@ class MapEditService
             if (strlen($unit) > 40) {
                 throw new InvalidArgumentException('A shop unit code has at most 40 characters.');
             }
-            if (! empty($data['is_primary']) && $unit !== '' && $this->unitHasPrimary($map, $unit, $except)) {
+            // A shop may have several main doors: a route goes to whichever door is nearest. A unit with no shop keeps one.
+            if (! empty($data['is_primary']) && $shop === null && $unit !== '' && $this->unitHasPrimary($map, $unit, $except)) {
                 throw new InvalidArgumentException("Unit {$unit} already has a main door on this map. Untick “Main door”, or change the other one first.");
-            }
-            if (! empty($data['is_primary']) && $shop !== null && $this->shopHasPrimary($map, $shop, $existing === null ? null : 'P-'.$existing->key)) {
-                throw new InvalidArgumentException("“{$shop->name}” already has a main door on this map. Untick “Main door”, or change the other one first.");
             }
             $fields['unit_code'] = $unit === '' ? null : $unit;
             $fields['is_primary'] = ! empty($data['is_primary']);
@@ -983,7 +982,7 @@ class MapEditService
             DB::table('map_shop_entrances')->insert($owner + [
                 'unit_code' => $point->unit_code,
                 'map_node_id' => $nodeId,
-                'is_primary' => $point->is_primary && ! $this->unitHasPrimary($map, (string) $point->unit_code, $point->id),
+                'is_primary' => $point->is_primary && ($this->isLinkedToShop($map, $point) || ! $this->unitHasPrimary($map, (string) $point->unit_code, $point->id)),
             ]);
         } elseif ($point->kind === 'facility') {
             DB::table('map_facility_anchors')->insert($owner + [
@@ -1340,16 +1339,11 @@ class MapEditService
     }
 
     /**
-     * Whether another entrance of the shop on this map is its main door.
+     * Whether the point's entrance is linked to a shop of the map.
      */
-    private function shopHasPrimary(MallMap $map, MapShop $shop, ?string $exceptNodeCode = null): bool
+    private function isLinkedToShop(MallMap $map, MapEndPoint $point): bool
     {
-        return DB::table('map_entrance_shops as l')
-            ->join('map_nodes as n', fn ($join) => $join->on('n.mall_map_id', '=', 'l.mall_map_id')->on('n.node_code', '=', 'l.node_code'))
-            ->join('map_shop_entrances as e', 'e.map_node_id', '=', 'n.id')
-            ->where('l.mall_map_id', $map->id)->where('l.map_shop_id', $shop->id)->where('e.is_primary', true)
-            ->when($exceptNodeCode !== null, fn ($query) => $query->where('l.node_code', '!=', $exceptNodeCode))
-            ->exists();
+        return MapEntranceShop::query()->where('mall_map_id', $map->id)->where('node_code', 'P-'.$point->key)->exists();
     }
 
     private function unitHasPrimary(MallMap $map, string $unitCode, ?int $exceptPoint = null): bool

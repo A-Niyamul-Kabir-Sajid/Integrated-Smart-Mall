@@ -20,8 +20,10 @@ use Illuminate\Queue\InteractsWithQueue;
  * service keeps the highest version, so a retry or a late job never undoes a
  * newer change. A job for an older version than the shop's current one does
  * nothing, as the newer change has a job of its own. A shop attached to no
- * map (not_attached) is not an error. Only malls with a key in
- * MAP_SERVICE_SYNC_KEYS are synced.
+ * map (not_attached) is not an error. Only malls with their own key in
+ * MAP_SERVICE_KEYS are synced; when the map service gave that key no
+ * shops:sync (missing_ability), the mall only views its map and nothing is
+ * sent.
  */
 class SyncShopToMapService implements ShouldQueue
 {
@@ -43,11 +45,11 @@ class SyncShopToMapService implements ShouldQueue
     }
 
     /**
-     * Only malls with a shops:sync key are synced.
+     * Only malls with their own key are synced.
      */
     public function shouldQueue(ShopDirectoryChanged $event): bool
     {
-        return $this->maps->canSyncShops($event->mallId);
+        return $this->maps->hasMallKey($event->mallId);
     }
 
     public function handle(ShopDirectoryChanged $event): void
@@ -67,7 +69,8 @@ class SyncShopToMapService implements ShouldQueue
                 'version' => $details['version'],
             ]);
         } catch (MapServiceUnavailable $error) {
-            if ($error->reason === 'not_attached') {
+            // Attached to no map, or the mall's key only views: there is nothing to keep in step.
+            if (in_array($error->reason, ['not_attached', 'missing_ability'], true)) {
                 return;
             }
 

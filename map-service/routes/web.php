@@ -47,6 +47,7 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::delete('/maps/{mallMap}/paths/{path}', [PathController::class, 'destroy'])->name('maps.paths.destroy');
     Route::post('/maps/{mallMap}/paths/{path}/merge', [PathController::class, 'merge'])->name('maps.paths.merge');
     Route::get('/maps/{mallMap}/shops', [MapShopController::class, 'index'])->name('maps.shops');
+    Route::patch('/maps/{mallMap}/shop-editor', [MapShopController::class, 'editor'])->name('maps.shop-editor');
     Route::put('/maps/{mallMap}/entrances/{nodeCode}/shop', [MapShopController::class, 'assign'])->where('nodeCode', '[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}')->name('maps.entrances.shop');
     Route::get('/maps/{mallMap}/graph', [GraphController::class, 'index'])->name('maps.graph');
     Route::post('/maps/{mallMap}/graph', [GraphController::class, 'store'])->name('maps.graph.store');

@@ -13,8 +13,8 @@ use Illuminate\Support\Facades\Log;
 /**
  * The visitor's indoor map of a mall (ISM-64): the map service's embedded
  * map in an iframe, opened from a signed link this server asks for with the
- * API key. A scanned QR code lands on qr(), which starts the map where the
- * code hangs.
+ * mall's API key (its own from MAP_SERVICE_KEYS, else MAP_SERVICE_KEY). A
+ * scanned QR code lands on qr(), which starts the map where the code hangs.
  */
 class MallMapController extends Controller
 {
@@ -35,7 +35,7 @@ class MallMapController extends Controller
     public function qr(Mall $publicMall, string $slug): Response
     {
         try {
-            $checkpoint = $this->maps->checkpoint($slug);
+            $checkpoint = $this->maps->forMall($publicMall->getKey())->checkpoint($slug);
         } catch (MapServiceUnavailable $error) {
             return match ($error->reason) {
                 'retired', 'not_on_map' => $this->page($publicMall, null, null, false, __('This QR code is no longer in use. Choose where you are on the map, or scan another code.')),
@@ -52,7 +52,7 @@ class MallMapController extends Controller
     private function page(Mall $mall, ?string $from, ?string $to, bool $stepFree, ?string $notice = null, ?string $startLabel = null): Response
     {
         try {
-            $link = $this->maps->embedLink($mall->slug, [
+            $link = $this->maps->forMall($mall->getKey())->embedLink($mall->slug, [
                 'from' => $from,
                 'to' => $to === null ? [] : [$to],
                 'step_free' => $stepFree,

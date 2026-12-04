@@ -22,7 +22,8 @@ use Tests\TestCase;
 /**
  * ISM-197, D-032: shop changes in the Smart Mall app reach the map service
  * after they commit, through a queued, retried listener that is safe to
- * repeat; the shops:sync calls use the key of the shop's own mall.
+ * repeat; shop calls use only the shop's own mall's key (MAP_SERVICE_KEYS),
+ * and a mall whose key only views sends nothing.
  */
 class ShopSyncTest extends TestCase
 {
@@ -30,7 +31,7 @@ class ShopSyncTest extends TestCase
 
     private const MAP_KEY = 'ism_readmapsreadmapsreadmapsreadmapsread';
 
-    private const SYNC_KEY = 'ism_syncshopssyncshopssyncshopssyncshops';
+    private const MALL_KEY = 'ism_mallkeymallkeymallkeymallkeymallkey1';
 
     private Mall $mall;
 
@@ -50,7 +51,7 @@ class ShopSyncTest extends TestCase
             'url' => 'http://map-service.test',
             'key' => self::MAP_KEY,
             'timeout' => 5,
-            'sync_keys' => [$this->mall->getKey() => self::SYNC_KEY],
+            'mall_keys' => [$this->mall->getKey() => self::MALL_KEY],
         ]]);
     }
 
@@ -68,7 +69,7 @@ class ShopSyncTest extends TestCase
         $request = $this->sentShop();
         $this->assertNotNull($request);
         $this->assertSame('http://map-service.test/api/v1/shops/'.$this->shop->getKey(), $request->url());
-        $this->assertTrue($request->hasHeader('Authorization', 'Bearer '.self::SYNC_KEY));
+        $this->assertTrue($request->hasHeader('Authorization', 'Bearer '.self::MALL_KEY));
         $this->assertSame([
             'name' => 'Cafe Aroma',
             'codes' => ['G-07'],
@@ -106,7 +107,7 @@ class ShopSyncTest extends TestCase
             && $job->backoff === [10, 60, 300, 900, 3600]
             && $job->data[0]->version === 2);
 
-        config(['services.map_service.sync_keys' => []]);
+        config(['services.map_service.mall_keys' => []]);
         app(ShopService::class)->setOpeningSchedule($this->shop, null);
 
         Queue::assertPushed(CallQueuedListener::class, 1);
@@ -129,11 +130,13 @@ class ShopSyncTest extends TestCase
         $this->assertSame(7, $this->sentShop()['version']);
     }
 
-    public function test_a_shop_on_no_map_is_done_a_refusal_fails_and_an_outage_is_retried(): void
+    public function test_a_shop_on_no_map_or_a_view_only_key_is_done_a_refusal_fails_and_an_outage_is_retried(): void
     {
         $event = new ShopDirectoryChanged($this->shop->getKey(), $this->mall->getKey(), 1);
         $answers = Http::sequence()
             ->push(['message' => 'The shop is not attached to any map of this key. Attach it to a map first.', 'reason' => 'not_attached'], 404)
+            ->push(['message' => 'This API key may not do this (needs shops:sync).', 'reason' => 'missing_ability', 'ability' => 'shops:sync'], 403)
+            ->push(['message' => 'The API key is unknown, revoked or expired.'], 401)
             ->push(['message' => 'The schedule is not valid.'], 422)
             ->push(['message' => 'Down for maintenance.'], 503)
             // The client itself tries a refused connection twice before giving up.
@@ -141,13 +144,18 @@ class ShopSyncTest extends TestCase
             ->pushFailedConnection();
         Http::fake(['map-service.test/*' => $answers]);
 
-        $notAttached = app(SyncShopToMapService::class)->withFakeQueueInteractions();
-        $notAttached->handle($event);
-        $notAttached->assertNotFailed();
+        // Attached to no map, or a mall whose key only views its map: nothing to keep in step, no failure.
+        foreach (['not attached', 'view only'] as $done) {
+            $listener = app(SyncShopToMapService::class)->withFakeQueueInteractions();
+            $listener->handle($event);
+            $listener->assertNotFailed();
+        }
 
-        $refused = app(SyncShopToMapService::class)->withFakeQueueInteractions();
-        $refused->handle($event);
-        $refused->assertFailed();
+        foreach (['revoked key', 'invalid schedule'] as $refusal) {
+            $refused = app(SyncShopToMapService::class)->withFakeQueueInteractions();
+            $refused->handle($event);
+            $refused->assertFailed();
+        }
 
         foreach (['answered HTTP 503', 'not reachable'] as $outage) {
             try {
@@ -165,13 +173,14 @@ class ShopSyncTest extends TestCase
             'map-service.test/api/v1/maps/map-1/shops/*' => fn (Request $request) => $request->method() === 'PUT'
                 ? Http::response(['data' => ['shop_id' => $this->shop->getKey()], 'attached' => true, 'details' => 'created'], 201)
                 : Http::response(['message' => 'Clear its 1 assigned entrance first: G-07 main door.', 'reason' => 'still_assigned', 'entrances' => [['node_code' => 'G-E01']]], 409),
-            'map-service.test/api/v1/maps/map-1/shops' => Http::response(['data' => [['shop_id' => $this->shop->getKey(), 'name' => 'Cafe Aroma']]]),
+            'map-service.test/api/v1/maps/map-1/shops' => Http::response(['data' => [['shop_id' => $this->shop->getKey(), 'name' => 'Cafe Aroma']], 'editor_mall_id' => 'another-mall']),
         ]);
         $gateway = app(MapServiceGateway::class);
         $details = ['name' => 'Cafe Aroma', 'codes' => ['G-07'], 'schedule' => null, 'timezone' => 'Asia/Dhaka', 'version' => 1];
 
         $this->assertSame(['attached' => true, 'details' => 'created', 'shop' => ['shop_id' => $this->shop->getKey()]], $gateway->attachShop($this->mall->getKey(), 'map-1', $this->shop->getKey(), $details));
-        $this->assertSame('Cafe Aroma', $gateway->mapShops($this->mall->getKey(), 'map-1')[0]['name']);
+        $listed = $gateway->mapShops($this->mall->getKey(), 'map-1');
+        $this->assertSame(['Cafe Aroma', 'another-mall'], [$listed['shops'][0]['name'], $listed['editor_mall_id']]);
 
         try {
             $gateway->detachShop($this->mall->getKey(), 'map-1', $this->shop->getKey());
@@ -181,11 +190,12 @@ class ShopSyncTest extends TestCase
             $this->assertStringContainsString('G-07 main door', $error->getMessage());
         }
 
-        Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT' && $request->hasHeader('Authorization', 'Bearer '.self::SYNC_KEY) && $request['version'] === 1);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT' && $request->hasHeader('Authorization', 'Bearer '.self::MALL_KEY) && $request['version'] === 1);
         Http::assertNotSent(fn (Request $request): bool => $request->hasHeader('Authorization', 'Bearer '.self::MAP_KEY));
 
-        $this->assertFalse($gateway->canSyncShops('another-mall'));
-        $this->expectExceptionMessage('MAP_SERVICE_SYNC_KEYS');
+        // A mall without its own key sends no shops, not even with MAP_SERVICE_KEY.
+        $this->assertFalse($gateway->hasMallKey('another-mall'));
+        $this->expectExceptionMessage('MAP_SERVICE_KEYS');
         $gateway->syncShop('another-mall', $this->shop->getKey(), $details);
     }
 
@@ -197,7 +207,9 @@ class ShopSyncTest extends TestCase
             'map-service.test/api/v1/maps/map-1/shops/*' => Http::sequence()
                 ->push(['data' => [], 'attached' => true, 'details' => 'created'], 201)
                 ->push(['data' => [], 'attached' => false, 'details' => 'unchanged']),
-            'map-service.test/api/v1/maps/map-1/shops' => Http::response(['data' => [['shop_id' => $this->shop->getKey(), 'name' => 'Cafe Aroma', 'codes' => ['G-07'], 'hours' => 'Every day 10:00–22:00', 'version' => 1, 'entrances' => []]]]),
+            'map-service.test/api/v1/maps/map-1/shops' => Http::sequence()
+                ->push(['data' => [['shop_id' => $this->shop->getKey(), 'name' => 'Cafe Aroma', 'codes' => ['G-07'], 'hours' => 'Every day 10:00–22:00', 'version' => 1, 'entrances' => []]], 'editor_mall_id' => $this->mall->getKey()])
+                ->push(['data' => [], 'editor_mall_id' => 'another-mall']),
         ]);
 
         $this->artisan('maps:shops', ['action' => 'attach', 'map' => 'map-1', 'mall' => 'harbour-mall'])
@@ -206,7 +218,10 @@ class ShopSyncTest extends TestCase
             ->expectsOutputToContain('no listed shop with the slug no-such-shop')->expectsOutputToContain('already attached')->assertSuccessful();
         $this->artisan('maps:shops', ['action' => 'list', 'map' => 'map-1', 'mall' => 'harbour-mall'])
             ->expectsOutputToContain('Mall “'.$this->mall->name.'”, id '.$this->mall->getKey())
+            ->expectsOutputToContain("This mall edits this map's shops.")
             ->expectsOutputToContain('Every day 10:00–22:00')->assertSuccessful();
+        $this->artisan('maps:shops', ['action' => 'list', 'map' => 'map-1', 'mall' => 'harbour-mall'])
+            ->expectsOutputToContain("Mall another-mall edits this map's shops; this mall only views them.")->assertSuccessful();
         $this->artisan('maps:shops', ['action' => 'detach', 'map' => 'map-1', 'mall' => 'harbour-mall'])
             ->expectsOutputToContain('Name the shops to detach')->assertFailed();
         $this->artisan('maps:shops', ['action' => 'attach', 'map' => 'map-1', 'mall' => 'no-such-mall'])

@@ -36,7 +36,7 @@ Rules a foreign key cannot express (unit floor in the shop's mall, acyclic categ
 
 - Customers see only **active** malls and **active or closed** shops; drafts are visible to their owners and mall administrators only.
 - Archive instead of delete: archived shops, units, floors and malls stay referenced by listings, reviews and history.
-- Opening hours are local times interpreted in the mall's timezone; holiday exceptions are not part of the baseline (a one-time schedule opens a shop only on given dates). A closing time before the opening time runs past midnight; touching intervals read as one stretch.
+- Opening hours are local times interpreted in the mall's timezone. A weekly day off is a day without hours; a closure on one date is made by the mall's administrators suspending the shop (status closed, so no hours) and reactivating it; a one-time schedule opens a shop only on given dates. A closing time before the opening time runs past midnight; touching intervals read as one stretch.
 - After a change of name, unit codes, hours or status commits, `Events\ShopDirectoryChanged(shopId, mallId, version)` is dispatched; MapsNavigation sends the shop to the map service.
 
 ## Provided to other modules

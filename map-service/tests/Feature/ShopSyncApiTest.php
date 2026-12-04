@@ -6,6 +6,7 @@ use App\Models\ApiKey;
 use App\Models\MallMap;
 use App\Models\MapEntranceShop;
 use App\Models\MapShop;
+use App\Models\User;
 use App\Services\ApiKeyIssuer;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -16,9 +17,10 @@ use Tests\TestCase;
 
 /**
  * ISM-197, D-032: the Smart Mall app keeps its shops on its maps with the
- * shops:sync ability. A key changes only its own mall's shops, only on the
- * maps granted to it; attaching, updating, assigning and detaching are
- * separate; versions make repeats and late older updates harmless.
+ * shops:sync ability. A key sends only its own mall's shops, only on the
+ * maps granted to it; one mall edits a map's shop list and other malls only
+ * view it; attaching, updating, assigning and detaching are separate;
+ * versions make repeats and late older updates harmless.
  */
 class ShopSyncApiTest extends TestCase
 {
@@ -79,7 +81,7 @@ class ShopSyncApiTest extends TestCase
 
     public function test_a_map_starts_with_no_shops_and_attaching_is_safe_to_repeat(): void
     {
-        $this->withToken($this->key)->getJson("/api/v1/maps/{$this->map->id}/shops")->assertOk()->assertExactJson(['data' => []]);
+        $this->withToken($this->key)->getJson("/api/v1/maps/{$this->map->id}/shops")->assertOk()->assertExactJson(['data' => [], 'editor_mall_id' => null]);
 
         $this->attach()->assertCreated()
             ->assertJsonPath('attached', true)
@@ -94,7 +96,8 @@ class ShopSyncApiTest extends TestCase
 
         $this->assertSame(1, MapShop::query()->count());
         $this->assertSame(1, DB::table('map_shop_attachments')->count());
-        $this->withToken($this->key)->getJson("/api/v1/maps/{$this->map->id}/shops")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Tech Galaxy');
+        $this->withToken($this->key)->getJson("/api/v1/maps/{$this->map->id}/shops")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Tech Galaxy')
+            ->assertJsonPath('editor_mall_id', self::MALL);
     }
 
     public function test_the_shop_details_are_checked_with_the_shared_schedule_rules(): void
@@ -120,7 +123,8 @@ class ShopSyncApiTest extends TestCase
 
         // maps:read, annotations:write and graph:write do not include shops:sync.
         [, $plain] = app(ApiKeyIssuer::class)->issue('Smart Mall app', ['maps:read', 'annotations:write', 'graph:write'], null, [], [$this->map->id], self::MALL);
-        $this->withToken($plain)->getJson("/api/v1/maps/{$this->map->id}/shops")->assertForbidden();
+        $this->withToken($plain)->getJson("/api/v1/maps/{$this->map->id}/shops")->assertForbidden()
+            ->assertJsonPath('reason', 'missing_ability')->assertJsonPath('ability', 'shops:sync');
         $this->withToken($plain)->putJson("/api/v1/maps/{$this->map->id}/shops/".self::SHOP, $this->shop())->assertForbidden();
         $this->withToken($plain)->patchJson('/api/v1/shops/'.self::SHOP, $this->shop())->assertForbidden();
 
@@ -235,7 +239,7 @@ class ShopSyncApiTest extends TestCase
         // The entrances and their walkways are still there.
         $this->assertSame($edges, DB::table('map_edges')->where('mall_map_id', $this->map->id)->count());
         $this->assertSame(3, DB::table('map_shop_entrances')->where('mall_map_id', $this->map->id)->count());
-        $this->withToken($this->key)->getJson("/api/v1/maps/{$this->map->id}/shops")->assertOk()->assertExactJson(['data' => []]);
+        $this->withToken($this->key)->getJson("/api/v1/maps/{$this->map->id}/shops")->assertOk()->assertExactJson(['data' => [], 'editor_mall_id' => self::MALL]);
         $this->assertSame(0, MapEntranceShop::query()->count());
     }
 
@@ -252,13 +256,68 @@ class ShopSyncApiTest extends TestCase
             ->assertUnprocessable()->assertJsonPath('reason', 'not_an_entrance');
         $this->withToken($key)->putJson("/api/v1/maps/{$this->map->id}/entrances/NOPE/shop", ['shop_id' => self::SHOP])
             ->assertUnprocessable()->assertJsonPath('reason', 'not_an_entrance');
-
-        // A map shows one mall's shops: another mall's key granted the same map cannot attach its shops.
-        $otherMall = $this->syncKey([$this->map->id], self::OTHER_MALL);
-        $this->attach(shopId: 'their-shop', key: $otherMall)->assertConflict()->assertJsonPath('reason', 'other_mall');
-        $this->withToken($otherMall)->putJson("/api/v1/maps/{$this->map->id}/entrances/E-G-101/shop", ['shop_id' => self::SHOP])
-            ->assertUnprocessable()->assertJsonPath('reason', 'not_attached');
         $this->assertSame(0, MapEntranceShop::query()->count());
+    }
+
+    public function test_one_mall_edits_a_maps_shop_list_and_other_malls_only_view_it(): void
+    {
+        $this->attach()->assertCreated();
+        $this->assign('E-G-101')->assertOk();
+        $this->assertSame(self::MALL, $this->map->refresh()->shop_editor_mall_id);
+        $shops = "/api/v1/maps/{$this->map->id}/shops";
+        $entrance = fn (string $code): string => "/api/v1/maps/{$this->map->id}/entrances/{$code}/shop";
+
+        // Another mall's key with shops:sync for the same map reads the list but changes nothing in it.
+        $other = $this->syncKey([$this->map->id], self::OTHER_MALL);
+        $this->withToken($other)->getJson($shops)->assertOk()->assertJsonPath('editor_mall_id', self::MALL)->assertJsonPath('data.0.shop_id', self::SHOP);
+        $this->attach(shopId: 'their-shop', key: $other)->assertForbidden()->assertJsonPath('reason', 'not_editor');
+        $this->withToken($other)->putJson($entrance('E-G-101-B'), ['shop_id' => self::SHOP])->assertForbidden()->assertJsonPath('reason', 'not_editor');
+        $this->withToken($other)->deleteJson($entrance('E-G-101'))->assertForbidden()->assertJsonPath('reason', 'not_editor');
+        $this->withToken($other)->deleteJson("{$shops}/".self::SHOP)->assertForbidden()->assertJsonPath('reason', 'not_editor');
+        $this->assertSame(1, MapShop::query()->count());
+        $this->assertSame('E-G-101', MapEntranceShop::query()->sole()->node_code);
+
+        // A key of that mall made only to view sees the same shop on the visitor map and is routed to it.
+        [, $viewer] = app(ApiKeyIssuer::class)->issue('Other mall kiosk', ['maps:read'], null, [], [$this->map->id], self::OTHER_MALL);
+        $this->withToken($viewer)->getJson('/api/v1/malls/demo-mall')->assertOk()->assertJsonPath('data.places.shops.0.name', 'Tech Galaxy');
+        $this->withToken($viewer)->getJson('/api/v1/malls/demo-mall/routes?'.http_build_query(['from' => 'node:G-C01', 'to' => 'shop:'.self::SHOP]))
+            ->assertOk()->assertJsonPath('data.to.0.node_code', 'E-G-101');
+        $this->withToken($viewer)->getJson($shops)->assertForbidden()->assertJsonPath('reason', 'missing_ability');
+
+        // An administrator hands the list to the other mall. It keeps its shops; the new editor adds its own and
+        // assigns, clears and detaches any of them; the first mall now only views.
+        $this->actingAs(User::factory()->create());
+        $this->patch(route('admin.maps.shop-editor', $this->map), ['shop_editor_mall_id' => self::OTHER_MALL])->assertRedirect()
+            ->assertSessionHas('status', 'Mall '.self::OTHER_MALL.' now edits the shops of “Pilot mall”; its shops and their entrances stayed. Other keys only view them.');
+        $this->attach(shopId: 'their-shop', key: $other)->assertCreated();
+        $this->withToken($other)->getJson($shops)->assertOk()->assertJsonCount(2, 'data');
+        $this->withToken($other)->deleteJson($entrance('E-G-101'))->assertOk()->assertJsonPath('data.shop_id', null);
+        $this->withToken($other)->deleteJson("{$shops}/".self::SHOP)->assertNoContent();
+        $this->attach(shopId: 'back-again')->assertForbidden()->assertJsonPath('reason', 'not_editor');
+        $this->assertSame(['their-shop'], array_column($this->withToken($other)->getJson($shops)->json('data'), 'shop_id'));
+
+        // Cleared, the next mall to change the list takes it; a refused change takes nothing.
+        $this->patch(route('admin.maps.shop-editor', $this->map), ['shop_editor_mall_id' => ''])->assertRedirect()
+            ->assertSessionHas('status', 'No mall edits the shops of “Pilot mall” now: the next mall to change them takes the list.');
+        $this->withToken($this->key)->deleteJson($entrance('NOPE'))->assertUnprocessable()->assertJsonPath('reason', 'not_an_entrance');
+        $this->assertNull($this->map->refresh()->shop_editor_mall_id);
+        $this->attach(shopId: 'back-again')->assertCreated();
+        $this->assertSame(self::MALL, $this->map->refresh()->shop_editor_mall_id);
+        $this->patch(route('admin.maps.shop-editor', $this->map), ['shop_editor_mall_id' => 'not a mall id!'])->assertSessionHasErrors('shop_editor_mall_id');
+        $this->assertSame(self::MALL, $this->map->refresh()->shop_editor_mall_id);
+    }
+
+    public function test_maps_that_already_had_shops_are_edited_by_their_mall(): void
+    {
+        $this->attach()->assertCreated();
+        $empty = $this->pilotMap('demo-mall-annex');
+        $migration = require database_path('migrations/2026_12_04_095852_add_shop_editor_mall_id_to_mall_maps_table.php');
+
+        $migration->down();
+        $migration->up();
+
+        $this->assertSame(self::MALL, $this->map->refresh()->shop_editor_mall_id);
+        $this->assertNull($empty->refresh()->shop_editor_mall_id);
     }
 
     public function test_the_visitor_map_shows_the_synced_name_and_whether_the_shop_is_open_now(): void

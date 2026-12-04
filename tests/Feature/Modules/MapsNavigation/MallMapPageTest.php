@@ -146,6 +146,27 @@ class MallMapPageTest extends TestCase
         Http::assertSent(fn (Request $request): bool => $request->url() === 'http://map-service.test/api/v1/embed-links' && $request['from'] === 'checkpoint:k3j9x2m1q8wa');
     }
 
+    public function test_a_mall_with_its_own_key_opens_its_map_and_qr_codes_with_it(): void
+    {
+        $ownKey = 'ism_ownmallkeyownmallkeyownmallkeyownmallk';
+        Mall::factory()->create(['slug' => 'other-mall']);
+        config(['services.map_service.mall_keys' => [$this->mall->getKey() => $ownKey]]);
+        Http::fake([
+            'map-service.test/api/v1/checkpoints/*' => Http::response(['data' => ['checkpoint_code' => 'G-C01', 'label' => 'Main entrance', 'mall_ref' => 'demo-mall', 'start' => 'checkpoint:k3j9x2m1q8wa']]),
+            'map-service.test/api/v1/embed-links' => Http::response(['data' => ['url' => self::EMBED, 'expires_at' => 'x', 'map_id' => 'map-1', 'mall_ref' => 'demo-mall']], 201),
+        ]);
+
+        $this->get(route('maps.qr', ['publicMall' => 'demo-mall', 'slug' => 'k3j9x2m1q8wa']))->assertOk()->assertDontSee($ownKey);
+        $this->get(route('maps.show', ['publicMall' => 'other-mall']))->assertOk();
+
+        $sent = fn (string $mallRef, string $key) => fn (Request $request): bool => ($request->data()['mall_ref'] ?? null) === $mallRef && $request->hasHeader('Authorization', 'Bearer '.$key);
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/checkpoints/') && $request->hasHeader('Authorization', 'Bearer '.$ownKey));
+        Http::assertSent($sent('demo-mall', $ownKey));
+        // A mall without its own key keeps MAP_SERVICE_KEY; no mall's request carries another mall's key.
+        Http::assertSent($sent('other-mall', self::KEY));
+        Http::assertNotSent($sent('other-mall', $ownKey));
+    }
+
     public function test_a_qr_code_of_another_mall_or_an_unknown_one_is_not_found(): void
     {
         Http::fake(['map-service.test/api/v1/checkpoints/*' => Http::sequence()

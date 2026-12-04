@@ -7,9 +7,9 @@ use RuntimeException;
 /**
  * A change to a map's shops that cannot be made (ISM-197). The reason is
  * still_assigned (detaching a shop whose entrances are assigned; entrances
- * names them), other_mall (the map holds another mall's shops), not_attached
- * (the shop is not attached to the map) or not_an_entrance (the node is no
- * shop entrance of the map).
+ * names them), not_editor (another mall edits the map's shop list; this
+ * key only views it), not_attached (the shop is not attached to the map) or
+ * not_an_entrance (the node is no shop entrance of the map).
  */
 class ShopSyncRefused extends RuntimeException
 {
@@ -26,6 +26,10 @@ class ShopSyncRefused extends RuntimeException
      */
     public function status(): int
     {
-        return in_array($this->reason, ['still_assigned', 'other_mall'], true) ? 409 : 422;
+        return match ($this->reason) {
+            'not_editor' => 403,
+            'still_assigned' => 409,
+            default => 422,
+        };
     }
 }

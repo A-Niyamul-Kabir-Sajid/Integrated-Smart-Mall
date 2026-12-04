@@ -143,6 +143,27 @@ class ShopProfileTest extends TestCase
         $this->assertSame(1, $this->shop->directory_version);
     }
 
+    public function test_the_hours_form_its_refusals_and_its_answer_speak_bangla(): void
+    {
+        $this->actingAs($this->owner)->withSession(['locale' => 'bn']);
+
+        $this->get(route('workspace.profile.edit', $this->shop))->assertOk()
+            ->assertSee('দোকান কখন খোলা থাকে?')
+            ->assertSee('এখন: বন্ধ (খোলার সময় নেই)।')
+            ->assertSee('প্রতিটি দিনের আলাদা সময়')
+            // The button is made by the page's script, which gets its label as JSON.
+            ->assertSee(json_encode('আরেকটি সময়সীমা যোগ করুন'), false)
+            ->assertDontSee('When is the shop open?');
+
+        $this->put(route('workspace.hours.update', $this->shop), ['schedule_type' => 'daily', 'daily' => [['opens' => '10:00', 'closes' => '10:00']]])
+            ->assertSessionHasErrors(['business' => 'খোলা ও বন্ধের সময় আলাদা হতে হবে (সারা দিনের জন্য “সব সময় খোলা” বেছে নিন)।']);
+        $this->put(route('workspace.hours.update', $this->shop), ['schedule_type' => 'daily', 'daily' => [['opens' => '10:00', 'closes' => '']]])
+            ->assertSessionHasErrors(['business' => 'খোলা ও বন্ধ দুটো সময়ই দিন, অথবা সারিটি খালি রাখুন।']);
+        $this->put(route('workspace.hours.update', $this->shop), ['schedule_type' => 'always'])->assertSessionHas('status', 'খোলার সময় সংরক্ষণ করা হয়েছে।');
+
+        $this->get(route('workspace.profile.edit', $this->shop))->assertSee('এখন: সব সময় খোলা।');
+    }
+
     public function test_others_cannot_change_the_profile(): void
     {
         $this->put(route('workspace.profile.update', $this->shop), ['name' => 'Hijack'])->assertRedirect(route('login'));

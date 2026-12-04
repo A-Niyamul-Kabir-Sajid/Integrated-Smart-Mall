@@ -59,6 +59,7 @@ class MapController extends Controller
             ]),
             'mallRefs' => $all->pluck('mall_ref')->filter()->unique()->sort()->values(),
             'recipients' => $this->recipients(),
+            'mallNames' => $this->mallNames(),
             'maxUploadMb' => intdiv(self::MAX_UPLOAD_KB, 1024),
         ]);
     }
@@ -238,6 +239,20 @@ class MapController extends Controller
             ->get(['api_key_map.mall_map_id', 'api_keys.name'])
             ->groupBy('mall_map_id')
             ->map(fn ($rows): array => $rows->pluck('name')->all())
+            ->all();
+    }
+
+    /**
+     * The names of the keys serving each Smart Mall app mall, by its id, so
+     * the Maps page can say which mall edits a map's shops (ISM-197).
+     *
+     * @return array<string, list<string>>
+     */
+    private function mallNames(): array
+    {
+        return DB::table('api_keys')->whereNotNull('mall_id')->whereNull('revoked_at')->orderBy('name')
+            ->get(['mall_id', 'name'])->groupBy('mall_id')
+            ->map(fn ($rows): array => $rows->pluck('name')->unique()->values()->all())
             ->all();
     }
 

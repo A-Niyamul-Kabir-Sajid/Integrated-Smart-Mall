@@ -65,7 +65,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 #directory { display: grid; gap: 6px; max-height: 34vh; overflow: auto; margin: 10px 0 0; padding: 1px; color: var(--muted); }
 #directory button { text-align: left; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 12px; padding: 9px 11px; cursor: pointer; font-weight: 500; }
 #directory button:hover { background: var(--accent-soft); border-color: var(--line-strong); }
-#directory button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-strong); box-shadow: inset 3px 0 0 var(--accent); }
+#directory button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-strong); }
 .ask { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); min-width: 0; }
 .field select { font-size: 14px; color: var(--text); padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); width: 100%; min-width: 0; }
