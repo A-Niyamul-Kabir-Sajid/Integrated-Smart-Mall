@@ -1,5 +1,6 @@
 /**
- * Plain helpers of the 3D editor's QR codes and Closures lists (ISM-195):
+ * Plain helpers of the 3D editor's QR codes and Closures lists (ISM-195,
+ * ISM-196):
  * their search boxes and how each row reads. No three.js and no DOM, so Node
  * can test them (tests/js/map-lists.test.mjs).
  */
@@ -15,6 +16,13 @@ export const CODE_STATUS = {
     active: 'active',
     retired: 'retired: scanning it says so',
     no_address: 'no address yet: give the map a mall',
+};
+
+/** Whether a working code's printed sign was checked where the map places it (ISM-196). */
+export const CODE_PLACEMENT = {
+    new: 'new: not checked yet',
+    moved: 'moved: check its sign',
+    checked: 'checked',
 };
 
 /** Whether the text holds every word of the query, case ignored. */
@@ -59,14 +67,25 @@ export function filterWalkways(walkways, { show = 'all', query = '' } = {}) {
     ].filter(Boolean).join(' '), query));
 }
 
-/** Where a QR code hangs and whether it works: "Main entrance · floor G · active". */
+/** A code's state, and for a working one whether it was checked: "active · moved: check its sign". */
+function codeState(code) {
+    const status = CODE_STATUS[code.status] ?? code.status;
+    return code.status === 'active' && code.placement ? `${status} · ${CODE_PLACEMENT[code.placement] ?? code.placement}` : status;
+}
+
+/** Where a QR code hangs and whether it works: "Main entrance · floor G · active · checked". */
 export function describeCode(code) {
-    return [code.label ?? 'no place name', `floor ${code.floor_code}`, CODE_STATUS[code.status] ?? code.status].join(' · ');
+    return [code.label ?? 'no place name', `floor ${code.floor_code}`, codeState(code)].join(' · ');
+}
+
+/** Whether a code's row asks for attention: it does not work, or its sign is new or moved. */
+export function codeNeedsLook(code) {
+    return code.status !== 'active' || (code.placement !== null && code.placement !== undefined && code.placement !== 'checked');
 }
 
 /** The QR codes whose code, place, floor, node or state holds every word of the query. Order is kept. */
 export function filterCodes(codes, query = '') {
     return codes.filter((code) => holdsEvery([
-        code.checkpoint_code, code.label, `floor ${code.floor_code}`, code.node_code, CODE_STATUS[code.status] ?? code.status,
+        code.checkpoint_code, code.label, `floor ${code.floor_code}`, code.node_code, codeState(code),
     ].filter(Boolean).join(' '), query));
 }
