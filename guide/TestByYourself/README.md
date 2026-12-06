@@ -57,6 +57,7 @@ Every account password is `password`. The app runs at <http://127.0.0.1:8000>.
 | [46_ar_directions](46_ar_directions.md) | AR directions on an Android phone: View in AR, finding the floor, lining up at a QR code by camera or by touch, arrows to the shop, the lift and the next floor, off the route, arriving, the preview on a computer, QR signs printed at real size, revised floor elevations, accuracy record | EPIC-05 |
 | [47_ui_refresh](47_ui_refresh.md) | Smart Mall UI refresh: logo, fonts, customer header and phone tab bar, mall home, map page, shop workspace and mall admin shells on every staff page, role-filtered menus, product search, Bangla labels | UI refresh |
 | [48_map_service_look](48_map_service_look.md) | Map service look: the light indoor theme of the sign-in page, admin pages with the sidebar, raw scans, the API docs, the 3D editor (outlined walkways, white label tags) and the visitor's embedded map; phone widths and tool placement; the cyberpunk theme gone; printing stays plain | EPIC-15 |
+| [49_review_demo_data](49_review_demo_data.md) | Every review state on seeded data: verified and revoked badges, replies, open and dismissed reports, hidden and restored reviews, withdrawal, the edit window, the rating trend behind the dashboards | EPIC-07, EPIC-12, EPIC-16 |
 
 ## Helpers
 
