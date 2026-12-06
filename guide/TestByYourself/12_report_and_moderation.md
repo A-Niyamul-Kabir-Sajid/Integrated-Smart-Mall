@@ -68,7 +68,7 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>: `custo
 
 2. Find the reported reviews.
 
-**Expect:** each review with the reason and details of the report; **no reporter name or email anywhere**.
+**Expect:** each review with the reason and details of the report; **no reporter name or email anywhere**. The seeded demonstration data adds two reported reviews of its own (Dev Sarkar's Fresh Mart review and Esha Khan's Wireless Earbuds review) and one hidden review (Amina Rahman's Gadget Hub review); file 49 uses them. Yours are the ones by `customer@demo.test`.
 
 ### 3. Decide
 
@@ -101,7 +101,7 @@ Each decision needs a **Reason for your decision**.
 
 ### 4. Pending reviews (optional)
 
-New reviews publish at once, so the queue normally holds none. A moderator can publish a pending one with **Publish** if a mall ever enables approval.
+New reviews publish at once, so no review is ever pending. The desk has no pending queue and no **Publish** button yet; the route `POST /admin/malls/<mall id>/moderation/reviews/<review id>/publish` exists for a mall that later enables approval. Nothing to check by hand.
 
 ## Things that must be refused
 

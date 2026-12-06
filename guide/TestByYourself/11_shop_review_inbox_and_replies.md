@@ -42,7 +42,7 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>: `custo
 
 1. Sign in as `owner@demo.test`, open <http://127.0.0.1:8000/account> and follow **Reviews** for Cafe Brew (this is `CAFE_INBOX`).
 
-**Expect:** the two Cafe Brew reviews, labelled "Shop review" and by product, with the **Verified purchase** badge on the Espresso one. The Fresh Mart review is **not** here. The tabs **All** and **Not answered yet** filter the list.
+**Expect:** your two Cafe Brew reviews at the top (newest first), labelled "Shop review" and by product, with the **Verified purchase** badge on the Espresso one. Below them are the simulated demonstration reviews the seeders add (12 shop reviews by "Simulated reviewer …" and 5 product reviews by "… (simulated)"; file 49 describes them). The Fresh Mart review is **not** here. The tabs **All** and **Not answered yet** filter the list.
 
 ### 2. Reply
 

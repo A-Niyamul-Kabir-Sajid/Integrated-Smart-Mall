@@ -463,6 +463,21 @@ The cyberpunk administrator UI and 3D editor came from local branch `feature/ISM
 
 Verification: 164 map-service PHP tests, 28 JavaScript tests, 27 Smart Mall gateway/page/package tests, and 66 Blender checks passed. Live write checks used disposable SQLite data. The development database received the additive node-name migration. Guide 48 generates its fixture from tracked source and uses a disposable database.
 
+## 2026-12-06: review and regression recheck, review demonstration data (ISM-200, ISM-201, ISM-202)
+
+Full report: [update.md](../update.md). Jira: [ISM-200](https://thevariant32.atlassian.net/browse/ISM-200) removed badge (EPIC-07), [ISM-201](https://thevariant32.atlassian.net/browse/ISM-201) regression check (EPIC-12), [ISM-202](https://thevariant32.atlassian.net/browse/ISM-202) review demo data (EPIC-16).
+
+- **Regression verified:** the rating trend, ridge and least-squares regression, t-tests, prediction intervals and the forecast pipeline agree with an independent numpy calculation to within 2 × 10⁻¹⁰, including every figure the app produces from the seeded demo data. Simulation shows about 10% false alarms at p < 0.10 and 80% interval coverage.
+- **Caution:** the mall's rating-decline flag fires for 2–5% of shops without a trend; the threshold is left for the team to decide.
+- **Review demo data:** new `DemoReviewsSeeder` (run by `DatabaseSeeder`) creates every review state through the real services, from `rv.*@sim.demo.test` accounts.
+- **Fixed:**
+  - `DemoSalesHistorySeeder` failed to run again after a reply, report or moderation on a simulated review.
+  - A review whose badge was revoked was offered a verify form that always failed; it now explains instead (`review.verification_revoked`).
+- **Evidence:** 1,251 tests, 1,248 passed, 3 skipped (SQLite); map service 151 passed.
+  - New tests: `RatingTrendTest`, `DemoReviewsSeederTest`, and one test each in `ReviewServiceTest` and `CustomerReviewPagesTest`.
+  - Manual check: [guide 49](../guide/TestByYourself/49_review_demo_data.md). Guides 11 and 12 were corrected.
+- **Not verified:** PostgreSQL (Docker not running) and a tester's sign-off of the manual guides.
+
 ## 2026-12-06 Shop profile icon sizing and map floor rows (ISM-192)
 
 The shared Blade icon now defaults to 1.25rem in both dimensions when a caller supplies a color or spacing class. On the live Book Nook page, headless Edge measured the location, contact, opening-hours and directions icons at 20 × 20 CSS pixels at viewport widths of 390 and 1366 pixels. All five tests in `tests/Feature/Modules/MallShopDirectory/Http/ShopDetailTest.php` passed. [Manual check 05](../guide/TestByYourself/05_mall_and_shop_directory.md) covers both widths.
