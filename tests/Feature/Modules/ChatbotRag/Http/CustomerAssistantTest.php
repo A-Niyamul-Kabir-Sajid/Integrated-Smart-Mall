@@ -50,7 +50,7 @@ class CustomerAssistantTest extends TestCase
             ->assertSee('Hi! What can I help you find today?')
             ->assertSee('Where can I get a cold drink?')
             ->assertSee('<label for="assistant-message"', false)
-            ->assertSee('A conversation is kept for 1 day and you can delete it at any time.')
+            ->assertSee('This conversation is kept until 17 Nov 2026 12:00 and you can delete it at any time.')
             ->assertDontSee('Delete this conversation')
             ->assertDontSee('Google Gemini');
 
@@ -61,8 +61,10 @@ class CustomerAssistantTest extends TestCase
     {
         $this->send('What does parking cost?')->assertRedirect($this->page().'#latest');
 
+        $this->travel(1)->hour();
         $this->get($this->page())
             ->assertOk()
+            ->assertSee('This conversation is kept until 17 Nov 2026 12:00 and you can delete it at any time.')
             ->assertSeeInOrder(['What does parking cost?', 'Parking costs BDT 30 for the first two hours and BDT 20 for every hour after that. [1]', 'Sources', '[1] Visitor FAQ', 'What does parking cost?', 'Frequently asked questions', 'Quoted from the sources'])
             ->assertSee('id="latest"', false)
             ->assertSee('Delete this conversation');
@@ -472,10 +474,14 @@ class CustomerAssistantTest extends TestCase
         $this->get($this->page())->assertDontSee('4471')->assertDontSee('Security handbook');
     }
 
-    public function test_the_page_says_so_when_answers_may_be_worded_by_a_model(): void
+    public function test_a_signed_in_customer_sees_only_the_retention_notice_even_with_a_model_configured(): void
     {
         config(['services.gemini.key' => 'configured']);
 
-        $this->get($this->page())->assertSee('Answers may be worded by an AI model (Google Gemini)');
+        $this->actingAs(User::factory()->create())->get($this->page())
+            ->assertSee('This conversation is kept until 16 Dec 2026 12:00 and you can delete it at any time.')
+            ->assertDontSee('The assistant answers only')
+            ->assertDontSee('Do not type personal details')
+            ->assertDontSee('Answers may be worded');
     }
 }
