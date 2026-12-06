@@ -81,6 +81,10 @@ class DemoSalesHistorySeeder extends Seeder
 
     private function clear(): void
     {
+        // Replies, reports, moderation history and purchase codes attached to simulated records would otherwise block
+        // deleting them. This also removes DemoReviewsSeeder's demonstrations; run that seeder again afterwards.
+        DemoReviewsSeeder::removeDependentsOfSimulatedRecords();
+
         $purchases = DB::table('purchases')->where('external_receipt_ref', 'like', 'SIM-%')->pluck('purchase_id');
 
         foreach ($purchases->chunk(500) as $chunk) {
