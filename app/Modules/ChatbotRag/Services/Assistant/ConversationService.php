@@ -11,6 +11,7 @@ use App\Modules\ChatbotRag\Models\Conversation;
 use App\Modules\ChatbotRag\Models\MessageCitation;
 use App\Modules\ChatbotRag\Models\MessageRecommendation;
 use App\Modules\MallShopDirectory\Models\Mall;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -71,12 +72,17 @@ class ConversationService
             'user_id' => $user?->getKey(),
             'access_scope' => $scope,
             'created_at' => now(),
-            'expires_at' => now()->addDays(max(1, (int) config($user === null ? 'assistant.retention_days.guest' : 'assistant.retention_days.account'))),
+            'expires_at' => $this->newConversationExpiry($user),
         ]);
 
         $session->put($this->sessionKey((string) $mall->getKey(), $scope), $conversation->getKey());
 
         return $conversation;
+    }
+
+    public function newConversationExpiry(?User $user): CarbonInterface
+    {
+        return now()->addDays(max(1, (int) config($user === null ? 'assistant.retention_days.guest' : 'assistant.retention_days.account')));
     }
 
     public function answerForSubmission(Conversation $conversation, string $submissionId): ?ChatMessage

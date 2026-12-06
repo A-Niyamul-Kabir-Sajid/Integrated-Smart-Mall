@@ -30,8 +30,7 @@ class CustomerAssistantController extends Controller
             'mall' => $publicMall,
             'messages' => $presenter->present($conversation, $publicMall, AccessScope::Public),
             'hasConversation' => $conversation !== null,
-            'keptUntil' => $conversation?->expires_at->timezone($publicMall->timezone),
-            'usesModel' => config('assistant.driver') !== 'template' && filled(config('services.gemini.key')),
+            'keptUntil' => ($conversation?->expires_at ?? $this->conversations->newConversationExpiry($request->user()))->timezone($publicMall->timezone),
             'submissionId' => (string) Str::uuid(),
             'suggestions' => [
                 __('Where can I get a cold drink?'),

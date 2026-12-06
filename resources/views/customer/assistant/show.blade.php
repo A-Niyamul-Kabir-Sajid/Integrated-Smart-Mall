@@ -51,15 +51,7 @@
             </div>
             @error('message') <p class="mt-1 text-sm text-rose-700" role="alert">{{ $message }}</p> @enderror
             <p id="assistant-privacy" class="mt-2 text-xs text-slate-500">
-                {{ __('The assistant answers only from this mall\'s own information and says so when it does not know. Do not type personal details: email addresses and phone numbers are removed from what you write.') }}
-                @if ($keptUntil)
-                    {{ __('This conversation is kept until :date and you can delete it at any time.', ['date' => $keptUntil->format('d M Y H:i')]) }}
-                @else
-                    {{ auth()->check() ? __('A conversation is kept for :days days and you can delete it at any time.', ['days' => (int) config('assistant.retention_days.account')]) : __('A conversation is kept for :days day and you can delete it at any time.', ['days' => (int) config('assistant.retention_days.guest')]) }}
-                @endif
-                @if ($usesModel)
-                    {{ __('Answers may be worded by an AI model (Google Gemini), which receives your question and the public sources shown with the answer.') }}
-                @endif
+                {{ __('This conversation is kept until :date and you can delete it at any time.', ['date' => $keptUntil->format('d M Y H:i')]) }}
             </p>
         </form>
     </div>
