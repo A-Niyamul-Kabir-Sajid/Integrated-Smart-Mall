@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\EndPointController;
 use App\Http\Controllers\Admin\GraphController;
 use App\Http\Controllers\Admin\LoginController;
 use App\Http\Controllers\Admin\MapController;
+use App\Http\Controllers\Admin\MapDisplayController;
 use App\Http\Controllers\Admin\MapFacilityController;
 use App\Http\Controllers\Admin\MapShopController;
 use App\Http\Controllers\Admin\PathController;
@@ -50,6 +51,7 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::post('/maps/{mallMap}/paths/{path}/merge', [PathController::class, 'merge'])->name('maps.paths.merge');
     Route::get('/maps/{mallMap}/shops', [MapShopController::class, 'index'])->name('maps.shops');
     Route::get('/maps/{mallMap}/facilities', [MapFacilityController::class, 'index'])->name('maps.facilities');
+    Route::get('/maps/{mallMap}/displays', [MapDisplayController::class, 'index'])->name('maps.displays');
     Route::put('/maps/{mallMap}/facilities/{facilityId}/node', [MapFacilityController::class, 'link'])->where('facilityId', ApiKey::ID_PATTERN)->name('maps.facilities.link');
     Route::delete('/maps/{mallMap}/facilities/{facilityId}/node', [MapFacilityController::class, 'unlink'])->where('facilityId', ApiKey::ID_PATTERN)->name('maps.facilities.unlink');
     Route::patch('/maps/{mallMap}/shop-editor', [MapShopController::class, 'editor'])->name('maps.shop-editor');
@@ -91,6 +93,12 @@ Route::get('/files/maps/{mallMap}/{path}', [FileController::class, 'show'])
     ->where('path', '.*')
     ->middleware('signed')
     ->name('files.show');
+
+// The picture of a Smart Mall app ad or sign (ISM-198); v names the picture, so a new one gets a new link.
+Route::get('/files/displays/{mapDisplay}', [FileController::class, 'displayPicture'])
+    ->whereNumber('mapDisplay')
+    ->middleware('signed')
+    ->name('files.display-picture');
 
 // Public API documentation.
 Route::get('/docs', DocsController::class)->name('docs');

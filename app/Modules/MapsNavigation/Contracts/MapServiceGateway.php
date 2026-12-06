@@ -135,6 +135,28 @@ interface MapServiceGateway
     public function registerFacility(string $mallId, string $facilityId, array $details): array;
 
     /**
+     * Registers an ad or sign (ISM-198, D-033): sends its content and lists it on every map of
+     * the mall's key whose directory the mall edits, except maps it was detached from on
+     * purpose. Safe to repeat. The picture is sent whole as a data URL (or null for none); the
+     * map service keeps the file it has when the bytes are the same. Placing it is done in the
+     * map service's 3D editor only.
+     *
+     * @param  array{kind: string, text: string, subtitle: string, picture: string|null, schedule: array<string, mixed>|null, hidden: bool, version: int}  $content
+     * @return array{details: string, maps: list<string>, attached: list<string>, skipped: list<array{map_id: string, reason: string}>}
+     *
+     * @throws MapServiceUnavailable reason missing_ability (403) when the key has no displays:sync, no_mall (403), removed (409) after it was removed
+     */
+    public function registerDisplay(string $mallId, string $displayId, array $content): array;
+
+    /**
+     * Removes an ad or sign from every map of the mall, placed or not; it can never be
+     * registered again. Safe to repeat.
+     *
+     * @throws MapServiceUnavailable reason missing_ability (403) when the key has no displays:sync, no_mall (403)
+     */
+    public function removeDisplay(string $mallId, string $displayId): void;
+
+    /**
      * Attaches a shop to a map with its current details; safe to repeat. It also undoes an
      * earlier detach from that map, so registering reaches it again.
      *

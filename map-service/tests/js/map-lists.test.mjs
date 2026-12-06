@@ -113,3 +113,25 @@ test("a node's Facility selector offers None and the facilities of its floor, an
     assert.deepEqual(L.facilityChoices(facilities, '1', '1-C01').map((choice) => choice.value), ['', 'f-3']);
     assert.deepEqual(L.facilityChoices([], 'G', 'G-N0001'), [{ value: '', label: 'None' }]);
 });
+
+const displays = [
+    { display_id: 'd-1', kind: 'advertisement', text: 'Winter sale', subtitle: 'Level 1, all week', picture: 'https://maps.test/files/displays/1?v=ab', schedule: { type: 'daily', opens: '10:00', closes: '21:00' }, hidden: false, placement: 'placed', annotation_id: 'ann-0003', floor_code: 'G' },
+    { display_id: 'd-2', kind: 'shop_sign', text: 'Gadget Hub', subtitle: '', picture: null, schedule: null, hidden: true, placement: 'not_placed', annotation_id: null, floor_code: null },
+];
+
+test('a mall ad or sign row says its kind, hidden state, hours, picture and whether it is placed (ISM-198)', () => {
+    assert.equal(L.describeDisplay(displays[0], 'Every day 10:00–21:00'), 'advertisement · Every day 10:00–21:00 · with picture · placed as ann-0003 on floor G');
+    assert.equal(L.describeDisplay(displays[1]), 'shop sign · hidden in the Smart Mall app · not placed: choose it and click a wall or the floor');
+    assert.deepEqual(displays.map(L.displayNeedsLook), [false, true]);
+    assert.deepEqual(L.filterDisplays(displays, 'not placed').map((display) => display.display_id), ['d-2']);
+    assert.deepEqual(L.filterDisplays(displays, 'level 1').map((display) => display.display_id), ['d-1']);
+    assert.deepEqual(L.filterDisplays(displays, 'ann-0003').map((display) => display.display_id), ['d-1']);
+});
+
+test('placing a mall ad or sign takes its content from the Smart Mall app (ISM-198)', () => {
+    assert.deepEqual(L.displayContent(displays[0]), {
+        display_id: 'd-1', kind: 'advertisement', text: 'Winter sale', subtitle: 'Level 1, all week', image: 'https://maps.test/files/displays/1?v=ab',
+        hidden: false, when_closed: 'hide', schedule: { type: 'daily', opens: '10:00', closes: '21:00' },
+    });
+    assert.deepEqual(L.displayContent(displays[1]), { display_id: 'd-2', kind: 'shop_sign', text: 'Gadget Hub', subtitle: '', image: null, hidden: true, when_closed: 'hide', schedule: null });
+});

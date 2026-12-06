@@ -78,7 +78,7 @@ class AnnotationController extends Controller
     {
         $this->published($mallMap);
 
-        return $mallMap->annotations()->with('mallMap')->where('code', $code)->firstOr(fn () => abort(404, 'Annotation not found.'));
+        return $mallMap->annotations()->with(['mallMap', 'display'])->where('code', $code)->firstOr(fn () => abort(404, 'Annotation not found.'));
     }
 
     private function published(MallMap $mallMap): void

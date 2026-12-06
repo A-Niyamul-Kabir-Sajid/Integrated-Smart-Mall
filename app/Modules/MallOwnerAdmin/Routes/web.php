@@ -9,6 +9,7 @@ use App\Modules\MallOwnerAdmin\Http\Controllers\FloorAdminController;
 use App\Modules\MallOwnerAdmin\Http\Controllers\MaintenanceDeskController;
 use App\Modules\MallOwnerAdmin\Http\Controllers\MallDashboardController;
 use App\Modules\MallOwnerAdmin\Http\Controllers\MallProfileController;
+use App\Modules\MallOwnerAdmin\Http\Controllers\MapDisplayAdminController;
 use App\Modules\MallOwnerAdmin\Http\Controllers\PublicAnnouncementController;
 use App\Modules\MallOwnerAdmin\Http\Controllers\ShopAdminController;
 use App\Modules\MallOwnerAdmin\Http\Controllers\WorkOrderController;
@@ -58,6 +59,16 @@ Route::middleware(['auth', 'throttle:mall-admin', 'can:administer-mall,mall'])
             Route::post('/{adminAnnouncement}/publish', [AnnouncementAdminController::class, 'publish'])->name('publish');
             Route::post('/{adminAnnouncement}/unpublish', [AnnouncementAdminController::class, 'unpublish'])->name('unpublish');
             Route::post('/{adminAnnouncement}/archive', [AnnouncementAdminController::class, 'archive'])->name('archive');
+        });
+
+        // Ads and signs of the mall's indoor maps (ISM-198, D-033): placed in the map service's 3D editor.
+        Route::prefix('map-displays')->name('map-displays.')->group(function (): void {
+            Route::get('/', [MapDisplayAdminController::class, 'index'])->name('index');
+            Route::get('/create', [MapDisplayAdminController::class, 'create'])->name('create');
+            Route::post('/', [MapDisplayAdminController::class, 'store'])->name('store');
+            Route::get('/{adminMapDisplay}/edit', [MapDisplayAdminController::class, 'edit'])->name('edit');
+            Route::put('/{adminMapDisplay}', [MapDisplayAdminController::class, 'update'])->name('update');
+            Route::post('/{adminMapDisplay}/remove', [MapDisplayAdminController::class, 'remove'])->name('remove');
         });
 
         Route::prefix('complaints')->name('complaints.')->group(function (): void {

@@ -3,6 +3,7 @@
 namespace App\Modules\MapsNavigation\Console;
 
 use App\Modules\MallShopDirectory\Contracts\DirectoryLookup;
+use App\Modules\MapsNavigation\Contracts\MapContentSource;
 use App\Modules\MapsNavigation\Contracts\MapServiceGateway;
 use App\Modules\MapsNavigation\Contracts\MapServiceUnavailable;
 use Illuminate\Console\Command;
@@ -10,24 +11,33 @@ use Illuminate\Console\Command;
 /**
  * Registers a mall's existing records with its maps on the map service
  * (D-033): every active shop and every facility that is not archived, with
- * their current details. The map service attaches each to the maps whose
- * directory the mall edits, skipping maps it was detached from on purpose. Run it once a map is connected (after Set shop
- * editor on the map service's Maps page); running it again changes nothing.
- * Later changes are sent by the queued listeners.
+ * their current details, and the records of the other modules' content
+ * sources (MapContentSource), such as the ads and signs in use. The map
+ * service attaches each to the maps whose directory the mall edits, skipping
+ * maps it was detached from on purpose. Run it once a map is connected
+ * (after Set shop editor on the map service's Maps page); running it again
+ * changes nothing. Later changes are sent by the queued listeners.
  */
 class RegisterMapContent extends Command
 {
-    /** The kinds of record this command registers. */
+    /** The kinds of record MapsNavigation registers itself; content sources add theirs (displays). */
     public const KINDS = ['shops', 'facilities'];
 
     protected $signature = 'maps:register
         {mall : the mall slug}
-        {--only=* : register only these kinds (shops, facilities)}';
+        {--only=* : register only these kinds (shops, facilities, displays)}';
 
-    protected $description = 'Register the mall\'s existing shops and facilities with the maps it edits on the map service (safe to run again)';
+    protected $description = 'Register the mall\'s existing shops, facilities, and ads and signs with the maps it edits on the map service (safe to run again)';
+
+    /** @var array<string, MapContentSource> by kind */
+    private array $sources = [];
 
     public function handle(MapServiceGateway $maps, DirectoryLookup $directory): int
     {
+        foreach ($this->laravel->tagged(MapContentSource::TAG) as $source) {
+            $this->sources[$source->kind()] = $source;
+        }
+
         $mall = $directory->activeMallBySlug((string) $this->argument('mall'));
 
         if ($mall === null) {
@@ -60,6 +70,12 @@ class RegisterMapContent extends Command
             $result = max($result, $this->registerFacilities($maps, $directory, $mall->getKey()));
         }
 
+        foreach ($this->sources as $kind => $source) {
+            if (in_array($kind, $kinds, true)) {
+                $result = max($result, $this->registerSource($source, $mall->getKey()));
+            }
+        }
+
         return $result;
     }
 
@@ -71,15 +87,16 @@ class RegisterMapContent extends Command
     private function kinds(): ?array
     {
         $chosen = array_values(array_unique(array_filter(array_map('trim', explode(',', implode(',', (array) $this->option('only')))))));
+        $all = [...self::KINDS, ...array_keys($this->sources)];
 
         if ($chosen === []) {
-            return self::KINDS;
+            return $all;
         }
 
-        $unknown = array_diff($chosen, self::KINDS);
+        $unknown = array_diff($chosen, $all);
 
         if ($unknown !== []) {
-            $this->error('Unknown kind '.implode(', ', $unknown).'. Choose from: '.implode(', ', self::KINDS).'.');
+            $this->error('Unknown kind '.implode(', ', $unknown).'. Choose from: '.implode(', ', $all).'.');
 
             return null;
         }
@@ -187,6 +204,58 @@ class RegisterMapContent extends Command
 
         if ($failed) {
             $this->error('Some facilities were not registered. Fix the cause and run the command again: facilities already registered are not changed.');
+
+            return self::FAILURE;
+        }
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Registers the records of another module's content source, such as the ads and signs.
+     */
+    private function registerSource(MapContentSource $source, string $mallId): int
+    {
+        $kind = ucfirst($source->kind());
+        $ids = $source->registrableIds($mallId);
+
+        if ($ids === []) {
+            $this->line("{$kind}: the mall has none to register.");
+
+            return self::SUCCESS;
+        }
+
+        $rows = [];
+        $failed = false;
+
+        foreach ($ids as $id) {
+            try {
+                $registered = $source->register($mallId, $id);
+
+                if ($registered !== null) {
+                    $rows[] = [$registered['name'], $id, $this->outcome($registered['answer'])];
+                }
+            } catch (MapServiceUnavailable $error) {
+                if ($error->reason === 'missing_ability') {
+                    $this->table([$source->label(), 'Id', 'Result'], $rows);
+                    $this->warn("{$kind}: not registered. The mall's key has no {$source->kind()}:sync: give it that ability on the map service's API keys page.");
+
+                    return self::SUCCESS;
+                }
+
+                $rows[] = ['', $id, 'not sent: '.$error->getMessage()];
+                $failed = true;
+
+                if ($error->status !== 422 && $error->status !== 409) {
+                    break;
+                }
+            }
+        }
+
+        $this->table([$source->label(), 'Id', 'Result'], $rows);
+
+        if ($failed) {
+            $this->error("Some {$source->kind()} were not registered. Fix the cause and run the command again: those already registered are not changed.");
 
             return self::FAILURE;
         }

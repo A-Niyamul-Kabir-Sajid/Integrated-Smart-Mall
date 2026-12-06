@@ -18,7 +18,7 @@ use Illuminate\Support\Str;
  */
 class PackagePresenter
 {
-    public function __construct(private AnnotationNodeTie $tie, private Availability $availability, private CheckpointRegistry $checkpoints, private EntranceShops $entranceShops, private FacilityDirectory $facilityDirectory) {}
+    public function __construct(private AnnotationNodeTie $tie, private Availability $availability, private CheckpointRegistry $checkpoints, private EntranceShops $entranceShops, private FacilityDirectory $facilityDirectory, private DisplayDirectory $displayDirectory) {}
 
     /** Width in metres of a printed QR code (the code itself, without its white margin) when the package names none. */
     public const QR_PRINT_WIDTH_M = 0.18;
@@ -69,14 +69,18 @@ class PackagePresenter
     }
 
     /**
-     * One annotation in the same shape as the viewer's annotations.json.
+     * One annotation in the same shape as the viewer's annotations.json. One
+     * placing a Smart Mall app ad or sign (ISM-198) names it and shows its picture.
      *
      * @return array<string, mixed>
      */
     public function annotation(Annotation $annotation): array
     {
+        $display = $annotation->map_display_id === null ? null : $annotation->display;
+
         return [
             'id' => $annotation->code,
+            'display_id' => $display?->display_id,
             'kind' => $annotation->kind,
             'floor_code' => $annotation->floor_code,
             'unit_code' => $annotation->unit_code,
@@ -85,7 +89,7 @@ class PackagePresenter
             'subtitle' => $annotation->subtitle,
             'background' => $annotation->background,
             'color' => $annotation->color,
-            'image' => $annotation->image_path === null ? null : $this->fileUrl($annotation->mallMap, Str::after($annotation->image_path, $annotation->mallMap->storage_dir.'/')),
+            'image' => $display !== null ? $this->displayDirectory->pictureUrl($display) : ($annotation->image_path === null ? null : $this->fileUrl($annotation->mallMap, Str::after($annotation->image_path, $annotation->mallMap->storage_dir.'/'))),
             'width_m' => $annotation->width_m,
             'lift_m' => $annotation->lift_m,
             'mount' => $annotation->mount,

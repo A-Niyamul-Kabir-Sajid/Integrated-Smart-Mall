@@ -115,6 +115,16 @@ class HttpMapServiceGateway implements MapServiceGateway
         return $this->registration($this->send('put', '/api/v1/facilities/'.rawurlencode($facilityId), $details, $this->mallKey($mallId)));
     }
 
+    public function registerDisplay(string $mallId, string $displayId, array $content): array
+    {
+        return $this->registration($this->send('put', '/api/v1/displays/'.rawurlencode($displayId), $content, $this->mallKey($mallId)));
+    }
+
+    public function removeDisplay(string $mallId, string $displayId): void
+    {
+        $this->send('delete', '/api/v1/displays/'.rawurlencode($displayId), [], $this->mallKey($mallId));
+    }
+
     public function attachShop(string $mallId, string $mapId, string $shopId, array $details): array
     {
         $answer = $this->send('put', '/api/v1/maps/'.rawurlencode($mapId).'/shops/'.rawurlencode($shopId), $details, $this->mallKey($mallId));

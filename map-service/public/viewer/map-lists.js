@@ -181,3 +181,52 @@ export function facilityChoices(facilities, floorCode, nodeCode) {
     }
     return options;
 }
+
+/**
+ * A Smart Mall app ad or sign's row (ISM-198): "advertisement · hidden ·
+ * shown 10:00-21:00 · placed as ann-0003 on floor G" or "… · not placed".
+ * The schedule is summarised by the caller (it needs the time zone).
+ */
+export function describeDisplay(display, scheduleText = '') {
+    return [
+        display.kind === 'shop_sign' ? 'shop sign' : 'advertisement',
+        display.hidden ? 'hidden in the Smart Mall app' : null,
+        scheduleText || null,
+        display.picture ? 'with picture' : null,
+        displayPlacement(display),
+    ].filter(Boolean).join(' · ');
+}
+
+/** Where a display stands on this map, in words. */
+export function displayPlacement(display) {
+    if (display.placement === 'placed') return `placed as ${display.annotation_id}${display.floor_code ? ` on floor ${display.floor_code}` : ''}`;
+    return 'not placed: choose it and click a wall or the floor';
+}
+
+/** Whether a display's row asks for attention: it is not placed yet. */
+export function displayNeedsLook(display) {
+    return display.placement !== 'placed';
+}
+
+/** The displays whose text, second line, kind or placement holds every word of the query. Order is kept. */
+export function filterDisplays(displays, query = '') {
+    return displays.filter((display) => holdsEvery([display.text, display.subtitle, describeDisplay(display), display.annotation_id].filter(Boolean).join(' '), query));
+}
+
+/**
+ * The content an annotation placing a display takes from it. The editor
+ * shows it read-only; the map service takes it from the display whatever
+ * an editor sends, so an older tab cannot undo the mall's change.
+ */
+export function displayContent(display) {
+    return {
+        display_id: display.display_id,
+        kind: display.kind,
+        text: display.text,
+        subtitle: display.subtitle ?? '',
+        image: display.picture ?? null,
+        hidden: Boolean(display.hidden),
+        when_closed: 'hide',
+        schedule: display.schedule ?? null,
+    };
+}

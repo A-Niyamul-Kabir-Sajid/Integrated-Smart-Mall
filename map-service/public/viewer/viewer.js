@@ -15,7 +15,7 @@ import * as E from './edit-list.js';
 import * as V from './view-gizmo.js';
 import * as S from './schedule.js?v=2';
 import * as H from './hidden.js?v=2';
-import * as L from './map-lists.js?v=2';
+import * as L from './map-lists.js?v=3';
 import { pointHeightField, setMarkerHeight } from './point-height.js';
 
 /** The colours of the editor's drawing, from the indoor theme's --map-* tokens (decision D-027). */
@@ -41,6 +41,7 @@ const service = params.get('map')
         entranceShopUrl: (code) => `/admin/maps/${encodeURIComponent(params.get('map'))}/entrances/${encodeURIComponent(code)}/shop`,
         facilitiesUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/facilities`,
         facilityNodeUrl: (id) => `/admin/maps/${encodeURIComponent(params.get('map'))}/facilities/${encodeURIComponent(id)}/node`,
+        displaysUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/displays`,
     }
     : null;
 
@@ -54,6 +55,11 @@ const state = {
     /** The Smart Mall app facilities listed on this map (ISM-94), placed or not. */
     facilities: [],
     facilityQuery: '',
+    /** The Smart Mall app ads and signs listed on this map (ISM-198), placed or not. */
+    displays: [],
+    displayQuery: '',
+    /** The display the next click places (tool "display"). */
+    placingDisplay: null,
     graph: null,
     graphNodes: new Map(),
     overlay: { edges: [] },
@@ -1472,7 +1478,7 @@ function handleClick(event) {
         }
         return;
     }
-    if (state.tool === 'shop_sign' || state.tool === 'advertisement') {
+    if (state.tool === 'shop_sign' || state.tool === 'advertisement' || state.tool === 'display') {
         const surface = pickSurface();
         if (!surface) {
             return;
@@ -1481,7 +1487,14 @@ function handleClick(event) {
         if (where.mount === 'floor') {
             where.position.z = Math.max(where.position.z, floorLevel(where.floorCode));
         }
-        const annotation = A.createAnnotation(state.tool, where.position, { yaw_deg: where.yaw, mount: where.mount, floor_code: where.floorCode, existing: state.annotations });
+        const display = state.tool === 'display' ? state.placingDisplay : null;
+        const kind = display ? display.kind : state.tool;
+        const annotation = A.createAnnotation(kind, where.position, { yaw_deg: where.yaw, mount: where.mount, floor_code: where.floorCode, existing: state.annotations });
+        if (display) {
+            // A mall ad or sign (ISM-198): its content comes from the Smart Mall app; it stands once on a map.
+            Object.assign(annotation, L.displayContent(display));
+            markDisplayPlaced(display.display_id, annotation);
+        }
         retie(annotation);
         state.annotations.push(annotation);
         const previous = selected();
@@ -1492,12 +1505,14 @@ function handleClick(event) {
         rebuildObject(annotation);
         renderList();
         renderEditor();
-        if (!event.shiftKey) {
+        if (!event.shiftKey || display) {
             setTool(null);
         }
         changed();
-        $('f-text').focus();
-        $('f-text').select();
+        if (!display) {
+            $('f-text').focus();
+            $('f-text').select();
+        }
         return;
     }
     if (state.tool === 'move') {
@@ -1557,6 +1572,10 @@ function inspect(picked) {
 
 function setTool(tool) {
     state.tool = tool;
+    if (tool !== 'display') {
+        state.placingDisplay = null;
+        renderDisplays();
+    }
     $('add-sign').classList.toggle('active', tool === 'shop_sign');
     $('add-ad').classList.toggle('active', tool === 'advertisement');
     $('move').classList.toggle('active', tool === 'move');
@@ -1568,6 +1587,7 @@ function setTool(tool) {
     const hints = {
         shop_sign: 'Click a wall or the floor to place the shop sign (Shift+click to keep adding, Esc to stop)',
         advertisement: 'Click a wall or the floor to place the advertisement (Shift+click to keep adding, Esc to stop)',
+        display: `Click a wall or the floor to place “${state.placingDisplay?.text ?? ''}” (Esc to cancel)`,
         move: 'Click where the selected item should go (Esc to cancel)',
         point: 'Click the floor where the point goes (Esc to stop)',
         qr: 'Click the wall or pillar face where the QR code hangs (Esc to stop)',
@@ -1678,6 +1698,14 @@ function renderEditor() {
         return;
     }
     renderNodeTie(annotation);
+    const fromMall = Boolean(annotation.display_id);
+    $('f-display-note').hidden = !fromMall;
+    $('f-display-note').textContent = fromMall ? 'From the Smart Mall app: its kind, text, second line, picture, hours and hidden state are changed there. Here you set where it stands, its size and colours.' : '';
+    for (const id of ['f-kind', 'f-text', 'f-subtitle', 'pick-image', 'duplicate']) {
+        $(id).disabled = fromMall;
+    }
+    $('delete').textContent = fromMall ? 'Unplace' : 'Delete';
+    $('delete').title = fromMall ? 'Take it off the map; it stays listed under Mall ads and signs' : '';
     $('f-kind').value = annotation.kind;
     $('f-mount').value = annotation.mount;
     $('f-text').value = annotation.text;
@@ -1688,7 +1716,12 @@ function renderEditor() {
     $('f-width').value = annotation.width_m;
     $('f-lift').value = annotation.lift_m;
     $('f-yaw').value = annotation.yaw_deg;
-    $('clear-image').disabled = !annotation.image;
+    $('clear-image').disabled = fromMall || !annotation.image;
+    if (fromMall) {
+        $('f-visibility').replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: `${S.summary(signVisibility(annotation))} (set in the Smart Mall app)` }));
+        updateEditorLabels(annotation);
+        return;
+    }
     $('f-visibility').replaceChildren(visibilityControls(
         { hidden: Boolean(annotation.hidden), when_closed: annotation.when_closed ?? 'hide', schedule: annotation.schedule ?? null },
         (value) => {
@@ -2101,7 +2134,7 @@ $('duplicate').addEventListener('click', () => {
     changed();
 });
 $('annotation-done').addEventListener('click', () => {
-    if (['move', 'shop_sign', 'advertisement'].includes(state.tool)) setTool(null);
+    if (['move', 'shop_sign', 'advertisement', 'display'].includes(state.tool)) setTool(null);
     select(null);
     $('list').closest('details').querySelector('summary').focus({ preventScroll: true });
 });
@@ -2119,6 +2152,9 @@ function deleteSelected() {
     state.objects.delete(annotation.id);
     state.annotations = state.annotations.filter((a) => a.id !== annotation.id);
     state.selectedId = null;
+    if (annotation.display_id) {
+        markDisplayPlaced(annotation.display_id, null);
+    }
     renderList();
     renderEditor();
     changed();
@@ -2306,6 +2342,12 @@ async function saveToService() {
         const sentImages = new Map(sent.map((a) => [a.id, a.image]));
         for (const annotation of state.annotations) {
             const stored = byId.get(annotation.id);
+            if (stored?.display_id && stored.display_id === annotation.display_id) {
+                // The Smart Mall app's content as the map service has it now (ISM-198).
+                Object.assign(annotation, { kind: stored.kind, text: stored.text, subtitle: stored.subtitle, image: stored.image, hidden: stored.hidden, when_closed: stored.when_closed, schedule: stored.schedule });
+                rebuildObject(annotation);
+                continue;
+            }
             if (stored?.image && annotation.image?.startsWith('data:') && annotation.image === sentImages.get(annotation.id)) {
                 state.images.set(stored.image, state.images.get(annotation.image));
                 annotation.image = stored.image;
@@ -2319,6 +2361,9 @@ async function saveToService() {
                 offerDraft();
             } catch { /* Server save succeeded even if browser storage is unavailable. */ }
             saveStatus('Saved ' + saved.length + ' item(s) at ' + new Date().toLocaleTimeString() + '.');
+            renderList();
+            renderEditor();
+            loadDisplays();
         }
     } catch (error) {
         saveStatus('Not saved: ' + error.message + '. Retry the save or export your changes.');
@@ -3567,7 +3612,73 @@ async function loadMapLists() {
     if (!service) {
         return;
     }
-    await Promise.all([loadCodes(), loadWalkways(), loadShops(), loadFacilities()]);
+    await Promise.all([loadCodes(), loadWalkways(), loadShops(), loadFacilities(), loadDisplays()]);
+}
+
+/** The Smart Mall app ads and signs listed on the map (ISM-198): the Mall ads and signs list. */
+async function loadDisplays() {
+    if (!service) {
+        return;
+    }
+    try {
+        state.displays = (await callEdits(service.displaysUrl)).data ?? [];
+        showListError('display-error', '');
+    } catch (error) {
+        state.displays = [];
+        showListError('display-error', error.message);
+    }
+    renderDisplays();
+}
+
+function renderDisplays() {
+    if (!service) {
+        return;
+    }
+    const shown = L.filterDisplays(state.displays, state.displayQuery);
+    const unplaced = state.displays.filter(L.displayNeedsLook).length;
+    $('displays-count').textContent = state.displays.length ? `(${unplaced} to place of ${state.displays.length})` : '';
+    const rows = shown.map((display) => {
+        const hours = display.schedule ? S.describe(display.schedule) : '';
+        const placing = state.tool === 'display' && state.placingDisplay?.display_id === display.display_id;
+        const li = listItem(display.text, placing ? 'click a wall or the floor to place it (Esc to cancel)' : L.describeDisplay(display, hours), L.displayNeedsLook(display) ? 'warn' : 'muted', [], () => goToDisplay(display));
+        li.dataset.key = display.display_id;
+        li.classList.toggle('selected', placing || (display.annotation_id !== null && display.annotation_id === state.selectedId));
+        return li;
+    });
+    if (!rows.length) {
+        const words = state.displayQuery.trim();
+        rows.push(emptyItem(state.displays.length ? `No ad or sign matches “${words}”.` : 'No ads or signs listed on this map. The Smart Mall app lists its mall\'s ads and signs on the maps the mall edits.'));
+    }
+    $('displays').replaceChildren(...rows);
+}
+
+/** Select a placed display's annotation; choose one that is not placed for the next click. */
+function goToDisplay(display) {
+    const annotation = state.annotations.find((item) => item.display_id === display.display_id);
+    if (annotation) {
+        setTool(null);
+        select(annotation.id);
+        focusOn(annotation);
+        return;
+    }
+    if (state.tool === 'display' && state.placingDisplay?.display_id === display.display_id) {
+        setTool(null);
+        return;
+    }
+    state.placingDisplay = display;
+    setTool('display');
+    renderDisplays();
+}
+
+/** Show a display as placed by $annotation (or not placed) before the save answers. */
+function markDisplayPlaced(displayId, annotation) {
+    const display = state.displays.find((item) => item.display_id === displayId);
+    if (display) {
+        Object.assign(display, annotation
+            ? { placement: 'placed', annotation_id: annotation.id, floor_code: annotation.floor_code ?? null }
+            : { placement: 'not_placed', annotation_id: null, floor_code: null });
+    }
+    renderDisplays();
 }
 
 /** The Smart Mall app facilities listed on the map (ISM-94): the Mall facilities list and each node's Facility field. */
@@ -4445,7 +4556,7 @@ if (service) {
     $('package-name').after($('save-feedback'));
     $('save-note').textContent = 'Every change is saved to the map service automatically.';
     setupBackNavigation();
-    for (const id of ['add-point', 'add-qr', 'add-path', 'edit-graph', 'edits-section', 'qr-section', 'closures-section', 'facilities-section']) {
+    for (const id of ['add-point', 'add-qr', 'add-path', 'edit-graph', 'edits-section', 'qr-section', 'closures-section', 'facilities-section', 'displays-section']) {
         $(id).hidden = false;
     }
     $('points-page').href = service.endPointsUrl;
@@ -4466,6 +4577,10 @@ if (service) {
     $('facility-search').addEventListener('input', (event) => {
         state.facilityQuery = event.target.value;
         renderFacilities();
+    });
+    $('display-search').addEventListener('input', (event) => {
+        state.displayQuery = event.target.value;
+        renderDisplays();
     });
     loadFromService().then(reloadAll).catch(fail);
 } else if (packageParam) {
