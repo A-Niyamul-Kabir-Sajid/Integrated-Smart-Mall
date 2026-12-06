@@ -54,7 +54,7 @@
                         </form>
                         <form method="post" action="{{ route('admin.maps.shop-editor', $map) }}" class="inline-mall">
                             @csrf @method('patch')
-                            <input type="text" name="shop_editor_mall_id" value="{{ $map->shop_editor_mall_id }}" maxlength="64" placeholder="first mall to attach a shop" list="mall-ids" aria-label="Mall that edits the shops of {{ $map->name }}" title="The Smart Mall app mall (its id) that attaches shops to this map and links them to entrances. Every other key given this map only views them.">
+                            <input type="text" name="shop_editor_mall_id" value="{{ $map->shop_editor_mall_id }}" maxlength="64" placeholder="first mall to attach a shop" list="mall-ids" aria-label="Mall that edits the shops of {{ $map->name }}" title="The Smart Mall app mall (its id) that edits this map's directory: its approved shops and its facilities are listed here when the mall registers them (D-033), and it attaches, assigns and detaches them. Every other key given this map only views them.">
                             <button type="submit">Set shop editor</button>
                         </form>
                         @if ($map->shop_editor_mall_id !== null)

@@ -7,11 +7,13 @@ use App\Http\Controllers\Admin\EndPointController;
 use App\Http\Controllers\Admin\GraphController;
 use App\Http\Controllers\Admin\LoginController;
 use App\Http\Controllers\Admin\MapController;
+use App\Http\Controllers\Admin\MapFacilityController;
 use App\Http\Controllers\Admin\MapShopController;
 use App\Http\Controllers\Admin\PathController;
 use App\Http\Controllers\DocsController;
 use App\Http\Controllers\EmbedController;
 use App\Http\Controllers\FileController;
+use App\Models\ApiKey;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/admin/maps');
@@ -47,6 +49,9 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::delete('/maps/{mallMap}/paths/{path}', [PathController::class, 'destroy'])->name('maps.paths.destroy');
     Route::post('/maps/{mallMap}/paths/{path}/merge', [PathController::class, 'merge'])->name('maps.paths.merge');
     Route::get('/maps/{mallMap}/shops', [MapShopController::class, 'index'])->name('maps.shops');
+    Route::get('/maps/{mallMap}/facilities', [MapFacilityController::class, 'index'])->name('maps.facilities');
+    Route::put('/maps/{mallMap}/facilities/{facilityId}/node', [MapFacilityController::class, 'link'])->where('facilityId', ApiKey::ID_PATTERN)->name('maps.facilities.link');
+    Route::delete('/maps/{mallMap}/facilities/{facilityId}/node', [MapFacilityController::class, 'unlink'])->where('facilityId', ApiKey::ID_PATTERN)->name('maps.facilities.unlink');
     Route::patch('/maps/{mallMap}/shop-editor', [MapShopController::class, 'editor'])->name('maps.shop-editor');
     Route::put('/maps/{mallMap}/entrances/{nodeCode}/shop', [MapShopController::class, 'assign'])->where('nodeCode', '[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}')->name('maps.entrances.shop');
     Route::get('/maps/{mallMap}/graph', [GraphController::class, 'index'])->name('maps.graph');

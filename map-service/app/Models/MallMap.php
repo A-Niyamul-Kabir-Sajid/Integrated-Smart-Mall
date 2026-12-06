@@ -167,6 +167,16 @@ class MallMap extends Model
     }
 
     /**
+     * The Smart Mall app's facilities listed on this map (ISM-94, D-033), by name.
+     *
+     * @return BelongsToMany<MapFacility, $this>
+     */
+    public function facilities(): BelongsToMany
+    {
+        return $this->belongsToMany(MapFacility::class, 'map_facility_attachments')->withTimestamps()->orderBy('map_facilities.name');
+    }
+
+    /**
      * Which shop each assigned shop entrance belongs to, by node code.
      *
      * @return HasMany<MapEntranceShop, $this>

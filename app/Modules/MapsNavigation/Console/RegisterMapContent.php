@@ -9,22 +9,22 @@ use Illuminate\Console\Command;
 
 /**
  * Registers a mall's existing records with its maps on the map service
- * (D-033): every active shop, with its current details. The map service
- * attaches each to the maps whose list the mall edits, skipping maps it was
- * detached from on purpose. Run it once a map is connected (after Set shop
+ * (D-033): every active shop and every facility that is not archived, with
+ * their current details. The map service attaches each to the maps whose
+ * directory the mall edits, skipping maps it was detached from on purpose. Run it once a map is connected (after Set shop
  * editor on the map service's Maps page); running it again changes nothing.
  * Later changes are sent by the queued listeners.
  */
 class RegisterMapContent extends Command
 {
     /** The kinds of record this command registers. */
-    public const KINDS = ['shops'];
+    public const KINDS = ['shops', 'facilities'];
 
     protected $signature = 'maps:register
         {mall : the mall slug}
-        {--only=* : register only these kinds (shops)}';
+        {--only=* : register only these kinds (shops, facilities)}';
 
-    protected $description = 'Register the mall\'s existing shops with the maps it edits on the map service (safe to run again)';
+    protected $description = 'Register the mall\'s existing shops and facilities with the maps it edits on the map service (safe to run again)';
 
     public function handle(MapServiceGateway $maps, DirectoryLookup $directory): int
     {
@@ -50,7 +50,17 @@ class RegisterMapContent extends Command
             return self::SUCCESS;
         }
 
-        return in_array('shops', $kinds, true) ? $this->registerShops($maps, $directory, $mall->getKey()) : self::SUCCESS;
+        $result = self::SUCCESS;
+
+        if (in_array('shops', $kinds, true)) {
+            $result = max($result, $this->registerShops($maps, $directory, $mall->getKey()));
+        }
+
+        if (in_array('facilities', $kinds, true)) {
+            $result = max($result, $this->registerFacilities($maps, $directory, $mall->getKey()));
+        }
+
+        return $result;
     }
 
     /**
@@ -124,6 +134,59 @@ class RegisterMapContent extends Command
 
         if ($failed) {
             $this->error('Some shops were not registered. Fix the cause and run the command again: shops already registered are not changed.');
+
+            return self::FAILURE;
+        }
+
+        return self::SUCCESS;
+    }
+
+    private function registerFacilities(MapServiceGateway $maps, DirectoryLookup $directory, string $mallId): int
+    {
+        $facilityIds = $directory->mapFacilityIds($mallId);
+
+        if ($facilityIds === []) {
+            $this->line('Facilities: the mall has no facility to register.');
+
+            return self::SUCCESS;
+        }
+
+        $rows = [];
+        $failed = false;
+
+        foreach ($facilityIds as $facilityId) {
+            $details = $directory->facilityMapDetails($facilityId);
+
+            if ($details === null) {
+                continue;
+            }
+
+            unset($details['mall_id']);
+
+            try {
+                $answer = $maps->registerFacility($mallId, $facilityId, $details);
+                $rows[] = [$details['name'], $facilityId, $this->outcome($answer)];
+            } catch (MapServiceUnavailable $error) {
+                if ($error->reason === 'missing_ability') {
+                    $this->table(['Facility', 'Facility id', 'Result'], $rows);
+                    $this->warn('Facilities: not registered. The mall\'s key has no facilities:sync: give it that ability on the map service\'s API keys page.');
+
+                    return self::SUCCESS;
+                }
+
+                $rows[] = [$details['name'], $facilityId, 'not sent: '.$error->getMessage()];
+                $failed = true;
+
+                if ($error->status !== 422) {
+                    break;
+                }
+            }
+        }
+
+        $this->table(['Facility', 'Facility id', 'Result'], $rows);
+
+        if ($failed) {
+            $this->error('Some facilities were not registered. Fix the cause and run the command again: facilities already registered are not changed.');
 
             return self::FAILURE;
         }

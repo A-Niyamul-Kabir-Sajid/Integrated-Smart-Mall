@@ -5,11 +5,14 @@ namespace App\Exceptions;
 use RuntimeException;
 
 /**
- * A change to a map's shops that cannot be made (ISM-197). The reason is
- * still_assigned (detaching a shop whose entrances are assigned; entrances
- * names them), not_editor (another mall edits the map's shop list; this
- * key only views it), not_attached (the shop is not attached to the map) or
- * not_an_entrance (the node is no shop entrance of the map).
+ * A change to a map's shops or facilities that cannot be made (ISM-197,
+ * ISM-94). The reason is still_assigned (detaching a shop whose entrances
+ * are assigned; entrances names them), still_linked (detaching a facility
+ * linked to a node), not_editor (another mall edits the map's directory;
+ * this key only views it), not_attached (the shop is not attached to the
+ * map), not_an_entrance (the node is no shop entrance of the map),
+ * not_a_node (no such node on the map) or wrong_floor (the node is not on
+ * the facility's floor).
  */
 class ShopSyncRefused extends RuntimeException
 {
@@ -28,7 +31,7 @@ class ShopSyncRefused extends RuntimeException
     {
         return match ($this->reason) {
             'not_editor' => 403,
-            'still_assigned' => 409,
+            'still_assigned', 'still_linked' => 409,
             default => 422,
         };
     }

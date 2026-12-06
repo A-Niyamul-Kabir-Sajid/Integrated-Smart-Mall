@@ -3,12 +3,14 @@
 namespace App\Modules\MapsNavigation\Providers;
 
 use App\Core\Modules\ModuleServiceProvider;
+use App\Modules\MallShopDirectory\Events\FacilityDirectoryChanged;
 use App\Modules\MallShopDirectory\Events\ShopDirectoryChanged;
 use App\Modules\MapsNavigation\Adapters\HttpMapServiceGateway;
 use App\Modules\MapsNavigation\Console\CheckMapService;
 use App\Modules\MapsNavigation\Console\ManageMapShops;
 use App\Modules\MapsNavigation\Console\RegisterMapContent;
 use App\Modules\MapsNavigation\Contracts\MapServiceGateway;
+use App\Modules\MapsNavigation\Listeners\SyncFacilityToMapService;
 use App\Modules\MapsNavigation\Listeners\SyncShopToMapService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -18,7 +20,8 @@ use Illuminate\Support\Facades\RateLimiter;
  * Registers MapsNavigation: the client of the separate map service, which
  * owns maps, the navigation graph, QR checkpoints and routes (decisions
  * D-020 and D-021), and the visitor's map pages. The module has no tables.
- * Shop changes are sent to the map service after they commit (ISM-197).
+ * Shop and facility changes are sent to the map service after they commit
+ * (ISM-197, ISM-94).
  */
 class MapsNavigationServiceProvider extends ModuleServiceProvider
 {
@@ -27,6 +30,7 @@ class MapsNavigationServiceProvider extends ModuleServiceProvider
      */
     protected array $listen = [
         ShopDirectoryChanged::class => [SyncShopToMapService::class],
+        FacilityDirectoryChanged::class => [SyncFacilityToMapService::class],
     ];
 
     public function register(): void

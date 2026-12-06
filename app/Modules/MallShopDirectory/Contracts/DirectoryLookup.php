@@ -78,4 +78,20 @@ interface DirectoryLookup
      * @return array{mall_id: string, name: string, codes: list<string>, schedule: array<string, mixed>|null, timezone: string, version: int, active: bool}|null
      */
     public function mapDetails(string $shopId): ?array;
+
+    /**
+     * What the map service is sent of a facility (ISM-94, D-033): its mall, name, type, the
+     * code of its floor, whether it is step-free, its status, location note and directory
+     * version. Null when unknown.
+     *
+     * @return array{mall_id: string, name: string, facility_type: string, floor_code: string, is_accessible: bool, status: string, location_note: string|null, version: int}|null
+     */
+    public function facilityMapDetails(string $facilityId): ?array;
+
+    /**
+     * Ids of the mall's facilities that are not archived, for registering them with its maps.
+     *
+     * @return list<string>
+     */
+    public function mapFacilityIds(string $mallId): array;
 }

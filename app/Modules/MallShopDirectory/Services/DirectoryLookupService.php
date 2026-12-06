@@ -3,7 +3,9 @@
 namespace App\Modules\MallShopDirectory\Services;
 
 use App\Modules\MallShopDirectory\Contracts\DirectoryLookup;
+use App\Modules\MallShopDirectory\Enums\FacilityStatus;
 use App\Modules\MallShopDirectory\Enums\ShopStatus;
+use App\Modules\MallShopDirectory\Models\Facility;
 use App\Modules\MallShopDirectory\Models\Floor;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Models\Shop;
@@ -92,5 +94,40 @@ class DirectoryLookupService implements DirectoryLookup
             'version' => (int) $shop->directory_version,
             'active' => $shop->status === ShopStatus::Active,
         ];
+    }
+
+    /**
+     * @return array{mall_id: string, name: string, facility_type: string, floor_code: string, is_accessible: bool, status: string, location_note: string|null, version: int}|null
+     */
+    public function facilityMapDetails(string $facilityId): ?array
+    {
+        $facility = Facility::query()->with('floor')->find($facilityId);
+
+        if ($facility === null) {
+            return null;
+        }
+
+        return [
+            'mall_id' => $facility->floor->mall_id,
+            'name' => $facility->name,
+            'facility_type' => $facility->facility_type->value,
+            'floor_code' => $facility->floor->code,
+            'is_accessible' => (bool) $facility->is_accessible,
+            'status' => $facility->status->value,
+            'location_note' => $facility->location_note,
+            'version' => (int) $facility->directory_version,
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function mapFacilityIds(string $mallId): array
+    {
+        return Facility::query()
+            ->whereHas('floor', fn ($floor) => $floor->where('mall_id', $mallId))
+            ->where('status', '!=', FacilityStatus::Archived->value)
+            ->orderBy('name')->orderBy('facility_id')
+            ->pluck('facility_id')->all();
     }
 }
