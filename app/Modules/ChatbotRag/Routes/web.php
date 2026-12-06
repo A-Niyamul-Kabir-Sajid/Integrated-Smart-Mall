@@ -9,9 +9,9 @@ use Illuminate\Support\Facades\Route;
 
 // The visitors' assistant of a mall is public: guests and signed-in visitors may ask.
 Route::prefix('malls/{publicMall}/assistant')->name('assistant.')->group(function (): void {
-    Route::get('/', [CustomerAssistantController::class, 'show'])->name('show');
-    Route::post('/messages', [CustomerAssistantController::class, 'store'])->middleware('throttle:assistant')->name('messages.store');
-    Route::delete('/', [CustomerAssistantController::class, 'destroy'])->name('destroy');
+    Route::get('/', [CustomerAssistantController::class, 'show'])->block(10, 60)->name('show');
+    Route::post('/messages', [CustomerAssistantController::class, 'store'])->block(60, 60)->middleware('throttle:assistant')->name('messages.store');
+    Route::delete('/', [CustomerAssistantController::class, 'destroy'])->block(10, 60)->name('destroy');
     Route::get('/go/{type}/{id}', [AssistantHandoffController::class, 'show'])
         ->whereIn('type', NavigationHandoff::TYPES)->whereUuid('id')->name('go');
 });

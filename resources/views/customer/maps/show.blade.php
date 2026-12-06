@@ -31,6 +31,13 @@
     $openUntil = fn ($shop): string => match (true) { ! $shop->is_open_now => __('Closed now'), $shop->closes_at === '24h' => __('Open 24 hours'), $shop->closes_at !== null => __('Open until :time', ['time' => $shop->closes_at]), default => __('Open now') };
     $floorCodes = $mapFloors->sortBy('sort_order')->pluck('code');
     $currentFloor = $selectedUnit?->floor?->code;
+    // With the map a floor row switches its floor; without it the row opens that floor's shops, or the parking page for a parking floor.
+    $floorLink = fn ($floor): ?string => match (true) {
+        (bool) $embedUrl => null,
+        $floor->listed_shops_count > 0 => route('shops.index', ['publicMall' => $slug, 'floor' => $floor->code]),
+        isset($parkingByFloor[$floor->getKey()]) => route('facilities.index', ['publicMall' => $slug]).'#parking',
+        default => null,
+    };
 @endphp
 
 <x-layouts.customer :title="__('Map')" :mall="$mall">
@@ -140,10 +147,16 @@
                     <ul class="flex flex-col gap-2.5">
                         @foreach ($mapFloors as $floor)
                             @php($parking = $parkingByFloor[$floor->getKey()] ?? null)
+                            @php($floorHref = $floorLink($floor))
+                            @php($floorTag = $embedUrl ? 'button' : ($floorHref ? 'a' : 'div'))
                             <li>
-                                <button type="button" data-floor="{{ $floor->code }}" aria-pressed="{{ $floor->code === $currentFloor ? 'true' : 'false' }}" @disabled(! $embedUrl) class="flex w-full items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-3 text-left hover:border-brand-500 disabled:cursor-default disabled:hover:border-slate-200 aria-pressed:border-brand-500 aria-pressed:bg-brand-50">
+                                <{{ $floorTag }} @if ($embedUrl) type="button" data-floor="{{ $floor->code }}" aria-pressed="{{ $floor->code === $currentFloor ? 'true' : 'false' }}" @elseif ($floorHref) href="{{ $floorHref }}" @endif @class([
+                                    'flex w-full items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-3 text-left',
+                                    'hover:border-brand-500' => $floorTag !== 'div',
+                                    'disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-slate-200 aria-pressed:border-brand-500 aria-pressed:bg-brand-50' => $floorTag === 'button',
+                                ])>
                                     <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-900 text-[15px] font-bold text-white">{{ $floor->code }}</span>
-                                    <span class="flex min-w-0 flex-col"><span class="text-base font-semibold">{{ __($floor->name) }}</span><span class="text-sm text-muted">
+                                    <span class="flex min-w-0 flex-1 flex-col"><span class="text-base font-semibold">{{ __($floor->name) }}</span><span class="text-sm text-muted">
                                         @if ($floor->listed_shops_count > 0)
                                             {{ trans_choice(':count shop|:count shops', $floor->listed_shops_count, ['count' => $floor->listed_shops_count]) }}
                                         @elseif ($parking)
@@ -151,8 +164,14 @@
                                         @else
                                             {{ __('No shops on this floor yet') }}
                                         @endif
+                                        @if ($embedUrl)
+                                            <span data-floor-missing hidden class="text-amber-700">· {{ __('Not on the map yet') }}</span>
+                                        @endif
                                     </span></span>
-                                </button>
+                                    @if ($floorTag === 'a')
+                                        <x-icon name="chevron-right" class="size-4 shrink-0 text-slate-400" />
+                                    @endif
+                                </{{ $floorTag }}>
                             </li>
                         @endforeach
                     </ul>
@@ -168,7 +187,7 @@
                     <div class="flex flex-wrap items-center gap-2 px-1">
                         <div class="inline-flex gap-1 rounded-[14px] bg-white/[0.08] p-1" role="group" aria-label="{{ __('Floor') }}">
                             @foreach ($floorCodes as $code)
-                                <button type="button" data-floor="{{ $code }}" aria-pressed="{{ $code === $currentFloor ? 'true' : 'false' }}" class="h-10 min-w-12 rounded-[10px] px-3 text-[15px] font-semibold text-[#cdeae5] hover:bg-white/10 aria-pressed:bg-white aria-pressed:text-brand-900">{{ $code }}</button>
+                                <button type="button" data-floor="{{ $code }}" aria-pressed="{{ $code === $currentFloor ? 'true' : 'false' }}" class="h-10 min-w-12 rounded-[10px] px-3 text-[15px] font-semibold text-[#cdeae5] hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-white aria-pressed:text-brand-900">{{ $code }}</button>
                             @endforeach
                         </div>
                         <span class="ml-auto hidden text-[13px] text-[#a7d8d1] sm:block">{{ __('Choose where you are and where to go in the map.') }}</span>
@@ -210,7 +229,7 @@
                 const frame = document.getElementById('mall-map');
                 const summary = document.getElementById('map-route-summary');
                 const steps = document.getElementById('map-route-steps');
-                const words = @json(['min' => __('min'), 'm' => __('m'), 'floor' => __('Floor')]);
+                const words = {{ Js::from(['min' => __('min'), 'm' => __('m'), 'floor' => __('Floor'), 'missing' => __('Not on the map yet')]) }};
                 const send = (message) => frame.contentWindow && frame.contentWindow.postMessage(message, origin);
                 const markFloor = (code) => document.querySelectorAll('[data-floor]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.floor === code)));
 
@@ -222,6 +241,15 @@
 
                 window.addEventListener('message', (event) => {
                     if (event.origin !== origin || !event.data || event.data.source !== 'ism-map') return;
+                    // The mall's directory can list floors the published map does not draw yet: those cannot be switched to.
+                    if (event.data.type === 'ism-map:ready' && Array.isArray(event.data.floors)) {
+                        document.querySelectorAll('[data-floor]').forEach((button) => {
+                            const missing = !event.data.floors.includes(button.dataset.floor);
+                            button.disabled = missing;
+                            button.title = missing ? words.missing : '';
+                            button.querySelector('[data-floor-missing]')?.toggleAttribute('hidden', !missing);
+                        });
+                    }
                     if (event.data.type === 'ism-map:floor' && typeof event.data.floor === 'string') markFloor(event.data.floor);
                     if (event.data.type === 'ism-map:error') summary.textContent = '';
                     if (event.data.type !== 'ism-map:route') return;

@@ -213,6 +213,20 @@ class ReviewServiceTest extends TestCase
         $this->assertRuleViolated('review.already_verified', fn () => $this->service()->verifyOwnReview($author, $review, $secondCode));
     }
 
+    public function test_a_review_whose_badge_was_revoked_cannot_be_verified_again_and_says_why(): void
+    {
+        $listing = ShopProduct::factory()->create();
+        $author = User::factory()->create();
+        [$code] = $this->purchaseCodeFor($author, $listing);
+        $review = $this->service()->submitProductReview($author, $listing, $this->goodReview, $code);
+        $review->verification->update(['revoked_at' => now(), 'revocation_reason' => 'Purchase refunded']);
+
+        [$secondCode] = $this->purchaseCodeFor($author, $listing);
+        $this->assertRuleViolated('review.verification_revoked', fn () => $this->service()->verifyOwnReview($author, $review->fresh(), $secondCode));
+        $this->assertSame(1, TokenRedemption::query()->count(), 'the second code is not used up by the refused attempt');
+        $this->assertFalse($review->fresh()->isVerified());
+    }
+
     public function test_only_the_author_may_verify_a_review_and_shop_reviews_cannot_be_verified(): void
     {
         $listing = ShopProduct::factory()->create();

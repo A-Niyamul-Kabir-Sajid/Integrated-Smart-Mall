@@ -203,8 +203,9 @@ Limitations: the automatic tests use a faked Gemini API only; one manual call on
 - On the demo mall, Gemini omitted one of five returned drinks and intermittently reported HTTP 503. Two conversational Bangla questions missed their public FAQs. A second pass exposed drinks matching the fragment `rink` and a fallback that included a parking quote beside the mall's closing hours.
 - ChatbotRag renders live lists directly, improves matching for common Bangla FAQ phrasing, requires a whole search term when relaxing product requests, limits secondary fallback quotes to passages that share a question term, and validates generated figures against cited source text. PHPUnit clears the real Gemini key for test runs.
 - Evidence on the isolated branch includes 37/37 seeded evaluation cases on PostgreSQL, 309/309 assistant tests on PostgreSQL, 1,199 root-suite tests passing on SQLite with three skipped, and seven successful localhost HTTP checks with live Gemini available. Bangla Wi-Fi and parking questions returned cited Gemini answers. See [guide 38](../guide/TestByYourself/38_customer_assistant.md) for the manual checks.
-- Follow-up on [ISM-131](https://thevariant32.atlassian.net/browse/ISM-131). The customer assistant uses shorter, warmer English and Bangla copy. Product answers render a short summary and live offer cards with one set of directions. The message footer omits the Gemini attribution and the form retains the privacy notice. Budget searches keep the requested product and can label the cheapest matching available offer above budget. With no phone to sell, the assistant offers the information desk. Verified with 1,204 root-suite passes on SQLite with three skipped, 314 assistant and demo seeder tests on PostgreSQL, 37 seeded evaluation cases, and six preview HTTP checks covering the shopper's phrases and a sourced Gemini reply.
+- Follow-up on [ISM-131](https://thevariant32.atlassian.net/browse/ISM-131). The customer assistant uses shorter, warmer English and Bangla copy. Product answers render a short summary and live offer cards with one set of directions. The customer form shows only the expiry date and deletion reminder. CustomerAssistantTest covers the notice for guests, signed-in customers and returning conversations. Budget searches keep the requested product and can label the cheapest matching available offer above budget. With no phone to sell, the assistant offers the information desk. Verified with 1,204 root-suite passes on SQLite with three skipped, 314 assistant and demo seeder tests on PostgreSQL, 37 seeded evaluation cases, and six preview HTTP checks covering the shopper's phrases and a sourced Gemini reply.
 - 2026-12-03. Direct purchase questions now start with `Yes` when a returned offer is available and the request's filters were satisfied. The existing above-budget reply still applies when there is no within-budget match. The 66 focused customer, product finder and evaluation tests passed.
+- 2026-12-03. Customer Ask and example buttons disable as soon as a form submits. A submission ID stored with the answer makes repeat POSTs return to the existing reply, including when JavaScript is unavailable. Two simultaneous HTTP posts in the preview produced one reply and a fresh form accepted the same question again. The duplicate-submission regression tests passed on PostgreSQL. See [guide 38](../guide/TestByYourself/38_customer_assistant.md#9-repeated-clicks-and-enter-presses-g).
 
 ## 2026-11-21: EPIC-05 map preparation pipeline (ISM-57, ISM-58)
 
@@ -465,6 +466,27 @@ The cyberpunk administrator UI and 3D editor came from local branch `feature/ISM
 | AR | Opened the signed AR page and started its desktop preview. Physical Android camera alignment, drift and print measurements remain field checks in guide 46. |
 
 Verification: 164 map-service PHP tests, 28 JavaScript tests, 27 Smart Mall gateway/page/package tests, and 66 Blender checks passed. Live write checks used disposable SQLite data. The development database received the additive node-name migration. Guide 48 generates its fixture from tracked source and uses a disposable database.
+
+## 2026-12-06: review and regression recheck, review demonstration data (ISM-200, ISM-201, ISM-202)
+
+Full report: [update.md](../update.md). Jira: [ISM-200](https://thevariant32.atlassian.net/browse/ISM-200) removed badge (EPIC-07), [ISM-201](https://thevariant32.atlassian.net/browse/ISM-201) regression check (EPIC-12), [ISM-202](https://thevariant32.atlassian.net/browse/ISM-202) review demo data (EPIC-16).
+
+- **Regression verified:** the rating trend, ridge and least-squares regression, t-tests, prediction intervals and the forecast pipeline agree with an independent numpy calculation to within 2 × 10⁻¹⁰, including every figure the app produces from the seeded demo data. Simulation shows about 10% false alarms at p < 0.10 and 80% interval coverage.
+- **Caution:** the mall's rating-decline flag fires for 2–5% of shops without a trend; the threshold is left for the team to decide.
+- **Review demo data:** new `DemoReviewsSeeder` (run by `DatabaseSeeder`) creates every review state through the real services, from `rv.*@sim.demo.test` accounts.
+- **Fixed:**
+  - `DemoSalesHistorySeeder` failed to run again after a reply, report or moderation on a simulated review.
+  - A review whose badge was revoked was offered a verify form that always failed; it now explains instead (`review.verification_revoked`).
+- **Evidence:** 1,251 tests, 1,248 passed, 3 skipped (SQLite); map service 151 passed.
+  - New tests: `RatingTrendTest`, `DemoReviewsSeederTest`, and one test each in `ReviewServiceTest` and `CustomerReviewPagesTest`.
+  - Manual check: [guide 49](../guide/TestByYourself/49_review_demo_data.md). Guides 11 and 12 were corrected.
+- **Not verified:** PostgreSQL (Docker not running) and a tester's sign-off of the manual guides.
+
+## 2026-12-06 Shop profile icon sizing and map floor rows (ISM-192)
+
+The shared Blade icon now defaults to 1.25rem in both dimensions when a caller supplies a color or spacing class. On the live Book Nook page, headless Edge measured the location, contact, opening-hours and directions icons at 20 × 20 CSS pixels at viewport widths of 390 and 1366 pixels. All five tests in `tests/Feature/Modules/MallShopDirectory/Http/ShopDetailTest.php` passed. [Manual check 05](../guide/TestByYourself/05_mall_and_shop_directory.md) covers both widths.
+
+On the Map page, floors the published map does not draw are greyed out above the map and in the Floors list, which marks them "Not on the map yet". Without the map service, each Floors row opens that floor's shop list, and the parking level opens the parking section of the facilities page. `MallMapPageTest` covers the links and [manual check 47](../guide/TestByYourself/47_ui_refresh.md) covers both cases.
 
 ## Next implementation handoff
 
