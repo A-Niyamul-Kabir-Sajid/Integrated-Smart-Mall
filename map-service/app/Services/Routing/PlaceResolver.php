@@ -5,8 +5,10 @@ namespace App\Services\Routing;
 use App\Exceptions\RouteNotPossible;
 use App\Models\Checkpoint;
 use App\Models\MallMap;
+use App\Models\MapFacility;
 use App\Services\Availability;
 use App\Services\EntranceShops;
+use App\Services\FacilityDirectory;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -19,16 +21,20 @@ use Illuminate\Support\Facades\DB;
  *                              synced shop that has the code (ISM-197)
  * - shop:<shop id>             every entrance assigned to the Smart Mall app
  *                              shop with that stable id (ISM-197)
- * - facility:<facility name>   one facility
- * - facility-type:<type>       every facility of that type (the nearest is used)
+ * - facility:<facility name>   one facility (an imported one, or a placed
+ *                              Smart Mall app facility with that name)
+ * - facility-type:<type>       every facility of that type (the nearest is
+ *                              used); placed app facilities that are open too
+ * - facility-id:<facility id>  the Smart Mall app facility with that stable
+ *                              id, while it is placed on its floor (ISM-94)
  * - point:<key>                a point an administrator added (ISM-114): a node,
  *                              shop entrance, facility or QR code
  */
 class PlaceResolver
 {
-    public function __construct(private Availability $availability, private EntranceShops $entranceShops) {}
+    public function __construct(private Availability $availability, private EntranceShops $entranceShops, private FacilityDirectory $facilities) {}
 
-    public const KINDS = ['checkpoint', 'node', 'unit', 'shop', 'facility', 'facility-type', 'point'];
+    public const KINDS = ['checkpoint', 'node', 'unit', 'shop', 'facility', 'facility-type', 'facility-id', 'point'];
 
     /**
      * @return array{place: string, kind: string, value: string, label: string, node_ids: list<int>}
@@ -47,8 +53,9 @@ class PlaceResolver
             'node' => $this->node($graph, $value),
             'unit' => ["Shop {$value}", $this->unit($map, $value)],
             'shop' => $this->shop($map, $value),
-            'facility' => [$value, $this->ids(DB::table('map_facility_anchors')->where('mall_map_id', $map->id)->where('facility_name', $value)->pluck('map_node_id'))],
-            'facility-type' => ['the nearest '.str_replace('_', ' ', $value), $this->ids(DB::table('map_facility_anchors')->where('mall_map_id', $map->id)->where('facility_type', $value)->pluck('map_node_id'))],
+            'facility' => [$value, $this->ids([...DB::table('map_facility_anchors')->where('mall_map_id', $map->id)->where('facility_name', $value)->pluck('map_node_id'), ...$this->openFacilityNodes($map, fn ($facility): bool => $facility->name === $value)])],
+            'facility-type' => ['the nearest '.str_replace('_', ' ', $value), $this->ids([...DB::table('map_facility_anchors')->where('mall_map_id', $map->id)->where('facility_type', $value)->pluck('map_node_id'), ...$this->openFacilityNodes($map, fn ($facility): bool => $facility->facility_type === $value)])],
+            'facility-id' => $this->facilityById($map, $value, $place, $field),
             'point' => $this->endPoint($map, $value),
         };
 
@@ -117,6 +124,46 @@ class PlaceResolver
         }
 
         return $this->ids(DB::table('map_shop_entrances')->where('mall_map_id', $map->id)->whereIn('map_node_id', $nodeIds)->orderByDesc('is_primary')->orderBy('map_node_id')->pluck('map_node_id'));
+    }
+
+    /**
+     * The nodes of the placed Smart Mall app facilities that are open and match.
+     *
+     * @param  callable(MapFacility): bool  $matches
+     * @return list<int>
+     */
+    private function openFacilityNodes(MallMap $map, callable $matches): array
+    {
+        $nodes = [];
+        foreach ($this->facilities->placed($map) as $placed) {
+            if ($placed['facility']->status === 'open' && $matches($placed['facility'])) {
+                $nodes[] = $placed['node_id'];
+            }
+        }
+
+        return $nodes;
+    }
+
+    /**
+     * A Smart Mall app facility by its stable id: only while it is placed on
+     * its own floor and not archived; refused as closed while it is
+     * temporarily closed.
+     *
+     * @return array{0: string, 1: list<int>}
+     *
+     * @throws RouteNotPossible closed
+     */
+    private function facilityById(MallMap $map, string $facilityId, string $place, string $field): array
+    {
+        $placed = collect($this->facilities->placed($map))->first(fn (array $placed): bool => $placed['facility']->facility_id === $facilityId);
+        if ($placed === null) {
+            return ['', []];
+        }
+        if ($field !== 'from' && $placed['facility']->status !== 'open') {
+            throw new RouteNotPossible('closed', "{$place} is closed or hidden now.", $field);
+        }
+
+        return [$placed['facility']->name, [$placed['node_id']]];
     }
 
     /**

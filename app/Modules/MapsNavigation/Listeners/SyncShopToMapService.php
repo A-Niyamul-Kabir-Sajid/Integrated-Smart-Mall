@@ -16,6 +16,11 @@ use Illuminate\Queue\InteractsWithQueue;
  * directory version. Queued and retried with growing waits while the map
  * service is unreachable or busy.
  *
+ * An active shop is registered (D-033): the map service also attaches it to
+ * the maps its mall edits, so an approved shop appears in the 3D editor
+ * before it has an entrance. Any other shop (draft, closed, archived) is only
+ * updated, with no hours, on the maps it is already on.
+ *
  * Safe to repeat: the details are read when the job runs, and the map
  * service keeps the highest version, so a retry or a late job never undoes a
  * newer change. A job for an older version than the shop's current one does
@@ -60,14 +65,20 @@ class SyncShopToMapService implements ShouldQueue
             return;
         }
 
+        $sent = [
+            'name' => $details['name'],
+            'codes' => $details['codes'],
+            'schedule' => $details['schedule'],
+            'timezone' => $details['timezone'],
+            'version' => $details['version'],
+        ];
+
         try {
-            $this->maps->syncShop($details['mall_id'], $event->shopId, [
-                'name' => $details['name'],
-                'codes' => $details['codes'],
-                'schedule' => $details['schedule'],
-                'timezone' => $details['timezone'],
-                'version' => $details['version'],
-            ]);
+            if ($details['active']) {
+                $this->maps->registerShop($details['mall_id'], $event->shopId, $sent);
+            } else {
+                $this->maps->syncShop($details['mall_id'], $event->shopId, $sent);
+            }
         } catch (MapServiceUnavailable $error) {
             // Attached to no map, or the mall's key only views: there is nothing to keep in step.
             if (in_array($error->reason, ['not_attached', 'missing_ability'], true)) {

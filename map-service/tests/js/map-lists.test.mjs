@@ -82,3 +82,34 @@ test('an entrance says which shop it is assigned to, or that its unit code is no
     assert.equal(L.entranceAssignment({ unitCode: 'G-07' }), 'unit G-07 (not linked)');
     assert.equal(L.entranceAssignment({}), 'Unassigned');
 });
+
+const facilities = [
+    { facility_id: 'f-1', name: 'Toilets', facility_type: 'toilet', floor_code: 'G', is_accessible: true, status: 'open', placement: 'placed', node_code: 'G-N0002' },
+    { facility_id: 'f-2', name: 'Toilets', facility_type: 'toilet', floor_code: 'G', is_accessible: false, status: 'open', placement: 'not_placed', node_code: null },
+    { facility_id: 'f-3', name: 'Prayer room', facility_type: 'prayer_room', floor_code: '1', is_accessible: true, status: 'temporarily_closed', placement: 'moved', node_code: 'G-N0001' },
+    { facility_id: 'f-4', name: 'ATM', facility_type: 'atm', floor_code: 'G', is_accessible: true, status: 'archived', placement: 'not_placed', node_code: null },
+];
+
+test('a facility row says its type, floor, status and whether it is placed, not placed or moved (ISM-94)', () => {
+    assert.equal(L.describeFacility(facilities[0]), 'toilet · floor G · step-free · open · placed at G-N0002');
+    assert.equal(L.describeFacility(facilities[1]), 'toilet · floor G · open · not placed: link it to a node on floor G');
+    assert.equal(L.describeFacility(facilities[2]), 'prayer room · floor 1 · step-free · temporarily closed · moved to floor 1: place it again');
+    assert.deepEqual(facilities.map(L.facilityNeedsLook), [false, true, true, false]);
+    assert.deepEqual(L.filterFacilities(facilities, 'not placed').map((facility) => facility.facility_id), ['f-2', 'f-4']);
+    assert.deepEqual(L.filterFacilities(facilities, 'moved prayer').map((facility) => facility.facility_id), ['f-3']);
+    assert.deepEqual(L.filterFacilities(facilities, 'G-N0002').map((facility) => facility.facility_id), ['f-1']);
+});
+
+test("a node's Facility selector offers None and the facilities of its floor, and keeps the one linked to it (ISM-94)", () => {
+    // Floor G, another node: both toilets and the ATM; the placed one says where it is now.
+    assert.deepEqual(L.facilityChoices(facilities, 'G', 'G-N0005'), [
+        { value: '', label: 'None' },
+        { value: 'f-4', label: 'ATM, atm' },
+        { value: 'f-1', label: 'Toilets, toilet (now at G-N0002)' },
+        { value: 'f-2', label: 'Toilets, toilet' },
+    ]);
+    // The moved prayer room is linked to G-N0001: listed there even though the app now says floor 1.
+    assert.deepEqual(L.facilityChoices(facilities, 'G', 'G-N0001').map((choice) => choice.value), ['', 'f-4', 'f-3', 'f-1', 'f-2']);
+    assert.deepEqual(L.facilityChoices(facilities, '1', '1-C01').map((choice) => choice.value), ['', 'f-3']);
+    assert.deepEqual(L.facilityChoices([], 'G', 'G-N0001'), [{ value: '', label: 'None' }]);
+});

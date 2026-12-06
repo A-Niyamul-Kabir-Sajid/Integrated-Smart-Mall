@@ -10,6 +10,7 @@ use App\Models\MallMap;
 use App\Services\Availability;
 use App\Services\EmbedService;
 use App\Services\EntranceShops;
+use App\Services\FacilityDirectory;
 use App\Services\PackagePresenter;
 use App\Services\Routing\RoutePlanner;
 use Illuminate\Http\JsonResponse;
@@ -30,6 +31,7 @@ class EmbedController extends Controller
         private RoutePlanner $planner,
         private Availability $availability,
         private EntranceShops $entranceShops,
+        private FacilityDirectory $facilities,
     ) {}
 
     public function show(Request $request, MallMap $mallMap): Response
@@ -105,6 +107,10 @@ class EmbedController extends Controller
         }
         foreach (DB::table('map_facility_anchors')->where('mall_map_id', $mallMap->id)->get() as $facility) {
             $label($facility->map_node_id, $facility->facility_name);
+        }
+        // A Smart Mall app facility placed on its floor (ISM-94, D-033).
+        foreach ($this->facilities->placed($mallMap) as $placed) {
+            $label($placed['node_id'], $placed['facility']->name);
         }
         foreach (DB::table('map_end_points')->where('mall_map_id', $mallMap->id)->where('kind', 'node')->whereNotNull('map_node_id')->get() as $point) {
             $label($point->map_node_id, $point->name);
