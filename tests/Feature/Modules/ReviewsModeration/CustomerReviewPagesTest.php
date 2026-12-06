@@ -157,6 +157,19 @@ class CustomerReviewPagesTest extends TestCase
         $this->assertSame(1, ReviewVerification::query()->count());
     }
 
+    public function test_a_review_whose_badge_was_removed_says_so_and_offers_no_verify_form(): void
+    {
+        $user = User::factory()->create();
+        $review = Review::factory()->forListing($this->listing)->for($user, 'author')->create();
+        [$code] = $this->purchaseCodeFor($user, $this->listing);
+        $this->actingAs($user)->post(route('reviews.verify', $review), ['purchase_code' => $code]);
+        $review->verification()->first()->update(['revoked_at' => now(), 'revocation_reason' => 'Purchase refunded']);
+
+        $this->actingAs($user)->get($this->listingUrl())->assertOk()
+            ->assertSee('The verified-purchase badge of this review was removed, so it cannot be verified again.')
+            ->assertDontSee('Verify your purchase');
+    }
+
     public function test_a_customer_sees_and_withdraws_only_their_own_reviews(): void
     {
         $user = User::factory()->create();

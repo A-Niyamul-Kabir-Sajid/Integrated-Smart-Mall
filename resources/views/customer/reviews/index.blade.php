@@ -46,7 +46,9 @@
                     @include('customer.reviews._form', ['action' => $formAction, 'own' => $own, 'isListing' => $isListing])
                 @endif
 
-                @if ($own && $isListing && ! $own->isVerified() && $own->status->isPublic())
+                @if ($own && $isListing && $own->verification?->revoked_at !== null)
+                    <p class="mt-4 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">{{ __('The verified-purchase badge of this review was removed, so it cannot be verified again.') }}</p>
+                @elseif ($own && $isListing && $own->verification === null && $own->status->isPublic())
                     <form method="POST" action="{{ route('reviews.verify', $own) }}" class="mt-4 flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-white p-4">
                         @csrf
                         <div class="min-w-60 flex-1">
