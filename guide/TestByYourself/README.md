@@ -13,7 +13,7 @@ Every account password is `password`. The app runs at <http://127.0.0.1:8000>.
 | [02_accounts_and_sign_in](02_accounts_and_sign_in.md) | Register, sign in, sign out, suspended account | EPIC-02 |
 | [03_password_and_profile](03_password_and_profile.md) | Profile edit, password change, password reset | EPIC-02 |
 | [04_preferences_and_language](04_preferences_and_language.md) | Language, usual mall, route mode, notification switches | EPIC-02 |
-| [05_mall_and_shop_directory](05_mall_and_shop_directory.md) | Mall home, shop search and filters, shop page and hours | EPIC-03 |
+| [05_mall_and_shop_directory](05_mall_and_shop_directory.md) | Mall home, shop search and filters, shop profile icons and opening hours | EPIC-03 |
 | [06_product_search_and_compare](06_product_search_and_compare.md) | Product search, offers, comparison | EPIC-04 |
 | [07_shop_workspace_catalogue](07_shop_workspace_catalogue.md) | Shop staff manage listings, photos, shared details | EPIC-04 |
 | [08_catalogue_csv_import](08_catalogue_csv_import.md) | CSV preview and all-or-nothing import (shop staff) | EPIC-04 |
