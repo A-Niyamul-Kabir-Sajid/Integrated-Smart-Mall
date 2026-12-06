@@ -7,12 +7,6 @@ return [
     | Answer generation (decision D-018)
     |--------------------------------------------------------------------------
     |
-    | "auto" uses the Gemini driver when services.gemini.key is set and the
-    | built-in template driver otherwise. "template" never calls a model.
-    | Whatever is chosen, the template driver answers when the key is missing,
-    | the API fails or its rate limit is hit. After a rate-limit answer the
-    | model is left alone for cooldown_seconds.
-    |
     */
 
     'driver' => env('ASSISTANT_DRIVER', 'auto'),
@@ -25,10 +19,7 @@ return [
     |--------------------------------------------------------------------------
     | Questions and conversations
     |--------------------------------------------------------------------------
-    |
-    | A conversation is deleted retention_days after it started: guests after
-    | one day, signed-in visitors and administrators after thirty. The log of
-    | what was asked (no account, no conversation) is kept interaction_days.
+
     |
     */
 
