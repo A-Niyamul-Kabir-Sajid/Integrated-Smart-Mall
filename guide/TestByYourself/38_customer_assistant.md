@@ -50,7 +50,7 @@ Nothing beyond the seed.
 
 1. Open <http://127.0.0.1:8000/malls/niagara-city-mall>.
 
-**Expect:** a button `Ask the assistant` on the mall home and an `Assistant` link in the mall's menu. The assistant page greets visitors with `Hi! What can I help you find today? Ask in English or Bangla.` It shows four example questions and the privacy note. In template mode there is no Gemini notice under the form. `CustomerAssistantTest.php` covers the greeting and page rendering.
+**Expect:** a button `Ask the assistant` on the mall home and an `Assistant` link in the mall's menu. The assistant page greets visitors with `Hi! What can I help you find today? Ask in English or Bangla.` It shows four example questions. Under **Your question**, the only note reads `This conversation is kept until <date and time> and you can delete it at any time.` For a new guest, the date is tomorrow in the mall’s local time. Refreshing after sending a question keeps the original expiry. `CustomerAssistantTest.php` covers the greeting and page rendering.
 
 ### 2. An answer from the mall's own text (G)
 
@@ -194,7 +194,7 @@ Only if you have your own key from Google AI Studio. **Never paste a key into th
 
 3. Ask `What does parking cost?`.
 
-**Expect:** a short answer in English with the same FAQ as step 2 under `Sources (1)`. Any rates in the answer match the FAQ. The message footer has a timestamp and omits `Worded by an AI model from the sources`, including on older replies. The form still shows the Gemini privacy notice. Covered by `CustomerAssistantTest.php`.
+**Expect:** a short answer in English with the same FAQ as step 2 under `Sources (1)`. Any rates in the answer match the FAQ. The message footer has a timestamp and omits `Worded by an AI model from the sources`, including on older replies. The only note under the question is the dated deletion reminder from step 1. Covered by `CustomerAssistantTest.php`.
 
 4. Ask `পার্কিং করতে কত টাকা লাগে?` and `ওয়াইফাই কীভাবে ব্যবহার করব?`.
 
