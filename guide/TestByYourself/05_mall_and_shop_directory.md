@@ -62,6 +62,8 @@ PHP too old? Use `C:\Users\Shomik\.php\8.5\php.exe artisan ...`.
 
 **Expect:** Friday opens at 15:00; every other day at 10:00 (Sunday to Thursday and Saturday).
 
+4. Stay signed out on <http://127.0.0.1:8000/malls/niagara-city-mall/shops/book-nook>. At 100% zoom, check the page at desktop and phone widths. The pin, phone, clock and map should each sit beside their label in a 20 × 20 CSS pixel box at the default font size. Fail the check if an icon grows to fill its card or pushes the label out of view. Covered by `tests/Feature/Modules/MallShopDirectory/Http/ShopDetailTest.php`.
+
 ### 4. Closed and hidden shops
 
 | Try | Expect |

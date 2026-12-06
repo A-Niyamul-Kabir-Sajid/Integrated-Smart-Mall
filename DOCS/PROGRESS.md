@@ -463,6 +463,12 @@ The cyberpunk administrator UI and 3D editor came from local branch `feature/ISM
 
 Verification: 164 map-service PHP tests, 28 JavaScript tests, 27 Smart Mall gateway/page/package tests, and 66 Blender checks passed. Live write checks used disposable SQLite data. The development database received the additive node-name migration. Guide 48 generates its fixture from tracked source and uses a disposable database.
 
+## 2026-12-06 Shop profile icon sizing and map floor rows (ISM-192)
+
+The shared Blade icon now defaults to 1.25rem in both dimensions when a caller supplies a color or spacing class. On the live Book Nook page, headless Edge measured the location, contact, opening-hours and directions icons at 20 × 20 CSS pixels at viewport widths of 390 and 1366 pixels. All five tests in `tests/Feature/Modules/MallShopDirectory/Http/ShopDetailTest.php` passed. [Manual check 05](../guide/TestByYourself/05_mall_and_shop_directory.md) covers both widths.
+
+On the Map page, floors the published map does not draw are greyed out above the map and in the Floors list, which marks them "Not on the map yet". Without the map service, each Floors row opens that floor's shop list, and the parking level opens the parking section of the facilities page. `MallMapPageTest` covers the links and [manual check 47](../guide/TestByYourself/47_ui_refresh.md) covers both cases.
+
 ## Next implementation handoff
 
 Select a requested vertical slice using [build order](10_BUILD_ORDER.md), resolve its relevant [open questions](CONFLICTS.md), and complete [the checklist](IMPLEMENTATION_CHECKLIST.md). No feature is automatically authorized by its presence in the catalogue.
