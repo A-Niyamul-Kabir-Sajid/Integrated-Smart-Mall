@@ -38,6 +38,7 @@ Rules a foreign key cannot express (unit floor in the shop's mall, acyclic categ
 - Archive instead of delete: archived shops, units, floors and malls stay referenced by listings, reviews and history.
 - Opening hours are local times interpreted in the mall's timezone. A weekly day off is a day without hours; a closure on one date is made by the mall's administrators suspending the shop (status closed, so no hours) and reactivating it; a one-time schedule opens a shop only on given dates. A closing time before the opening time runs past midnight; touching intervals read as one stretch.
 - After a change of name, unit codes, hours or status commits, `Events\ShopDirectoryChanged(shopId, mallId, version)` is dispatched; MapsNavigation sends the shop to the map service.
+- Facilities (ISM-94, D-033): `FacilityService` saves each create or change in one transaction and raises `facilities.directory_version`; after the commit `Events\FacilityDirectoryChanged(facilityId, mallId, version)` is dispatched and MapsNavigation registers the facility with the mall's maps.
 
 ## Provided to other modules
 
@@ -59,6 +60,7 @@ Reads go through `Contracts\DirectoryLookup` (bound to `Services\DirectoryLookup
 | `listedShopIds(mallId)` | Active and closed shops of the mall | ProductsCatalogue (public search scope) |
 | `floorsOf(mallId)` | Active floors in display order | MapsNavigation |
 | `locationsOf(shopId)` | Non-archived units with their floor loaded | MapsNavigation (entrances) |
-| `mapDetails(shopId)` | Mall id, name, current unit codes, schedule (null unless active), the mall's time zone, directory version | MapsNavigation (shop sync, ISM-197) |
+| `mapDetails(shopId)` | Mall id, name, current unit codes, schedule (null unless active), the mall's time zone, directory version, whether it is active | MapsNavigation (shop sync, ISM-197) |
+| `facilityMapDetails(facilityId)`, `mapFacilityIds(mallId)` | A facility's mall id, name, type, floor code, step-free, status, location note and directory version; the mall's facilities that are not archived | MapsNavigation (facility sync, ISM-94) |
 
 Writes go through `ShopService`, `MallService`, `FloorService` and `FacilityService` (which also finds customer-visible facilities by type, floor, step-free and open status). `ShopStatusChanged` is dispatched after commit whenever a shop changes status.

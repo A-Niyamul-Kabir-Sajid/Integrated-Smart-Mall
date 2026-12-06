@@ -39,6 +39,8 @@ const service = params.get('map')
         closuresUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/closures`,
         shopsUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/shops`,
         entranceShopUrl: (code) => `/admin/maps/${encodeURIComponent(params.get('map'))}/entrances/${encodeURIComponent(code)}/shop`,
+        facilitiesUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/facilities`,
+        facilityNodeUrl: (id) => `/admin/maps/${encodeURIComponent(params.get('map'))}/facilities/${encodeURIComponent(id)}/node`,
     }
     : null;
 
@@ -49,6 +51,9 @@ const state = {
     paths: [],
     /** The Smart Mall app shops attached to this map (ISM-197), for the Shop selector. */
     shops: [],
+    /** The Smart Mall app facilities listed on this map (ISM-94), placed or not. */
+    facilities: [],
+    facilityQuery: '',
     graph: null,
     graphNodes: new Map(),
     overlay: { edges: [] },
@@ -3562,7 +3567,92 @@ async function loadMapLists() {
     if (!service) {
         return;
     }
-    await Promise.all([loadCodes(), loadWalkways(), loadShops()]);
+    await Promise.all([loadCodes(), loadWalkways(), loadShops(), loadFacilities()]);
+}
+
+/** The Smart Mall app facilities listed on the map (ISM-94): the Mall facilities list and each node's Facility field. */
+async function loadFacilities() {
+    try {
+        state.facilities = (await callEdits(service.facilitiesUrl)).data ?? [];
+        showListError('facility-error', '');
+    } catch (error) {
+        state.facilities = [];
+        showListError('facility-error', error.message);
+    }
+    renderFacilities();
+}
+
+function renderFacilities() {
+    const shown = L.filterFacilities(state.facilities, state.facilityQuery);
+    const unplaced = state.facilities.filter(L.facilityNeedsLook).length;
+    $('facilities-count').textContent = state.facilities.length ? `(${unplaced} to place of ${state.facilities.length})` : '';
+    redrawList('facilities', () => {
+        const rows = shown.map((facility) => {
+            const li = listItem(facility.name, L.describeFacility(facility), L.facilityNeedsLook(facility) ? 'warn' : 'muted', [], () => goToFacility(facility));
+            li.dataset.key = facility.facility_id;
+            return li;
+        });
+        if (!rows.length) {
+            const words = state.facilityQuery.trim();
+            rows.push(emptyItem(state.facilities.length ? `No facility matches “${words}”.` : 'No facilities listed on this map. The Smart Mall app lists its mall\'s facilities on the maps the mall edits.'));
+        }
+        $('facilities').replaceChildren(...rows);
+    });
+}
+
+/** Go to a placed facility's node and open its form; say how to place one that is not. */
+function goToFacility(facility) {
+    const node = facility.placement === 'placed' ? state.graphNodes.get(facility.node_code) : null;
+    if (!node) {
+        message(`${facility.name}: ${L.facilityPlacement(facility)}. Open a node on floor ${facility.floor_code} and choose it under Facility.`);
+        return;
+    }
+    focusOn({ position: { x: node.x, y: node.y, z: node.z } });
+    openFromRow('facilities', facility.facility_id, () => openNodeForm(node));
+}
+
+/**
+ * A node's Facility field (ISM-94): None or a Smart Mall app facility of the
+ * node's floor. Saving links it here (moving it from another node) or
+ * unlinks the one that was here. The node and its walkways do not change.
+ */
+function facilityField(node) {
+    const here = state.facilities.find((facility) => facility.node_code === node.code) ?? null;
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'Facility');
+    select.replaceChildren(...L.facilityChoices(state.facilities, node.floor, node.code).map((choice) => new Option(choice.label, choice.value)));
+    select.value = here?.facility_id ?? '';
+    const save = button('Save facility', async () => {
+        save.disabled = true;
+        try {
+            const chosen = select.value;
+            if (chosen) {
+                await callEdits(service.facilityNodeUrl(chosen), 'PUT', { node_code: node.code });
+            } else if (here) {
+                await callEdits(service.facilityNodeUrl(here.facility_id), 'DELETE');
+            }
+            const name = state.facilities.find((facility) => facility.facility_id === (chosen || here?.facility_id))?.name;
+            message(chosen ? `${node.code}: ${name} placed here. Its walkways did not change.` : `${node.code}: ${name ?? 'no facility'} unlinked. The node and its walkways stay.`);
+            await reloadAll();
+            const fresh = state.graphNodes.get(node.code);
+            if (fresh) {
+                openNodeForm(fresh);
+            }
+        } catch (error) {
+            showEditError(error.message);
+            save.disabled = false;
+        }
+    }, 'primary');
+    const box = document.createElement('div');
+    box.className = 'shop-selector';
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.append(save);
+    box.append(select, row);
+    if (state.facilities.length <= 0) {
+        box.append(textBlock('muted', 'No facilities listed on this map. The Smart Mall app lists them.'));
+    }
+    return field('Facility', box);
 }
 
 /** The shops attached to the map (ISM-197): the Shop selector offers them. */
@@ -3975,6 +4065,10 @@ function openNodeForm(node) {
         }
     }
 
+    if (service && !node.entrance && !isPoint) {
+        fields.push(facilityField(node));
+    }
+
     if (node.visibility && service) {
         let wanted = { hidden: node.visibility.hidden, when_closed: node.visibility.when_closed, schedule: node.visibility.schedule, shop: node.visibility.shop ?? null };
         const save = button('Save visibility', async () => {
@@ -4351,7 +4445,7 @@ if (service) {
     $('package-name').after($('save-feedback'));
     $('save-note').textContent = 'Every change is saved to the map service automatically.';
     setupBackNavigation();
-    for (const id of ['add-point', 'add-qr', 'add-path', 'edit-graph', 'edits-section', 'qr-section', 'closures-section']) {
+    for (const id of ['add-point', 'add-qr', 'add-path', 'edit-graph', 'edits-section', 'qr-section', 'closures-section', 'facilities-section']) {
         $(id).hidden = false;
     }
     $('points-page').href = service.endPointsUrl;
@@ -4368,6 +4462,10 @@ if (service) {
     $('closure-search').addEventListener('input', (event) => {
         state.closureFilter.query = event.target.value;
         renderWalkways();
+    });
+    $('facility-search').addEventListener('input', (event) => {
+        state.facilityQuery = event.target.value;
+        renderFacilities();
     });
     loadFromService().then(reloadAll).catch(fail);
 } else if (packageParam) {

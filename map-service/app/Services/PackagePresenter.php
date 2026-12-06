@@ -18,7 +18,7 @@ use Illuminate\Support\Str;
  */
 class PackagePresenter
 {
-    public function __construct(private AnnotationNodeTie $tie, private Availability $availability, private CheckpointRegistry $checkpoints, private EntranceShops $entranceShops) {}
+    public function __construct(private AnnotationNodeTie $tie, private Availability $availability, private CheckpointRegistry $checkpoints, private EntranceShops $entranceShops, private FacilityDirectory $facilityDirectory) {}
 
     /** Width in metres of a printed QR code (the code itself, without its white margin) when the package names none. */
     public const QR_PRINT_WIDTH_M = 0.18;
@@ -134,6 +134,7 @@ class PackagePresenter
         $openNow = fn ($anchor): bool => $states[$anchor->node->node_code]['open_now'] ?? true;
         $entrances = $map->shopEntrances->filter($visible);
         $facilities = $map->facilityAnchors->filter($visible);
+        $appFacilities = collect($this->facilityDirectory->placed($map))->filter(fn (array $placed): bool => $states[$placed['node_code']]['visible'] ?? true);
         $checkpoints = $map->mall_ref === null ? collect() : Checkpoint::query()->where('mall_ref', $map->mall_ref)->where('status', 'active')->pluck('public_slug', 'checkpoint_code');
         $labels = $this->checkpoints->labels($map);
         $shops = $this->entranceShops->byNodeId($map);
@@ -171,12 +172,23 @@ class PackagePresenter
                 'floor_code' => $facility->node->floor_code,
                 'open_now' => $openNow($facility),
                 'place' => 'facility:'.$facility->facility_name,
-            ])->values()->all(),
-            'facility_types' => $facilities->groupBy('facility_type')->map(fn ($group, $type): array => [
-                'type' => $type,
-                'count' => $group->count(),
-                'place' => 'facility-type:'.$type,
-            ])->sortKeys()->values()->all(),
+            ])->concat($appFacilities->map(fn (array $placed): array => [
+                // A Smart Mall app facility placed on its floor (ISM-94, D-033): routed to by its stable id.
+                'name' => $placed['facility']->name,
+                'type' => $placed['facility']->facility_type,
+                'floor_code' => $placed['floor_code'],
+                'open_now' => $placed['facility']->status === 'open' && ($states[$placed['node_code']]['open_now'] ?? true),
+                'facility_id' => $placed['facility']->facility_id,
+                'is_accessible' => $placed['facility']->is_accessible,
+                'place' => 'facility-id:'.$placed['facility']->facility_id,
+            ]))->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values()->all(),
+            'facility_types' => $facilities->pluck('facility_type')
+                ->concat($appFacilities->filter(fn (array $placed): bool => $placed['facility']->status === 'open')->map(fn (array $placed): string => $placed['facility']->facility_type))
+                ->countBy()->map(fn (int $count, string $type): array => [
+                    'type' => $type,
+                    'count' => $count,
+                    'place' => 'facility-type:'.$type,
+                ])->sortKeys()->values()->all(),
             'end_points' => $map->endPoints()->with('node')->whereNotNull('map_node_id')->whereNull('problem')->get()
                 // An unassigned shop entrance without a unit code is no named destination (ISM-197).
                 ->reject(fn (MapEndPoint $point): bool => $point->kind === 'shop_entrance' && $point->unit_code === null && ! isset($shops[$point->map_node_id]))

@@ -72,6 +72,10 @@
         <tr><td><span class="method">GET</span><code>/maps/{map}/entrances</code></td><td><code>shops:sync</code></td><td>Every shop entrance of the map and the shop it is assigned to</td></tr>
         <tr><td><span class="method">PUT DELETE</span><code>/maps/{map}/shops/{shopId}</code></td><td><code>shops:sync</code></td><td>Attach a shop (201 the first time, 200 after) or detach it (204; 409 while entrances are assigned)</td></tr>
         <tr><td><span class="method">PUT DELETE</span><code>/maps/{map}/entrances/{node}/shop</code></td><td><code>shops:sync</code></td><td>Assign an entrance to an attached shop, or clear it</td></tr>
+        <tr><td><span class="method">PUT</span><code>/shops/{shopId}</code></td><td><code>shops:sync</code></td><td>Register a shop: its details, attached to every map of the key that its mall edits, except maps it was detached from (safe to repeat)</td></tr>
+        <tr><td><span class="method">GET</span><code>/maps/{map}/facilities</code></td><td><code>facilities:sync</code></td><td>The <a href="#facilities">facilities</a> listed on the map, each with <code>placement</code> (<code>placed</code>, <code>not_placed</code> or <code>moved</code>) and <code>node_code</code></td></tr>
+        <tr><td><span class="method">PUT</span><code>/facilities/{facilityId}</code></td><td><code>facilities:sync</code></td><td>Register a facility: its details, listed on every map of the key that its mall edits (safe to repeat)</td></tr>
+        <tr><td><span class="method">PUT DELETE</span><code>/maps/{map}/facilities/{facilityId}</code></td><td><code>facilities:sync</code></td><td>List a facility on this map explicitly (201, then 200) or take it off (204; 409 <code>still_linked</code> while it is placed)</td></tr>
         <tr><td><span class="method">PATCH</span><code>/shops/{shopId}</code></td><td><code>shops:sync</code></td><td>New name, codes and opening schedule for every map of the key where the shop is attached</td></tr>
     </tbody>
 </x-scroll-table>
@@ -85,7 +89,8 @@
         <tr><td><code>unit:G-101</code></td><td>A shop by its unit code in the Smart Mall app; the nearest of its doors is used. Doors assigned to a synced shop that has this code count too.</td></tr>
         <tr><td><code>shop:&lt;shop id&gt;</code></td><td>A Smart Mall app shop by its stable id: the nearest of the doors assigned to it. Places list them under <code>shops</code> with the synced <code>name</code>, <code>codes</code>, <code>hours</code> and <code>open_now</code>.</td></tr>
         <tr><td><code>facility:Toilets G</code></td><td>One facility by name</td></tr>
-        <tr><td><code>facility-type:toilet</code></td><td>The nearest facility of that type</td></tr>
+        <tr><td><code>facility-type:toilet</code></td><td>The nearest facility of that type that is open</td></tr>
+        <tr><td><code>facility-id:f-0001</code></td><td>A <a href="#facilities">Smart Mall app facility</a> by its stable id, while it is placed on its floor (422 <code>closed</code> while it is temporarily closed). Places list it under <code>facilities</code> with <code>facility_id</code> and <code>is_accessible</code>; <code>facility:</code> and <code>facility-type:</code> include it when it is open</td></tr>
         <tr><td><code>point:k7m2x9q4ab</code></td><td>A point an administrator added (a node, shop entrance, facility or QR code); the unique key is shown on the map's Points and paths page and in the 3D editor, and stays the same for new map versions of the mall. Places list them under <code>end_points</code> with their <code>kind</code>.</td></tr>
         <tr><td><code>node:G-N0001</code></td><td>One point of the navigation graph</td></tr>
     </tbody>
@@ -187,7 +192,10 @@ window.addEventListener('message', (event) => {
 
 <h2 id="shops">Shops (shops:sync)</h2>
 <p>The Smart Mall app owns each shop: its stable id within its mall, its name, its codes and its opening schedule. The map service owns where the entrances are, their walkways and which entrance belongs to which shop. A key with <code>shops:sync</code> serves one mall, named by the app's stable mall id on the API keys page; it sends only that mall's shops and only on the maps given to it. One mall edits a map's shop list: the first to change it, or the one an administrator chose with <b>Set shop editor</b> on the Maps page. Every other key given the map only views the shops; the editor attaches its own shops and assigns, clears and detaches any shop of the list. It cannot move entrances, change walkways or touch signs, and <code>maps:read</code>, <code>annotations:write</code> and <code>graph:write</code> do not include it. Names and codes are never used to match a shop to a door.</p>
-<pre><code>PUT {{ $base }}/maps/{map}/shops/5f1c2a77-…        attach (safe to repeat)
+<pre><code>PUT {{ $base }}/shops/5f1c2a77-…                   register: attach to every map the mall edits (safe to repeat)
+→ {"data": {…}, "details": "created", "maps": ["60c6efd9-…"], "attached": ["60c6efd9-…"], "skipped": []}
+
+PUT {{ $base }}/maps/{map}/shops/5f1c2a77-…        attach to this map (safe to repeat)
 {"name": "Tech Galaxy", "codes": ["G-07"], "timezone": "Asia/Dhaka", "version": 12,
  "schedule": {"type": "daily", "intervals": [{"opens": "10:00", "closes": "14:00"}, {"opens": "16:00", "closes": "22:00"}]}}
 
@@ -196,11 +204,25 @@ PUT {{ $base }}/maps/{map}/entrances/E-G-101/shop    {"shop_id": "5f1c2a77-…"}
 DELETE {{ $base }}/maps/{map}/entrances/E-G-101/shop  clear; the entrance and its walkways stay
 DELETE {{ $base }}/maps/{map}/shops/5f1c2a77-…      detach; 409 with "entrances" while any are assigned</code></pre>
 <ul>
+    <li><b>Register.</b> <code>PUT /shops/{shopId}</code> saves the details and attaches the shop to every map of the key whose shop list its mall edits. Being granted a map is not enough: a map nobody edits yet, or one another mall edits, receives nothing, and <code>maps</code> is empty until an administrator sets the mall as the map's editor (send it again then). A shop detached from a map on purpose is not attached there again (<code>"skipped": [{"map_id": …, "reason": "detached"}]</code>) until it is attached to that map explicitly; a new version of the map keeps it off too. A <code>stale</code> registration attaches it nowhere.</li>
     <li><b>Version.</b> Send a number that grows with every change of the shop. A repeat of the same version answers <code>"details": "unchanged"</code>; an older version that arrives late answers <code>"stale"</code> and changes nothing. Updating never attaches the shop to another map.</li>
     <li><b>Schedule.</b> Always the full schedule, in the same format as door and sign hours: <code>{"type": "always"}</code>, <code>once</code> (<code>start</code>, <code>end</code> as <code>2026-12-10T09:00</code>), <code>daily</code> (<code>opens</code>, <code>closes</code>), <code>weekly</code> (<code>days</code> 0 Sunday … 6 Saturday, <code>opens</code>, <code>closes</code>) or <code>per_day</code> (<code>hours</code> by day). A day may give up to four <code>intervals</code> instead of one opens and closes; they must not overlap. A closing time before the opening time runs past midnight into the next day, must be the day's last interval and must end before the next day's first one. <code>null</code> means the shop has no opening hours: it is closed. Times are wall-clock times in <code>timezone</code>. A weekly day off is a day without hours; a closure on one date is sent as <code>null</code> while the mall has the shop suspended.</li>
     <li><b>Doors.</b> A shop may have several entrances and several main doors. <code>shop:&lt;id&gt;</code> and <code>unit:&lt;code&gt;</code> stand for all of them; a route goes to whichever is nearest from the start.</li>
     <li><b>Open or closed</b> is worked out when a map is read, so no call is needed when a shop opens or closes. A door assigned to a shop takes the shop's hours; whether visitors see it closed or not at all outside them stays the map's own setting.</li>
     <li><b>Errors.</b> 403 with <code>reason</code> <code>missing_ability</code> for a key without <code>shops:sync</code> (one made only to view), <code>no_mall</code> for a key that serves no mall, or <code>not_editor</code> when another mall edits the map's shops; 404 for a map not given to the key, or a <code>PATCH</code> for a shop attached to none of its maps; 409 <code>still_assigned</code>; 422 <code>not_attached</code> (the shop is not attached to that map) or <code>not_an_entrance</code>.</li>
+</ul>
+
+<h2 id="facilities">Facilities (facilities:sync)</h2>
+<p>The Smart Mall app owns each facility: its stable id within its mall, its name, type (<code>toilet</code>, <code>prayer_room</code>, <code>information</code>, <code>exit</code>, <code>atm</code>, <code>lift</code> or <code>other</code>), floor code, whether it is step-free, status (<code>open</code>, <code>temporarily_closed</code> or <code>archived</code>) and location note. Registering lists it on every map of the key whose directory its mall edits (the same editor mall as for shops); a facility detached on purpose stays off that map until it is attached there explicitly. Only an administrator in the 3D editor places it on a node of its floor: no key can. The key needs a mall id, and <code>facilities:sync</code> is never implied by another ability.</p>
+<pre><code>PUT {{ $base }}/facilities/f-0001
+{"name": "Toilets", "facility_type": "toilet", "floor_code": "G", "is_accessible": true,
+ "status": "open", "location_note": "Behind the food court", "version": 3}
+→ {"data": {"facility_id": "f-0001", "placement": "not_placed", …}, "details": "created", "maps": ["60c6efd9-…"], "attached": ["60c6efd9-…"], "skipped": []}</code></pre>
+<ul>
+    <li><b>Placed</b> means linked to a node on the facility's floor. Only then is it a destination: <code>facility-id:&lt;id&gt;</code>, and <code>facility:</code> and <code>facility-type:</code> while it is open. Two facilities with the same name stay apart by their ids.</li>
+    <li><b>Moved.</b> When the Smart Mall app moves a placed facility to another floor, it is <code>moved</code> until an administrator places it again; visitors are never sent to the old floor.</li>
+    <li><b>Temporarily closed</b> stays listed as closed and is not chosen by <code>facility-type:</code>. <b>Archived</b> is no destination but keeps its node, so restoring it needs no new placement.</li>
+    <li><b>Unlinking</b> in the editor removes only the link: the node, its walkways and facilities imported with the map stay.</li>
 </ul>
 
 <h2 id="errors">Errors and limits</h2>

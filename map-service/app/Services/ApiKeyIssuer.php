@@ -207,8 +207,9 @@ class ApiKeyIssuer
         if ($mallId !== '' && ! preg_match('/^'.ApiKey::ID_PATTERN.'$/', $mallId)) {
             throw new InvalidArgumentException('A mall id is 1 to 64 letters, digits, dots, colons, dashes or underscores, as the Smart Mall app gives it.');
         }
-        if ($mallId === '' && in_array('shops:sync', $abilities, true)) {
-            throw new InvalidArgumentException('A key with shops:sync needs the Smart Mall app mall id it serves.');
+        $needsMall = array_values(array_intersect(ApiKey::MALL_ABILITIES, $abilities));
+        if ($mallId === '' && $needsMall !== []) {
+            throw new InvalidArgumentException('A key with '.implode(' or ', $needsMall).' needs the Smart Mall app mall id it serves.');
         }
 
         return $mallId === '' ? null : $mallId;

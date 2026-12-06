@@ -21,6 +21,7 @@ class PackageImporter
         private MapEditService $edits,
         private NodeCatalog $nodes,
         private ShopDirectory $shops,
+        private FacilityDirectory $facilities,
     ) {}
 
     /**
@@ -162,7 +163,7 @@ class PackageImporter
             return;
         }
         $source = MallMap::query()->where('mall_ref', $map->mall_ref)->whereKeyNot($map->id)
-            ->where(fn ($query) => $query->where('status', 'published')->orWhereHas('endPoints')->orWhereHas('paths')->orWhereHas('graphEdits')->orWhereHas('nodeNames')->orWhereHas('nodeSettings')->orWhereHas('shops'))
+            ->where(fn ($query) => $query->where('status', 'published')->orWhereHas('endPoints')->orWhereHas('paths')->orWhereHas('graphEdits')->orWhereHas('nodeNames')->orWhereHas('nodeSettings')->orWhereHas('shops')->orWhereHas('facilities'))
             ->orderByRaw("case when status = 'published' then 0 else 1 end")
             ->latest('created_at')
             ->first();
@@ -170,6 +171,7 @@ class PackageImporter
             $this->edits->copyInto($source, $map);
             $this->nodes->copyInto($source, $map);
             $this->shops->copyInto($source, $map);
+            $this->facilities->copyInto($source, $map);
         }
     }
 
