@@ -1,13 +1,14 @@
 # 54 Shops on the map: directory sync, entrance assignment and shared opening hours
 
-**Covers:** EPIC-15, Jira ISM-197, decision D-032: MallShopDirectory (shop hours), ShopOwnerOperations (the owner's hours form), MapsNavigation (sync to the map service) and the separate app `map-service/` (attached shops, the 3D editor's **Shop** selector, the `shops:sync` API)
-**Automated tests:** Smart Mall app: `tests/Feature/Modules/MallShopDirectory/Services/ShopScheduleTest.php` (the shared schedule contract, saved weekly hours converted), `ShopDirectoryVersionTest.php` (versions raised and announced after commit), `OpeningStatusServiceTest.php`, `ShopOpeningHoursTest.php`, `tests/Feature/Modules/MallShopDirectory/Models/OpeningScheduleMigrationTest.php`, `tests/Feature/Modules/ShopOwnerOperations/ShopProfileTest.php` (the five types and refusals), `tests/Feature/Modules/MallShopDirectory/Http/ShopDetailTest.php`, `MallHomeTest.php`, `tests/Feature/Modules/MapsNavigation/ShopSyncTest.php` (queued sync, retries, late jobs, refusals, a view-only key, the gateway, `maps:shops`), `MallMapPageTest.php` (each mall's own key). Map service: `map-service/tests/Feature/ShopSyncApiTest.php`, `ShopEntranceEditorTest.php`, `ApiKeyGrantTest.php`, `map-service/tests/Unit/ScheduleContractTest.php`, `map-service/tests/js/schedule.test.mjs` and `map-lists.test.mjs`
+**Covers:** EPIC-15, Jira ISM-197, decisions D-032 and D-033: MallShopDirectory (shop hours), ShopOwnerOperations (the owner's hours form), MapsNavigation (sync to the map service) and the separate app `map-service/` (attached shops, the 3D editor's **Shop** selector, the `shops:sync` API)
+**Automated tests:** Smart Mall app: `tests/Feature/Modules/MallShopDirectory/Services/ShopScheduleTest.php` (the shared schedule contract, saved weekly hours converted), `ShopDirectoryVersionTest.php` (versions raised and announced after commit), `OpeningStatusServiceTest.php`, `ShopOpeningHoursTest.php`, `tests/Feature/Modules/MallShopDirectory/Models/OpeningScheduleMigrationTest.php`, `tests/Feature/Modules/ShopOwnerOperations/ShopProfileTest.php` (the five types and refusals), `tests/Feature/Modules/MallShopDirectory/Http/ShopDetailTest.php`, `MallHomeTest.php`, `tests/Feature/Modules/MapsNavigation/ShopSyncTest.php` (queued sync, retries, late jobs, refusals, a view-only key, the gateway, `maps:shops`, registering approved and activated shops, `maps:register`), `MallMapPageTest.php` (each mall's own key). Map service: `map-service/tests/Feature/ShopSyncApiTest.php`, `ShopEntranceEditorTest.php`, `ApiKeyGrantTest.php`, `map-service/tests/Unit/ScheduleContractTest.php`, `map-service/tests/js/schedule.test.mjs` and `map-lists.test.mjs`
 **Needs:** nothing else; this file is self-contained
 **Time:** about 60 minutes
 
 ## What you are proving
 
 - The Smart Mall app attaches its mall's shops to a map of the map service. Each shop is known by its stable id; names and unit codes are only labels.
+- An approved shop is registered by itself: it appears in the 3D editor's **Shop** list before it has an entrance, but only on a map its mall edits. A shop detached on purpose stays off until it is attached again, and `maps:register` sends the existing shops and is safe to run twice.
 - In the 3D editor a shop entrance gets its shop from a searchable **Shop** list of the attached shops, or stays **Unassigned**. An empty list says so. Several entrances can share a shop and several can be its main door; a route to the shop goes to whichever door is nearest. An old entrance with only a unit code shows "unit G-101 (not linked)" and keeps working.
 - One mall edits a map's shop list; another mall's key given the same map only views it, until the map service's administrator hands the list over. Each mall of the Smart Mall app uses its own key, and that key's abilities decide whether the mall only views its map or also sends its shops.
 - A shop owner keeps opening hours in one of five forms (always, one time, every day, weekly, each day its own), up to four intervals a day, or none (closed). After the save, a queued job sends the name, unit codes, hours, time zone and a version to the map service, which works out open or closed when visitors ask.
@@ -278,12 +279,42 @@ $old = @{ name = 'Old name'; codes = @('G-01'); schedule = $null; timezone = 'As
 
 3. Put the line back to `MAP_SERVICE_KEYS=<MALL_ID>=<SYNC_KEY>`, `php artisan config:clear`, restart the worker.
 
+### 12. Registering: an approved shop reaches the map by itself (D-033)
+
+Before this step the map's shop list is edited by Niagara City Mall (step 10.4) and window 1 uses `SYNC_KEY` again (step 11.3).
+
+1. Sign out, sign in as `customer@demo.test`, click **Open a shop** (<http://127.0.0.1:8000/account/shop-applications/create>). Mall `Niagara City Mall`, name `Register Check Books`, any category, contact `01712345678`. Click **Send application**.
+
+**Expect:** the application is pending. Window 3 shows no new job, and `php artisan maps:shops list <MAP_ID> niagara-city-mall` does not list Register Check Books: a pending shop is not sent.
+
+2. Sign out, sign in as `mall.admin@demo.test`, open `http://127.0.0.1:8000/admin/malls/<MALL_ID>/shop-applications`. Next to `Register Check Books` click **Approve**.
+
+**Expect:** window 3 shows one `SyncShopToMapService` job DONE. `php artisan maps:shops list <MAP_ID> niagara-city-mall` now lists Register Check Books with 0 entrances. Note its shop id as `NEW_ID`. Reload the 3D editor and open `E-1-205` as in step 1: its **Shop** list offers **Register Check Books**. Nothing was placed, so a route to it is refused: window 4, `Invoke-RestMethod "$api/maps/$map/routes?from=node:G-C01&to=shop:<NEW_ID>" -Headers $read` gives 422 `unknown_place`.
+
+3. In the editor choose **Register Check Books** for `E-1-205`, click **Save shop**. **Expect:** "E-1-205: Register Check Books …", and the route call of step 2 now answers with a route ending at `E-1-205`. Then choose **Unassigned** for `E-1-205` and click **Save shop** again, so the next step can detach the shop.
+
+4. Detach it on purpose. Window 4: `Invoke-RestMethod "$api/maps/$map/shops/<NEW_ID>" -Method Delete -Headers $sync` (no output, 204). Then send every active shop again: in the repository root run `php artisan maps:register niagara-city-mall`.
+
+**Expect:** a table of the mall's active shops. Register Check Books says `on no map; kept off 1 map it was detached from`; the shops attached in step 2 say `already on 1 map`. `maps:shops list` still does not list Register Check Books: a shop taken off on purpose stays off.
+
+5. Run `php artisan maps:register niagara-city-mall` a second time.
+
+**Expect:** the same table: nothing is attached twice, and `maps:shops list` shows the same number of shops as before.
+
+6. Bring it back explicitly: `php artisan maps:shops attach <MAP_ID> niagara-city-mall --shop=register-check-books`. **Expect:** `attached`. Run `php artisan maps:register niagara-city-mall` again: Register Check Books now says `already on 1 map`.
+
+7. A grant alone is not enough. Open <http://127.0.0.1:8100/admin/maps>, write `other-mall` under **Set shop editor** on "Sync mall map", click **Set shop editor**. Run `php artisan maps:register niagara-city-mall`.
+
+**Expect:** every shop says `already on 1 map` and nothing new is attached; a shop approved now would show `on no map: the mall edits no map yet (Set shop editor on the map service's Maps page)`. Write `<MALL_ID>` in the field again and click **Set shop editor**.
+
 ## Things that must be refused
 
 | Account | Try | Expect |
 |---|---|---|
 | Window 4, `READ_KEY` (no `shops:sync`) | `Invoke-RestMethod "$api/maps/$map/shops/$cafe" -Method Put -Headers $read -ContentType 'application/json' -Body $old` | 403 `missing_ability`; nothing attached |
 | Window 4, `SYNC_KEY` | the same `PUT` on `$otherMap` | 404: the key has no grant for that map |
+| Window 4, `READ_KEY` | `Invoke-RestMethod "$api/shops/$cafe" -Method Put -Headers $read -ContentType 'application/json' -Body $old` (register) | 403 `missing_ability`; nothing attached |
+| Window 4, `OTHER_KEY` | `Invoke-RestMethod "$api/shops/another-shop" -Method Put -Headers $otherMall -ContentType 'application/json' -Body $old` (register) | 200 with `maps: []` and `attached: []`: other-mall edits no map, so nothing reaches Sync mall map |
 | Window 4, `OTHER_KEY` (mall `other-mall`) | `Invoke-RestMethod "$api/maps/$map/shops/someone-else" -Method Put -Headers $otherMall -ContentType 'application/json' -Body $old` | 403 `not_editor`: Niagara edits this map's shops; nothing attached |
 | Window 4, `SYNC_KEY` | `Invoke-RestMethod "$api/maps/$map/entrances/E-1-205/shop" -Method Put -Headers $sync -ContentType 'application/json' -Body (@{ shop_id = 'not-attached-shop' } | ConvertTo-Json)` | 422 `not_attached`; E-1-205 stays not linked |
 | Window 4, `SYNC_KEY` | `PATCH $api/shops/$cafe` with `schedule = @{ type = 'daily'; opens = '10:00'; closes = '10:00' }` | 422, `errors.schedule` "The opening and closing times must differ …" |

@@ -7,6 +7,7 @@ use App\Modules\MallShopDirectory\Events\ShopDirectoryChanged;
 use App\Modules\MapsNavigation\Adapters\HttpMapServiceGateway;
 use App\Modules\MapsNavigation\Console\CheckMapService;
 use App\Modules\MapsNavigation\Console\ManageMapShops;
+use App\Modules\MapsNavigation\Console\RegisterMapContent;
 use App\Modules\MapsNavigation\Contracts\MapServiceGateway;
 use App\Modules\MapsNavigation\Listeners\SyncShopToMapService;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -37,7 +38,7 @@ class MapsNavigationServiceProvider extends ModuleServiceProvider
     {
         parent::boot();
 
-        $this->commands([CheckMapService::class, ManageMapShops::class]);
+        $this->commands([CheckMapService::class, ManageMapShops::class, RegisterMapContent::class]);
 
         // Each map page view asks the map service for a new embed link.
         RateLimiter::for('maps', fn (Request $request): Limit => Limit::perMinute(30)

@@ -42,7 +42,7 @@ Route::prefix('v1')->middleware('throttle:api-key')->name('api.')->group(functio
         Route::patch('/maps/{mallMap}/edges', [EdgeController::class, 'update'])->name('edges.update');
     });
 
-    // ISM-197, D-032: the mall's shops on its maps. Only the key's own mall, only its granted maps.
+    // ISM-197, D-032, D-033: the mall's shops on its maps. Only the key's own mall, only its granted maps.
     Route::middleware('api.key:shops:sync')->where(['shopId' => ApiKey::ID_PATTERN, 'nodeCode' => '[A-Za-z0-9][A-Za-z0-9_.\-]{0,79}'])->group(function () {
         Route::get('/maps/{mallMap}/shops', [ShopController::class, 'index'])->name('shops.index');
         Route::get('/maps/{mallMap}/entrances', [ShopController::class, 'entrances'])->name('shops.entrances');
@@ -50,6 +50,7 @@ Route::prefix('v1')->middleware('throttle:api-key')->name('api.')->group(functio
         Route::delete('/maps/{mallMap}/shops/{shopId}', [ShopController::class, 'detach'])->name('shops.detach');
         Route::put('/maps/{mallMap}/entrances/{nodeCode}/shop', [ShopController::class, 'assign'])->name('shops.assign');
         Route::delete('/maps/{mallMap}/entrances/{nodeCode}/shop', [ShopController::class, 'clear'])->name('shops.clear');
+        Route::put('/shops/{shopId}', [ShopController::class, 'register'])->name('shops.register');
         Route::patch('/shops/{shopId}', [ShopController::class, 'update'])->name('shops.update');
     });
 });

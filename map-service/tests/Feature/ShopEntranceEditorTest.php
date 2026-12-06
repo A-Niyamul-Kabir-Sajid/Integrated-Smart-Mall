@@ -36,6 +36,8 @@ class ShopEntranceEditorTest extends TestCase
     {
         parent::setUp();
         Storage::fake('local');
+        // Inside the test shops' hours (10:00–22:00 in Dhaka), so routes to them work whatever the time the suite runs.
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 12:00', 'Asia/Dhaka'));
         $this->map = $this->pilotMap();
         $this->actingAs(User::factory()->create());
     }
@@ -102,6 +104,25 @@ class ShopEntranceEditorTest extends TestCase
         $node = $this->graphNode('E-G-101');
         $this->assertSame('Tech Galaxy main door', $node['label']);
         $this->assertSame(['node:E-G-101', 'shop:tech-galaxy', 'unit:G-101'], $node['places']);
+    }
+
+    public function test_a_shop_registered_before_it_has_an_entrance_is_offered_in_the_shop_selector(): void
+    {
+        // The Smart Mall app registers an approved shop with the map its mall edits (D-033).
+        $this->map->forceFill(['shop_editor_mall_id' => self::MALL])->save();
+        [, $key] = app(ApiKeyIssuer::class)->issue('Smart Mall app', ['shops:sync'], null, [], [$this->map->id], self::MALL);
+        $this->withToken($key)->putJson('/api/v1/shops/new-shop', ['name' => 'New Arrival', 'codes' => ['G-09'], 'schedule' => ['type' => 'always'], 'timezone' => 'Asia/Dhaka', 'version' => 1])
+            ->assertOk()->assertJsonPath('attached', [$this->map->id]);
+
+        // Not placed yet: it is in the selector with no entrances, and no entrance is assigned to it.
+        $this->getJson(route('admin.maps.shops', $this->map))->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.shop_id', 'new-shop')->assertJsonPath('data.0.label', 'New Arrival (G-09)')
+            ->assertJsonPath('data.0.entrances', []);
+        $this->assertSame(0, MapEntranceShop::query()->count());
+
+        // Choosing it for an entrance places it.
+        $this->putJson(route('admin.maps.entrances.shop', [$this->map, 'E-G-101']), ['shop_id' => 'new-shop'])->assertOk()->assertJsonPath('data.assignment', 'New Arrival (G-09)');
+        $this->getJson(route('admin.maps.shops', $this->map))->assertOk()->assertJsonPath('data.0.entrances.0.node_code', 'E-G-101');
     }
 
     public function test_a_shop_may_have_several_main_doors_and_a_route_goes_to_the_nearest(): void

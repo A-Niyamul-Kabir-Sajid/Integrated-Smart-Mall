@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-06: map content registration (ISM-197, ISM-94, ISM-198), in progress
+
+Shops, facilities, and ads and signs are kept in the Smart Mall app and placed in the map service's 3D editor; a mall works before it has a map. Plan, findings, field ownership, API design, slices, checklist and verification log: [MAP_CONTENT_REGISTRATION_PROGRESS.md](MAP_CONTENT_REGISTRATION_PROGRESS.md). Branch `feature/ISM-197-map-content-registration`.
+
 ## 2026-10-06: folder architecture
 
 Laravel exists at the project root. Thirteen `app/Modules` directories and the requested `app/Core` folders were created and verified during the earlier folder-only task. Module READMEs are placeholders. This does not establish implemented business functionality, registered module routes or providers.

@@ -73,7 +73,7 @@ class DirectoryLookupService implements DirectoryLookup
     }
 
     /**
-     * @return array{mall_id: string, name: string, codes: list<string>, schedule: array<string, mixed>|null, timezone: string, version: int}|null
+     * @return array{mall_id: string, name: string, codes: list<string>, schedule: array<string, mixed>|null, timezone: string, version: int, active: bool}|null
      */
     public function mapDetails(string $shopId): ?array
     {
@@ -90,6 +90,7 @@ class DirectoryLookupService implements DirectoryLookup
             'schedule' => $shop->status === ShopStatus::Active ? $shop->opening_schedule : null,
             'timezone' => $shop->mall->timezone,
             'version' => (int) $shop->directory_version,
+            'active' => $shop->status === ShopStatus::Active,
         ];
     }
 }

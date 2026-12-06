@@ -89,6 +89,18 @@ class HttpMapServiceGateway implements MapServiceGateway
         return ['details' => (string) ($answer['details'] ?? ''), 'maps' => $answer['maps'] ?? []];
     }
 
+    public function registerShop(string $mallId, string $shopId, array $details): array
+    {
+        $answer = $this->send('put', '/api/v1/shops/'.rawurlencode($shopId), $details, $this->mallKey($mallId));
+
+        return [
+            'details' => (string) ($answer['details'] ?? ''),
+            'maps' => array_values($answer['maps'] ?? []),
+            'attached' => array_values($answer['attached'] ?? []),
+            'skipped' => array_values($answer['skipped'] ?? []),
+        ];
+    }
+
     public function attachShop(string $mallId, string $mapId, string $shopId, array $details): array
     {
         $answer = $this->send('put', '/api/v1/maps/'.rawurlencode($mapId).'/shops/'.rawurlencode($shopId), $details, $this->mallKey($mallId));
