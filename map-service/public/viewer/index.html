@@ -261,6 +261,7 @@
             <details class="panel-section" open>
                 <summary><h2>Selected</h2></summary>
                 <div style="display:flex; flex-direction:column; gap:8px">
+                    <p id="f-display-note" class="muted" style="margin:0" hidden></p>
                     <div class="grid2">
                         <label>Kind
                             <select id="f-kind">
@@ -376,6 +377,18 @@
                 <ul id="facilities"></ul>
             </details>
         </section>
+
+        <section id="displays-section" hidden>
+            <details class="panel-section" open>
+                <summary><h2>Mall ads and signs <span id="displays-count" class="muted"></span></h2></summary>
+                <p class="muted" style="margin:0 0 8px">Ads and signs the Smart Mall app keeps. Choose one that is not placed, then click a wall or the floor. Its text, picture, hours and hidden state come from the Smart Mall app; you set where it stands, its size and colours. Delete it in <b>Selected</b> to unplace it.</p>
+                <div id="display-error" class="edit-error" hidden></div>
+                <div class="edit-filter">
+                    <input id="display-search" type="search" placeholder="Search text, kind, placed…" aria-label="Search mall ads and signs" autocomplete="off">
+                </div>
+                <ul id="displays"></ul>
+            </details>
+        </section>
     </aside>
     <div id="panel-divider" role="separator" tabindex="0" aria-label="Resize sidebar" aria-controls="viewer-sidebar" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75" aria-valuenow="50" title="Drag or use arrow keys to resize"></div>
 
@@ -405,6 +418,6 @@
     </main>
 </div>
 <script src="./sidebar.js?v=1"></script>
-<script type="module" src="./viewer.js?v=13"></script>
+<script type="module" src="./viewer.js?v=14"></script>
 </body>
 </html>

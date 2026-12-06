@@ -282,7 +282,7 @@ class MapController extends Controller
             'map_id' => $mallMap->id,
             'revision' => $mallMap->annotation_revision,
             'timezone' => $mallMap->timezone ?: config('mapservice.timezone'),
-            'annotations' => $mallMap->annotations()->with('mallMap')->get()
+            'annotations' => $mallMap->annotations()->with(['mallMap', 'display'])->get()
                 ->map(fn (Annotation $annotation): array => $this->presenter->annotation($annotation))->values(),
         ];
     }

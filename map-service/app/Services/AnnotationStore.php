@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Models\Annotation;
+use App\Models\ApiKey;
 use App\Models\MallMap;
+use App\Models\MapDisplay;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -15,12 +17,20 @@ use InvalidArgumentException;
  * Validates and stores shop signs and advertisements. Images arrive as data
  * URLs and are saved as files next to the map; an annotation that sends back
  * the URL it was given keeps its existing image.
+ *
+ * An annotation that places a Smart Mall app ad or sign (display_id, ISM-198,
+ * D-033) keeps only its placement from what is sent: floor, position,
+ * facing, mount, width, lift, node tie, colours and unit code. Its kind,
+ * text, second line, picture, schedule and hidden always come from the
+ * display, so an editor tab opened before the mall's last change cannot
+ * undo it. An item placing a display no longer listed on the map (removed
+ * or detached meanwhile) is left out.
  */
 class AnnotationStore
 {
     private const MAX_IMAGE_BYTES = 1_000_000;
 
-    public function __construct(private AnnotationNodeTie $tie) {}
+    public function __construct(private AnnotationNodeTie $tie, private DisplayDirectory $displays) {}
 
     /**
      * Validation rules for one annotation in the viewer's JSON shape.
@@ -31,6 +41,7 @@ class AnnotationStore
     {
         return [
             $prefix.'id' => ['nullable', 'string', 'max:20', 'regex:/^[A-Za-z0-9._-]+$/'],
+            $prefix.'display_id' => ['nullable', 'string', 'regex:/^'.ApiKey::ID_PATTERN.'$/'],
             $prefix.'kind' => ['required', Rule::in(Annotation::KINDS)],
             $prefix.'floor_code' => ['nullable', 'string', 'max:20'],
             $prefix.'unit_code' => ['nullable', 'string', 'max:40'],
@@ -68,19 +79,41 @@ class AnnotationStore
 
         return DB::transaction(function () use ($map, $items, $revision): array {
             $this->advanceRevision($map, $revision);
+            $displays = $this->displays->listedById($map);
+            $placed = [];
+            foreach ($items as $index => $item) {
+                $displayId = $item['display_id'] ?? null;
+                if ($displayId === null || $displayId === '') {
+                    continue;
+                }
+                if (! $displays->has($displayId)) {
+                    unset($items[$index]);
+
+                    continue;
+                }
+                if (isset($placed[$displayId])) {
+                    throw ValidationException::withMessages(["annotations.{$index}.display_id" => '“'.$displays[$displayId]->text.'” is placed twice. A mall ad or sign stands once on a map: delete one of them.']);
+                }
+                $placed[$displayId] = true;
+            }
+
             $existing = $map->annotations()->get()->keyBy('code');
             $kept = [];
-            $saved = [];
+            $codes = [];
             foreach ($items as $index => $item) {
-                $code = $this->freeCode($map, $item['id'] ?? null, $kept);
-                $kept[] = $code;
-                $current = $existing->get($code);
-                $saved[] = $this->write($map, $current ?? new Annotation, $code, $item, "annotations.{$index}.image");
+                $codes[$index] = $this->freeCode($map, $item['id'] ?? null, $kept);
+                $kept[] = $codes[$index];
             }
+            // Removed first, so a display placed again under another code is never placed twice.
             foreach ($existing as $code => $annotation) {
                 if (! in_array($code, $kept, true)) {
                     $this->remove($annotation);
                 }
+            }
+            $saved = [];
+            foreach ($items as $index => $item) {
+                $display = ($item['display_id'] ?? '') === '' ? null : $displays[$item['display_id']];
+                $saved[] = $this->write($map, $existing->get($codes[$index]) ?? new Annotation, $codes[$index], $item, "annotations.{$index}.image", $display);
             }
 
             return $saved;
@@ -117,7 +150,8 @@ class AnnotationStore
             $this->advanceRevision($map);
             $annotation->refresh();
 
-            return $this->write($map, $annotation, $annotation->code, $item, 'image');
+            // An annotation placing a mall ad or sign keeps it: the API changes only its placement.
+            return $this->write($map, $annotation, $annotation->code, $item, 'image', $annotation->display);
         });
     }
 
@@ -149,13 +183,16 @@ class AnnotationStore
 
     /**
      * @param  array<string, mixed>  $item
+     * @param  MapDisplay|null  $display  the Smart Mall app ad or sign it places: its content wins
      */
-    private function write(MallMap $map, Annotation $annotation, string $code, array $item, string $imageField): Annotation
+    private function write(MallMap $map, Annotation $annotation, string $code, array $item, string $imageField, ?MapDisplay $display = null): Annotation
     {
         $oldImage = $annotation->image_path;
         $image = $item['image'] ?? null;
         $imagePath = $oldImage;
-        if ($image === null || $image === '') {
+        if ($display !== null) {
+            $imagePath = null;
+        } elseif ($image === null || $image === '') {
             $imagePath = null;
         } elseif (str_starts_with($image, 'data:')) {
             $imagePath = $this->storeImage($map, $image, $imageField);
@@ -191,6 +228,11 @@ class AnnotationStore
             'z_m' => $item['position']['z'],
             'yaw_deg' => $item['yaw_deg'],
         ]);
+        if ($display !== null) {
+            $this->displays->applyContent($annotation, $display);
+        } else {
+            $annotation->display()->dissociate();
+        }
         $annotation->mallMap()->associate($map);
         $annotation->save();
 
@@ -202,6 +244,22 @@ class AnnotationStore
     }
 
     private function storeImage(MallMap $map, string $dataUrl, string $field): string
+    {
+        $picture = self::decodePicture($dataUrl, $field);
+        $path = $map->storage_dir.'/images/'.Str::uuid().'.'.$picture['extension'];
+        Storage::disk('local')->put($path, $picture['bytes']);
+
+        return $path;
+    }
+
+    /**
+     * The bytes of a PNG, JPEG or WebP data URL under 1 MB that holds a real picture.
+     *
+     * @return array{bytes: string, extension: string}
+     *
+     * @throws ValidationException under $field
+     */
+    public static function decodePicture(string $dataUrl, string $field): array
     {
         if (! preg_match('#^data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$#', $dataUrl, $match)) {
             throw ValidationException::withMessages([$field => 'The image must be a PNG, JPEG or WebP data URL.']);
@@ -216,10 +274,7 @@ class AnnotationStore
             throw ValidationException::withMessages([$field => 'The image data is not a valid picture.']);
         }
 
-        $path = $map->storage_dir.'/images/'.Str::uuid().'.'.($match[1] === 'jpeg' ? 'jpg' : $match[1]);
-        Storage::disk('local')->put($path, $bytes);
-
-        return $path;
+        return ['bytes' => $bytes, 'extension' => $match[1] === 'jpeg' ? 'jpg' : $match[1]];
     }
 
     /**

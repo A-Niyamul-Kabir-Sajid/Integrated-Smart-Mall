@@ -177,6 +177,16 @@ class MallMap extends Model
     }
 
     /**
+     * The Smart Mall app's ads and signs listed on this map (ISM-198, D-033), by text.
+     *
+     * @return BelongsToMany<MapDisplay, $this>
+     */
+    public function displays(): BelongsToMany
+    {
+        return $this->belongsToMany(MapDisplay::class, 'map_display_attachments')->withTimestamps()->orderBy('map_displays.text');
+    }
+
+    /**
      * Which shop each assigned shop entrance belongs to, by node code.
      *
      * @return HasMany<MapEntranceShop, $this>
