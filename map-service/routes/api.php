@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AnnotationController;
 use App\Http\Controllers\Api\CheckpointController;
 use App\Http\Controllers\Api\EdgeController;
 use App\Http\Controllers\Api\EmbedLinkController;
+use App\Http\Controllers\Api\FacilityController;
 use App\Http\Controllers\Api\MapController;
 use App\Http\Controllers\Api\PlaceController;
 use App\Http\Controllers\Api\RouteController;
@@ -52,5 +53,13 @@ Route::prefix('v1')->middleware('throttle:api-key')->name('api.')->group(functio
         Route::delete('/maps/{mallMap}/entrances/{nodeCode}/shop', [ShopController::class, 'clear'])->name('shops.clear');
         Route::put('/shops/{shopId}', [ShopController::class, 'register'])->name('shops.register');
         Route::patch('/shops/{shopId}', [ShopController::class, 'update'])->name('shops.update');
+    });
+
+    // ISM-94, D-033: the mall's facilities on the maps it edits. Placing them is done in the 3D editor only.
+    Route::middleware('api.key:facilities:sync')->where(['facilityId' => ApiKey::ID_PATTERN])->group(function () {
+        Route::get('/maps/{mallMap}/facilities', [FacilityController::class, 'index'])->name('facilities.index');
+        Route::put('/maps/{mallMap}/facilities/{facilityId}', [FacilityController::class, 'attach'])->name('facilities.attach');
+        Route::delete('/maps/{mallMap}/facilities/{facilityId}', [FacilityController::class, 'detach'])->name('facilities.detach');
+        Route::put('/facilities/{facilityId}', [FacilityController::class, 'register'])->name('facilities.register');
     });
 });

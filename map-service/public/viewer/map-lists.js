@@ -1,6 +1,6 @@
 /**
  * Plain helpers of the 3D editor's QR codes and Closures lists (ISM-195,
- * ISM-196) and its Shop selector (ISM-197):
+ * ISM-196), its Shop selector (ISM-197) and its facilities (ISM-94):
  * their search boxes and how each row reads. No three.js and no DOM, so Node
  * can test them (tests/js/map-lists.test.mjs).
  */
@@ -123,4 +123,61 @@ export function entranceAssignment({ shop = null, unitCode = null } = {}) {
     if (shop) return shopLabel(shop);
     if (unitCode) return `unit ${unitCode} (not linked)`;
     return 'Unassigned';
+}
+
+/** A Smart Mall app facility's status, as its row says it (ISM-94). */
+export const FACILITY_STATUS = {
+    open: 'open',
+    temporarily_closed: 'temporarily closed',
+    archived: 'archived: no destination',
+};
+
+/**
+ * Where a facility stands, in words: placed on its node, not placed yet, or
+ * moved to another floor in the Smart Mall app and to be placed again.
+ */
+export function facilityPlacement(facility) {
+    if (facility.placement === 'placed') return `placed at ${facility.node_code}`;
+    if (facility.placement === 'moved') return `moved to floor ${facility.floor_code}: place it again`;
+    return `not placed: link it to a node on floor ${facility.floor_code}`;
+}
+
+/** A facility's row: "toilet · floor G · step-free · open · placed at G-N0012". */
+export function describeFacility(facility) {
+    return [
+        facility.facility_type.replaceAll('_', ' '),
+        `floor ${facility.floor_code}`,
+        facility.is_accessible ? 'step-free' : null,
+        FACILITY_STATUS[facility.status] ?? facility.status,
+        facilityPlacement(facility),
+    ].filter(Boolean).join(' · ');
+}
+
+/** Whether a facility's row asks for attention: it is not placed, or it moved. */
+export function facilityNeedsLook(facility) {
+    return facility.status !== 'archived' && facility.placement !== 'placed';
+}
+
+/** The facilities whose name, type, floor, status or placement holds every word of the query. Order is kept. */
+export function filterFacilities(facilities, query = '') {
+    return facilities.filter((facility) => holdsEvery([facility.name, describeFacility(facility), facility.node_code].filter(Boolean).join(' '), query));
+}
+
+/**
+ * The options of a node's Facility selector: None, then the facilities of
+ * the node's floor by name. One placed at another node says so, as choosing
+ * it moves it here. The facility linked to this node stays listed.
+ *
+ * @returns {{value: string, label: string}[]}
+ */
+export function facilityChoices(facilities, floorCode, nodeCode) {
+    const options = [{ value: '', label: 'None' }];
+    const byName = [...facilities].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+    for (const facility of byName) {
+        const here = facility.node_code === nodeCode;
+        if (!here && facility.floor_code !== floorCode) continue;
+        const elsewhere = !here && facility.placement === 'placed' ? ` (now at ${facility.node_code})` : '';
+        options.push({ value: facility.facility_id, label: `${facility.name}, ${facility.facility_type.replaceAll('_', ' ')}${elsewhere}` });
+    }
+    return options;
 }

@@ -34,7 +34,11 @@ class ApiKey extends Model
         'annotations:write' => 'Create, change and delete signs and advertisements',
         'graph:write' => 'Close and reopen walkways of published maps',
         'shops:sync' => 'Attach the shops of its mall to its maps, assign them to shop entrances and keep their names and opening hours in step (nothing else: no moving entrances, no walkways, no signs)',
+        'facilities:sync' => 'List the facilities of its mall on the maps it edits and keep their names, types, floors and status in step (nothing else: placing them on a node is done in the 3D editor)',
     ];
+
+    /** Abilities that act for one Smart Mall app mall, so the key must name it (D-032, D-033). */
+    public const MALL_ABILITIES = ['shops:sync', 'facilities:sync'];
 
     /** The pattern of a Smart Mall app mall or shop id. */
     public const ID_PATTERN = '[A-Za-z0-9][A-Za-z0-9_.:\-]{0,63}';

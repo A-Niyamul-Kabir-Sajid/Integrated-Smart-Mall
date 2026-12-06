@@ -123,6 +123,18 @@ interface MapServiceGateway
     public function registerShop(string $mallId, string $shopId, array $details): array;
 
     /**
+     * Registers a facility (ISM-94, D-033): sends its details and lists it on every map of the
+     * mall's key whose directory the mall edits, except maps it was detached from on purpose.
+     * Safe to repeat. Placing it on a node is done in the map service's 3D editor only.
+     *
+     * @param  array{name: string, facility_type: string, floor_code: string, is_accessible: bool, status: string, location_note: string|null, version: int}  $details
+     * @return array{details: string, maps: list<string>, attached: list<string>, skipped: list<array{map_id: string, reason: string}>}
+     *
+     * @throws MapServiceUnavailable reason missing_ability (403) when the key has no facilities:sync, no_mall (403)
+     */
+    public function registerFacility(string $mallId, string $facilityId, array $details): array;
+
+    /**
      * Attaches a shop to a map with its current details; safe to repeat. It also undoes an
      * earlier detach from that map, so registering reaches it again.
      *

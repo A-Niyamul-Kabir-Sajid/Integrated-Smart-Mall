@@ -43,20 +43,20 @@ Legend: `[x]` done · `[>]` in progress · `[ ]` not started · `[!]` blocked.
 - [x] 2.6 Commit `ISM-197 feat(maps): ...`
 
 ### Slice 3 (ISM-94, map service): facility API, ability and editor link
-- [ ] 3.1 Migrations `map_facilities`, `map_facility_attachments`, `map_facility_links`
-- [ ] 3.2 Ability `facilities:sync` (`ApiKey::ABILITIES`, API keys page, `api-key:create --ability`); never given to existing keys
-- [ ] 3.3 `FacilityDirectory` service plus API: list, register or update, explicit attach, detach
-- [ ] 3.4 3D editor: list the registered facilities (placed, not placed, moved); link to or unlink from a node (administrator session)
-- [ ] 3.5 Routing: `facility-id:<id>`; linked facilities in `facility:` and `facility-type:`; moved ones are not destinations
-- [ ] 3.6 Tests: API, authorisation, same name twice, rename, floor moved, unlink keeps the graph, imported anchors unchanged
-- [ ] 3.7 API docs and README
+- [x] 3.1 Migrations `map_facilities`, `map_facility_attachments`, `map_facility_links`
+- [x] 3.2 Ability `facilities:sync` (`ApiKey::ABILITIES`, API keys page, `api-key:create --ability`); never given to existing keys
+- [x] 3.3 `FacilityDirectory` service plus API: list, register or update, explicit attach, detach
+- [x] 3.4 3D editor: list the registered facilities (placed, not placed, moved); link to or unlink from a node (administrator session)
+- [x] 3.5 Routing: `facility-id:<id>`; linked facilities in `facility:` and `facility-type:`; moved ones are not destinations
+- [x] 3.6 Tests: API, authorisation, same name twice, rename, floor moved, unlink keeps the graph, imported anchors unchanged
+- [x] 3.7 API docs and README
 
 ### Slice 4 (ISM-94, Smart Mall app): facility sync
-- [ ] 4.1 Migration: `facilities.directory_version`
-- [ ] 4.2 `FacilityService` writes in transactions, raises the version, dispatches `FacilityDirectoryChanged` after commit
-- [ ] 4.3 Listener `SyncFacilityToMapService`, gateway methods, `maps:register --only=facilities`
-- [ ] 4.4 Tests (facility admin, finder, sync)
-- [ ] 4.5 Manual guide [18_facility_finder_and_admin.md](../guide/TestByYourself/18_facility_finder_and_admin.md) extended
+- [x] 4.1 Migration: `facilities.directory_version`
+- [x] 4.2 `FacilityService` writes in transactions, raises the version, dispatches `FacilityDirectoryChanged` after commit
+- [x] 4.3 Listener `SyncFacilityToMapService`, gateway methods, `maps:register --only=facilities`
+- [x] 4.4 Tests (facility admin, finder, sync)
+- [x] 4.5 Manual guide [18_facility_finder_and_admin.md](../guide/TestByYourself/18_facility_finder_and_admin.md) extended
 - [ ] 4.6 Commit `ISM-94 feat(...): ...`
 
 ### Slice 5 (ISM-198, map service): ad and sign content, placed in the editor
@@ -85,7 +85,7 @@ Legend: `[x]` done · `[>]` in progress · `[ ]` not started · `[!]` blocked.
 ### Queued after this work (user request, 2026-12-06)
 - [ ] Q1 Put the map service's demo maps in the repository so a teammate sees the same demo data. The user chose "commit demo maps to the repo" over a shared zip or exposing this PC. **Blocked until decided:** a Jira key, and either Git LFS or a smaller demo map (the map files are about 146 MB; the map database is 640 KB). The demo has 4 maps, 47 signs, QR codes and 3 keys. Keys must never be committed.
 
-**Current step:** Slice 3. **Next:** Slice 4. **Blockers:** none for slices 1 to 7; Q1 needs the decisions listed above.
+**Current step:** Slice 4. **Next:** Slice 5. **Blockers:** none for slices 1 to 7; Q1 needs the decisions listed above.
 
 ---
 
@@ -323,3 +323,9 @@ The checklist in section 1 is the order. For each slice:
 | 2026-12-07 | `php artisan test --compact tests/Feature/Modules/MapsNavigation/ShopSyncTest.php` | 16 passed (9 new: approve, reject, activate, rollback, rename before a map, outage and duplicate, view-only key, backfill twice, backfill refusals) |
 | 2026-12-07 | `php artisan test --compact` (Smart Mall app, full suite) | 1313 passed, 3 skipped |
 | 2026-12-07 | `python DOCS/maintenance/validate_docs.py` | PASS |
+| 2026-12-07 | map-service `php artisan test --compact tests/Feature/FacilitySyncApiTest.php` | 9 passed: register, repeat, stale version, another mall's key, view-only key, editor link and unlink, wrong floor, floor moved, closed and archived as destinations |
+| 2026-12-07 | map-service `php artisan test --compact` (full suite, slices 1 to 3) | 318 passed, 2620 assertions |
+| 2026-12-07 | map-service `node --test tests/js/<file>` (each of the 11 files) | 77 passed, 0 failed (2 new facility list cases) |
+| 2026-12-07 | `php artisan test --compact tests/Feature/Modules/MapsNavigation/FacilitySyncTest.php` | 7 passed: create, each change versioned, admin page, rollback, queue and no key, outage and refusals, backfill twice |
+| 2026-12-07 | `php artisan test --compact` (Smart Mall app, full suite, slices 1 to 4) | 1320 passed, 3 skipped |
+| 2026-12-07 | `vendor/bin/pint --dirty` in both apps; `python DOCS/maintenance/validate_docs.py` | passed; PASS |
