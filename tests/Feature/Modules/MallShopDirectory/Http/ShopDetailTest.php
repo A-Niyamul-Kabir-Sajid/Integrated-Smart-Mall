@@ -8,6 +8,7 @@ use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\MallShopDirectory\Models\ShopCategory;
 use App\Modules\MallShopDirectory\Models\ShopUnit;
 use App\Modules\MallShopDirectory\Services\ShopService;
+use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Date;
 use Tests\TestCase;
@@ -65,6 +66,21 @@ class ShopDetailTest extends TestCase
             ->assertSee('Closed')
             ->assertSee('Location not published')
             ->assertDontSee('tel:', false);
+    }
+
+    public function test_location_contact_hours_and_directions_icons_have_compact_dimensions(): void
+    {
+        $shop = Shop::factory()->for($this->mall)->create(['contact_phone' => '+8801700000012']);
+
+        $response = $this->get($this->url($shop->slug))->assertOk();
+        $page = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
+        $icons = $page->querySelectorAll('main dl svg, #hours-heading svg, #directions-heading svg');
+
+        $this->assertCount(4, $icons);
+        foreach ($icons as $icon) {
+            $this->assertSame('1.25rem', $icon->getAttribute('width'));
+            $this->assertSame('1.25rem', $icon->getAttribute('height'));
+        }
     }
 
     public function test_drafts_unknown_slugs_and_shops_of_another_mall_are_not_found(): void
