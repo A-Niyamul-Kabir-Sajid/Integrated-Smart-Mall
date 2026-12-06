@@ -11,6 +11,7 @@ use App\Modules\ChatbotRag\Models\Conversation;
 use App\Modules\ChatbotRag\Models\MessageCitation;
 use App\Modules\ChatbotRag\Models\MessageRecommendation;
 use App\Modules\MallShopDirectory\Models\Mall;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -71,7 +72,7 @@ class ConversationService
             'user_id' => $user?->getKey(),
             'access_scope' => $scope,
             'created_at' => now(),
-            'expires_at' => now()->addDays(max(1, (int) config($user === null ? 'assistant.retention_days.guest' : 'assistant.retention_days.account'))),
+            'expires_at' => $this->newConversationExpiry($user),
         ]);
 
         $session->put($this->sessionKey((string) $mall->getKey(), $scope), $conversation->getKey());
@@ -79,14 +80,32 @@ class ConversationService
         return $conversation;
     }
 
+    public function newConversationExpiry(?User $user): CarbonInterface
+    {
+        return now()->addDays(max(1, (int) config($user === null ? 'assistant.retention_days.guest' : 'assistant.retention_days.account')));
+    }
+
+    public function answerForSubmission(Conversation $conversation, string $submissionId): ?ChatMessage
+    {
+        return ChatMessage::query()->where('conversation_id', $conversation->getKey())
+            ->where('role', MessageRole::Assistant->value)
+            ->where('meta->submission_id', $submissionId)
+            ->first();
+    }
+
     /**
      * Appends the question and its answer, with the chunks the answer cites and the listings it
      * recommends, in one transaction.
      */
-    public function record(Conversation $conversation, AssistantReplyData $reply): ChatMessage
+    public function record(Conversation $conversation, AssistantReplyData $reply, ?string $submissionId = null): ChatMessage
     {
-        return DB::transaction(function () use ($conversation, $reply): ChatMessage {
+        return DB::transaction(function () use ($conversation, $reply, $submissionId): ChatMessage {
             Conversation::query()->whereKey($conversation->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($submissionId !== null && ($existing = $this->answerForSubmission($conversation, $submissionId)) !== null) {
+                return $existing;
+            }
+
             $next = ChatMessage::query()->where('conversation_id', $conversation->getKey())->count();
 
             ChatMessage::query()->create([
@@ -103,7 +122,7 @@ class ConversationService
                 'role' => MessageRole::Assistant,
                 'content' => $reply->text,
                 'model_label' => $reply->modelLabel,
-                'meta' => $reply->meta,
+                'meta' => $submissionId === null ? $reply->meta : [...$reply->meta, 'submission_id' => $submissionId],
                 'created_at' => now(),
             ]);
 

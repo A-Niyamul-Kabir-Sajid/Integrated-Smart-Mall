@@ -239,6 +239,8 @@ class MallMapPageTest extends TestCase
             ->assertSee(route('shops.show', ['publicMall' => 'demo-mall', 'publicShop' => $shop->slug]), false)
             ->assertSee('data-floor="G" aria-pressed="true"', false)
             ->assertSee('data-floor="B1" aria-pressed="false"', false)
+            ->assertSee('data-floor-missing hidden', false)
+            ->assertSee("type === 'ism-map:ready'", false)
             ->assertSeeInOrder(['Facilities', 'Washrooms', 'Parking', '2 zones · 140 spaces'])
             ->assertSee(e(route('maps.show', ['publicMall' => 'demo-mall', 'to' => 'facility-type:toilet'])), false);
     }
@@ -271,5 +273,26 @@ class MallMapPageTest extends TestCase
             ->assertDontSee('<iframe', false)
             ->assertSee('Gadget Hub')
             ->assertSee('Basement Parking');
+    }
+
+    public function test_without_the_map_each_floor_opens_its_shops_or_its_parking(): void
+    {
+        Http::fake(['map-service.test/*' => Http::response(['message' => 'Down'], 500)]);
+        $this->directoryAroundTheMap();
+        Floor::factory()->create(['mall_id' => $this->mall->getKey(), 'code' => 'F2', 'name' => 'Second Floor', 'sort_order' => 2]);
+
+        $this->get(route('maps.show', ['publicMall' => 'demo-mall']))
+            ->assertStatus(503)
+            ->assertDontSee('data-floor="', false)
+            ->assertSeeInOrder([
+                'id="map-floors-heading"',
+                'Second Floor',
+                'No shops on this floor yet',
+                'href="'.route('shops.index', ['publicMall' => 'demo-mall', 'floor' => 'G']).'"',
+                'Ground Floor',
+                'href="'.route('facilities.index', ['publicMall' => 'demo-mall']).'#parking"',
+                'Basement Parking',
+            ], false)
+            ->assertDontSee('href="'.route('shops.index', ['publicMall' => 'demo-mall', 'floor' => 'F2']).'"', false);
     }
 }

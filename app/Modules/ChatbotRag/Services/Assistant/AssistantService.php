@@ -68,11 +68,18 @@ class AssistantService
     /**
      * Answers the question and stores question and answer in the conversation.
      */
-    public function ask(Conversation $conversation, Mall $mall, ?User $user, string $message): ChatMessage
+    public function ask(Conversation $conversation, Mall $mall, ?User $user, string $message, ?string $submissionId = null): ChatMessage
     {
+        if ($submissionId !== null && ($existing = $this->conversations->answerForSubmission($conversation, $submissionId)) !== null) {
+            return $existing;
+        }
+
         $reply = $this->respond($mall, $conversation->access_scope, $user, $message);
-        $answer = $this->conversations->record($conversation, $reply);
-        $this->log->record($mall, $conversation->access_scope, $reply);
+        $answer = $this->conversations->record($conversation, $reply, $submissionId);
+
+        if ($answer->wasRecentlyCreated) {
+            $this->log->record($mall, $conversation->access_scope, $reply);
+        }
 
         return $answer;
     }

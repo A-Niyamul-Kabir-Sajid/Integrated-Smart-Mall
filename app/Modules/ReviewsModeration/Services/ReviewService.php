@@ -192,7 +192,13 @@ class ReviewService
 
     private function bindVerification(User $author, Review $review, #[SensitiveParameter] string $purchaseCode): void
     {
-        if (ReviewVerification::query()->whereKey($review->getKey())->exists()) {
+        $existing = ReviewVerification::query()->find($review->getKey());
+
+        if ($existing !== null && $existing->revoked_at !== null) {
+            throw new BusinessRuleViolation('review.verification_revoked', __('The verified-purchase badge of this review was removed, so it cannot be verified again.'));
+        }
+
+        if ($existing !== null) {
             throw new BusinessRuleViolation('review.already_verified', __('This review is already verified.'));
         }
 

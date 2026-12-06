@@ -11,6 +11,7 @@ use App\Modules\ChatbotRag\Services\Assistant\ConversationService;
 use App\Modules\MallShopDirectory\Models\Mall;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 /**
@@ -29,8 +30,8 @@ class CustomerAssistantController extends Controller
             'mall' => $publicMall,
             'messages' => $presenter->present($conversation, $publicMall, AccessScope::Public),
             'hasConversation' => $conversation !== null,
-            'keptUntil' => $conversation?->expires_at->timezone($publicMall->timezone),
-            'usesModel' => config('assistant.driver') !== 'template' && filled(config('services.gemini.key')),
+            'keptUntil' => ($conversation?->expires_at ?? $this->conversations->newConversationExpiry($request->user()))->timezone($publicMall->timezone),
+            'submissionId' => (string) Str::uuid(),
             'suggestions' => [
                 __('Where can I get a cold drink?'),
                 __('Which shops are open now?'),
@@ -43,7 +44,7 @@ class CustomerAssistantController extends Controller
     public function store(AskAssistantRequest $request, Mall $publicMall, AssistantService $assistant): RedirectResponse
     {
         $conversation = $this->conversations->currentOrNew($publicMall, AccessScope::Public, $request->user(), $request->session());
-        $assistant->ask($conversation, $publicMall, $request->user(), $request->validated('message'));
+        $assistant->ask($conversation, $publicMall, $request->user(), $request->validated('message'), $request->validated('submission_id'));
 
         return redirect()->to(route('assistant.show', ['publicMall' => $publicMall->slug]).'#latest');
     }

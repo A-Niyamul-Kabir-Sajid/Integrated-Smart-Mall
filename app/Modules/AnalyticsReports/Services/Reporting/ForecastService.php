@@ -29,9 +29,9 @@ use Throwable;
  *     days before it) gives every candidate a mean absolute error; the candidate with the lowest wins.
  *  4. All four are then scored once on the hold-out (MAE, RMSE, sMAPE, MASE, bias), and the verdict compares the
  *     winner with the best baseline there.
- *  5. The winner is refitted on all days and forecasts the next 14 days with an 80% interval: the exact
- *     regression prediction interval for ordinary least squares, otherwise plus or minus 1.28 times the
- *     hold-out RMSE (an empirical interval).
+ *  5. The winner is refitted on all days and forecasts the next 14 days with an 80% interval. For the regression it is
+ *     the regression prediction interval: exact for ordinary least squares (penalty 0), an approximation when a ridge
+ *     penalty was chosen. For the other methods it is plus or minus 1.28 times the hold-out RMSE (an empirical interval).
  * Nothing is random, so the same history always gives the same numbers (the run id).
  */
 class ForecastService
