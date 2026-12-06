@@ -31,12 +31,64 @@ use Illuminate\Support\Facades\DB;
  */
 class ShopDirectory
 {
-    public function __construct(private Availability $availability, private EntranceShops $entranceShops) {}
+    public function __construct(private Availability $availability, private EntranceShops $entranceShops, private ContentDetachments $detachments) {}
+
+    /**
+     * Register a mall's shop (D-033): take its details (versioned) and attach
+     * it to every map the mall edits among $mapIds, except the maps it was
+     * detached from on purpose. Safe to repeat. A stale update (older than
+     * the copy) attaches it nowhere, so a late registration of a shop that
+     * was suspended since never puts it on a new map.
+     *
+     * @param  array{name: string, codes: list<string>|null, schedule: array<string, mixed>|null, timezone: string}  $details
+     * @param  list<string>|null  $mapIds  the maps the key reaches; null for every map
+     * @return array{shop: MapShop, details: 'created'|'updated'|'unchanged'|'stale', maps: list<string>, attached: list<string>, skipped: list<array{map_id: string, reason: string}>}
+     */
+    public function register(string $mallId, string $shopId, array $details, int $version, ?array $mapIds): array
+    {
+        return DB::transaction(function () use ($mallId, $shopId, $details, $version, $mapIds): array {
+            [$shop, $status] = $this->take($mallId, $shopId, $details, $version);
+            $attached = [];
+            $skipped = [];
+            if ($status !== 'stale') {
+                $detached = $this->detachments->mapIds($mallId, ContentDetachments::SHOP, $shopId);
+                foreach ($this->designatedMapIds($mallId, $mapIds) as $mapId) {
+                    if (in_array($mapId, $detached, true)) {
+                        $skipped[] = ['map_id' => $mapId, 'reason' => 'detached'];
+
+                        continue;
+                    }
+                    $now = now();
+                    if (DB::table('map_shop_attachments')->insertOrIgnore(['mall_map_id' => $mapId, 'map_shop_id' => $shop->id, 'created_at' => $now, 'updated_at' => $now]) > 0) {
+                        $attached[] = $mapId;
+                    }
+                }
+            }
+
+            return ['shop' => $shop, 'details' => $status, 'maps' => $this->attachedMapIds($shop, $mapIds), 'attached' => $attached, 'skipped' => $skipped];
+        });
+    }
+
+    /**
+     * The maps among $mapIds (null: every map) whose directory the mall edits
+     * (D-033): only those receive its registered shops, facilities and ads.
+     * Being granted a map is not enough.
+     *
+     * @param  list<string>|null  $mapIds
+     * @return list<string>
+     */
+    public function designatedMapIds(string $mallId, ?array $mapIds): array
+    {
+        return MallMap::query()->where('shop_editor_mall_id', $mallId)
+            ->when($mapIds !== null, fn ($query) => $query->whereKey($mapIds))
+            ->orderBy('created_at')->orderBy('id')->pluck('id')->all();
+    }
 
     /**
      * Attach a mall's shop to a map so its entrances can be assigned to it,
      * creating the local copy the first time. Details newer than the copy
-     * are taken. Safe to repeat.
+     * are taken. Safe to repeat. An explicit attach also undoes an earlier
+     * detach, so registering the shop reaches this map again.
      *
      * @param  array{name: string, codes: list<string>|null, schedule: array<string, mixed>|null, timezone: string}  $details
      * @return array{shop: MapShop, attached: bool, details: 'created'|'updated'|'unchanged'|'stale'}
@@ -48,6 +100,7 @@ class ShopDirectory
         return DB::transaction(function () use ($map, $mallId, $shopId, $details, $version): array {
             $this->takeEditor($map, $mallId);
             [$shop, $status] = $this->take($mallId, $shopId, $details, $version);
+            $this->detachments->clear($map, $mallId, ContentDetachments::SHOP, $shopId);
             $now = now();
             $attached = DB::table('map_shop_attachments')->insertOrIgnore([
                 'mall_map_id' => $map->id,
@@ -112,6 +165,8 @@ class ShopDirectory
 
     /**
      * Detach a shop from a map. Refused while entrances are assigned to it.
+     * It stays off: registering it again skips this map until it is
+     * attached here explicitly.
      *
      * @return bool whether it was attached
      *
@@ -128,9 +183,19 @@ class ShopDirectory
             }
             // Links of nodes that are no longer entrances go with it.
             MapEntranceShop::query()->where('mall_map_id', $map->id)->where('map_shop_id', $shop->id)->delete();
+            $this->keepOff($map, $shop->mall_id, $shop->shop_id);
 
             return DB::table('map_shop_attachments')->where('mall_map_id', $map->id)->where('map_shop_id', $shop->id)->delete() > 0;
         });
+    }
+
+    /**
+     * Keep a shop off the map: registering it skips this map until it is
+     * attached here explicitly. Also for a shop not attached yet.
+     */
+    public function keepOff(MallMap $map, string $mallId, string $shopId): void
+    {
+        $this->detachments->record($map, $mallId, ContentDetachments::SHOP, $shopId);
     }
 
     /**
@@ -282,14 +347,16 @@ class ShopDirectory
 
     /**
      * A new version of a mall's map keeps the shops attached to the version
-     * it is made from, its shop editor, and the assignments of the entrances
-     * it still has.
+     * it is made from, its shop editor (so it stays the mall's designated
+     * map), what was detached on purpose, and the assignments of the
+     * entrances it still has.
      */
     public function copyInto(MallMap $from, MallMap $to): void
     {
         if ($to->shop_editor_mall_id === null && $from->shop_editor_mall_id !== null) {
             $this->setEditor($to, $from->shop_editor_mall_id);
         }
+        $this->detachments->copyInto($from, $to);
         $now = now();
         foreach (DB::table('map_shop_attachments')->where('mall_map_id', $from->id)->pluck('map_shop_id') as $shopId) {
             DB::table('map_shop_attachments')->insertOrIgnore(['mall_map_id' => $to->id, 'map_shop_id' => $shopId, 'created_at' => $now, 'updated_at' => $now]);

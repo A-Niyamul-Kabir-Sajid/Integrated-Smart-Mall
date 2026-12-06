@@ -72,6 +72,7 @@
         <tr><td><span class="method">GET</span><code>/maps/{map}/entrances</code></td><td><code>shops:sync</code></td><td>Every shop entrance of the map and the shop it is assigned to</td></tr>
         <tr><td><span class="method">PUT DELETE</span><code>/maps/{map}/shops/{shopId}</code></td><td><code>shops:sync</code></td><td>Attach a shop (201 the first time, 200 after) or detach it (204; 409 while entrances are assigned)</td></tr>
         <tr><td><span class="method">PUT DELETE</span><code>/maps/{map}/entrances/{node}/shop</code></td><td><code>shops:sync</code></td><td>Assign an entrance to an attached shop, or clear it</td></tr>
+        <tr><td><span class="method">PUT</span><code>/shops/{shopId}</code></td><td><code>shops:sync</code></td><td>Register a shop: its details, attached to every map of the key that its mall edits, except maps it was detached from (safe to repeat)</td></tr>
         <tr><td><span class="method">PATCH</span><code>/shops/{shopId}</code></td><td><code>shops:sync</code></td><td>New name, codes and opening schedule for every map of the key where the shop is attached</td></tr>
     </tbody>
 </x-scroll-table>
@@ -187,7 +188,10 @@ window.addEventListener('message', (event) => {
 
 <h2 id="shops">Shops (shops:sync)</h2>
 <p>The Smart Mall app owns each shop: its stable id within its mall, its name, its codes and its opening schedule. The map service owns where the entrances are, their walkways and which entrance belongs to which shop. A key with <code>shops:sync</code> serves one mall, named by the app's stable mall id on the API keys page; it sends only that mall's shops and only on the maps given to it. One mall edits a map's shop list: the first to change it, or the one an administrator chose with <b>Set shop editor</b> on the Maps page. Every other key given the map only views the shops; the editor attaches its own shops and assigns, clears and detaches any shop of the list. It cannot move entrances, change walkways or touch signs, and <code>maps:read</code>, <code>annotations:write</code> and <code>graph:write</code> do not include it. Names and codes are never used to match a shop to a door.</p>
-<pre><code>PUT {{ $base }}/maps/{map}/shops/5f1c2a77-…        attach (safe to repeat)
+<pre><code>PUT {{ $base }}/shops/5f1c2a77-…                   register: attach to every map the mall edits (safe to repeat)
+→ {"data": {…}, "details": "created", "maps": ["60c6efd9-…"], "attached": ["60c6efd9-…"], "skipped": []}
+
+PUT {{ $base }}/maps/{map}/shops/5f1c2a77-…        attach to this map (safe to repeat)
 {"name": "Tech Galaxy", "codes": ["G-07"], "timezone": "Asia/Dhaka", "version": 12,
  "schedule": {"type": "daily", "intervals": [{"opens": "10:00", "closes": "14:00"}, {"opens": "16:00", "closes": "22:00"}]}}
 
@@ -196,6 +200,7 @@ PUT {{ $base }}/maps/{map}/entrances/E-G-101/shop    {"shop_id": "5f1c2a77-…"}
 DELETE {{ $base }}/maps/{map}/entrances/E-G-101/shop  clear; the entrance and its walkways stay
 DELETE {{ $base }}/maps/{map}/shops/5f1c2a77-…      detach; 409 with "entrances" while any are assigned</code></pre>
 <ul>
+    <li><b>Register.</b> <code>PUT /shops/{shopId}</code> saves the details and attaches the shop to every map of the key whose shop list its mall edits. Being granted a map is not enough: a map nobody edits yet, or one another mall edits, receives nothing, and <code>maps</code> is empty until an administrator sets the mall as the map's editor (send it again then). A shop detached from a map on purpose is not attached there again (<code>"skipped": [{"map_id": …, "reason": "detached"}]</code>) until it is attached to that map explicitly; a new version of the map keeps it off too. A <code>stale</code> registration attaches it nowhere.</li>
     <li><b>Version.</b> Send a number that grows with every change of the shop. A repeat of the same version answers <code>"details": "unchanged"</code>; an older version that arrives late answers <code>"stale"</code> and changes nothing. Updating never attaches the shop to another map.</li>
     <li><b>Schedule.</b> Always the full schedule, in the same format as door and sign hours: <code>{"type": "always"}</code>, <code>once</code> (<code>start</code>, <code>end</code> as <code>2026-12-10T09:00</code>), <code>daily</code> (<code>opens</code>, <code>closes</code>), <code>weekly</code> (<code>days</code> 0 Sunday … 6 Saturday, <code>opens</code>, <code>closes</code>) or <code>per_day</code> (<code>hours</code> by day). A day may give up to four <code>intervals</code> instead of one opens and closes; they must not overlap. A closing time before the opening time runs past midnight into the next day, must be the day's last interval and must end before the next day's first one. <code>null</code> means the shop has no opening hours: it is closed. Times are wall-clock times in <code>timezone</code>. A weekly day off is a day without hours; a closure on one date is sent as <code>null</code> while the mall has the shop suspended.</li>
     <li><b>Doors.</b> A shop may have several entrances and several main doors. <code>shop:&lt;id&gt;</code> and <code>unit:&lt;code&gt;</code> stand for all of them; a route goes to whichever is nearest from the start.</li>

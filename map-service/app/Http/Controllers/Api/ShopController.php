@@ -70,6 +70,27 @@ class ShopController extends Controller
     }
 
     /**
+     * Register a shop (D-033): its details, and an attach to every map of
+     * this key that its mall edits, except maps it was detached from on
+     * purpose. Safe to repeat; maps is empty while the mall edits no map.
+     */
+    public function register(Request $request, string $shopId): JsonResponse
+    {
+        $mallId = $this->mallOf($request);
+        [$details, $version] = $this->details($request);
+        $key = $this->key($request);
+        $result = $this->shops->register($mallId, $shopId, $details, $version, $key->reachesEveryMap() ? null : $key->grantedMapIds());
+
+        return response()->json([
+            'data' => $this->shops->present($result['shop']),
+            'details' => $result['details'],
+            'maps' => $result['maps'],
+            'attached' => $result['attached'],
+            'skipped' => $result['skipped'],
+        ]);
+    }
+
+    /**
      * New name, codes and hours of a shop for every map of this key it is
      * attached to. It is attached to no new map.
      */
@@ -92,7 +113,8 @@ class ShopController extends Controller
 
     /**
      * Detach a shop of the list from the map. Refused (409) while entrances
-     * are assigned to it; the answer names them.
+     * are assigned to it; the answer names them. It stays off the map:
+     * registering it again skips this map until it is attached here.
      */
     public function detach(Request $request, MallMap $mallMap, string $shopId): JsonResponse|Response
     {
@@ -104,6 +126,8 @@ class ShopController extends Controller
                 $shop = $this->shops->attachedShop($mallMap, $shopId);
                 if ($shop !== null) {
                     $this->shops->detach($mallMap, $shop);
+                } else {
+                    $this->shops->keepOff($mallMap, $mallId, $shopId);
                 }
             });
         } catch (ShopSyncRefused $refused) {

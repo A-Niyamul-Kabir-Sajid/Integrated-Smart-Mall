@@ -111,7 +111,20 @@ interface MapServiceGateway
     public function syncShop(string $mallId, string $shopId, array $details): array;
 
     /**
-     * Attaches a shop to a map with its current details; safe to repeat.
+     * Registers a shop (D-033): sends its details and attaches it to every map of the mall's
+     * key whose shop list the mall edits, except maps it was detached from on purpose. Safe to
+     * repeat; maps is empty while the mall edits no map, and a stale version attaches nowhere.
+     *
+     * @param  array{name: string, codes: list<string>, schedule: array<string, mixed>|null, timezone: string, version: int}  $details
+     * @return array{details: string, maps: list<string>, attached: list<string>, skipped: list<array{map_id: string, reason: string}>}
+     *
+     * @throws MapServiceUnavailable reason missing_ability (403) when the key only views, no_mall (403)
+     */
+    public function registerShop(string $mallId, string $shopId, array $details): array;
+
+    /**
+     * Attaches a shop to a map with its current details; safe to repeat. It also undoes an
+     * earlier detach from that map, so registering reaches it again.
      *
      * @param  array{name: string, codes: list<string>, schedule: array<string, mixed>|null, timezone: string, version: int}  $details
      * @return array{attached: bool, details: string, shop: array<string, mixed>}
@@ -121,7 +134,8 @@ interface MapServiceGateway
     public function attachShop(string $mallId, string $mapId, string $shopId, array $details): array;
 
     /**
-     * Detaches a shop from a map; nothing happens when it is not attached.
+     * Detaches a shop from a map; nothing happens when it is not attached. It stays off that
+     * map: registering it skips the map until it is attached there again.
      *
      * @throws MapServiceUnavailable reason still_assigned (409) while entrances are assigned to it, not_editor (403)
      */

@@ -59,6 +59,6 @@ Reads go through `Contracts\DirectoryLookup` (bound to `Services\DirectoryLookup
 | `listedShopIds(mallId)` | Active and closed shops of the mall | ProductsCatalogue (public search scope) |
 | `floorsOf(mallId)` | Active floors in display order | MapsNavigation |
 | `locationsOf(shopId)` | Non-archived units with their floor loaded | MapsNavigation (entrances) |
-| `mapDetails(shopId)` | Mall id, name, current unit codes, schedule (null unless active), the mall's time zone, directory version | MapsNavigation (shop sync, ISM-197) |
+| `mapDetails(shopId)` | Mall id, name, current unit codes, schedule (null unless active), the mall's time zone, directory version, whether it is active | MapsNavigation (shop sync, ISM-197) |
 
 Writes go through `ShopService`, `MallService`, `FloorService` and `FacilityService` (which also finds customer-visible facilities by type, floor, step-free and open status). `ShopStatusChanged` is dispatched after commit whenever a shop changes status.

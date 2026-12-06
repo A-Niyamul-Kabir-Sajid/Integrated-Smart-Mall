@@ -2,28 +2,40 @@
 
 namespace Tests\Feature\Modules\MapsNavigation;
 
+use App\Modules\AccountsAccess\Enums\RoleCode;
+use App\Modules\AccountsAccess\Models\User;
+use App\Modules\AccountsAccess\Services\MembershipService;
+use App\Modules\MallOwnerAdmin\Services\TenantAdministrationService;
 use App\Modules\MallShopDirectory\Enums\ShopStatus;
 use App\Modules\MallShopDirectory\Events\ShopDirectoryChanged;
 use App\Modules\MallShopDirectory\Models\Floor;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Models\Shop;
+use App\Modules\MallShopDirectory\Models\ShopCategory;
 use App\Modules\MallShopDirectory\Models\ShopUnit;
 use App\Modules\MallShopDirectory\Services\ShopService;
 use App\Modules\MapsNavigation\Contracts\MapServiceGateway;
 use App\Modules\MapsNavigation\Contracts\MapServiceUnavailable;
 use App\Modules\MapsNavigation\Listeners\SyncShopToMapService;
+use App\Modules\ShopOwnerOperations\Services\ShopApplicationService;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Events\CallQueuedListener;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
  * ISM-197, D-032: shop changes in the Smart Mall app reach the map service
  * after they commit, through a queued, retried listener that is safe to
  * repeat; shop calls use only the shop's own mall's key (MAP_SERVICE_KEYS),
- * and a mall whose key only views sends nothing.
+ * and a mall whose key only views sends nothing. An active shop is
+ * registered (D-033), so the map service attaches it to the maps its mall
+ * edits; maps:register sends the existing ones and is safe to run again.
  */
 class ShopSyncTest extends TestCase
 {
@@ -55,9 +67,201 @@ class ShopSyncTest extends TestCase
         ]]);
     }
 
+    /**
+     * The last shop sent: registered (PUT, an active shop) or updated (PATCH, any other).
+     */
     private function sentShop(): ?Request
     {
-        return Http::recorded(fn (Request $request): bool => $request->method() === 'PATCH')->last()[0] ?? null;
+        return Http::recorded(fn (Request $request): bool => in_array($request->method(), ['PUT', 'PATCH'], true) && str_contains($request->url(), '/api/v1/shops/'))->last()[0] ?? null;
+    }
+
+    /**
+     * Registrations sent (PUT /api/v1/shops/{id}).
+     *
+     * @return list<Request>
+     */
+    private function registrations(): array
+    {
+        return Http::recorded(fn (Request $request): bool => $request->method() === 'PUT' && str_contains($request->url(), '/api/v1/shops/'))
+            ->map(fn (array $pair): Request => $pair[0])->values()->all();
+    }
+
+    private function mallAdmin(): User
+    {
+        $admin = User::factory()->create();
+        app(MembershipService::class)->grantMallRole($admin, $this->mall, RoleCode::MallAdmin);
+
+        return $admin;
+    }
+
+    /**
+     * The map service's answer to a registration.
+     *
+     * @param  list<string>  $maps
+     * @param  list<string>  $attached
+     */
+    private function registered(array $maps = ['map-1'], array $attached = ['map-1'], string $details = 'created'): PromiseInterface
+    {
+        return Http::response(['data' => [], 'details' => $details, 'maps' => $maps, 'attached' => $attached, 'skipped' => []]);
+    }
+
+    public function test_approving_a_shop_registers_it_once_after_the_commit_and_a_pending_one_sends_nothing(): void
+    {
+        Http::fake(['map-service.test/api/v1/shops/*' => $this->registered()]);
+        $category = ShopCategory::factory()->create();
+        $applications = app(ShopApplicationService::class);
+
+        $application = $applications->apply(User::factory()->create(), $this->mall, $category, ['name' => 'Corner Books']);
+        Http::assertNothingSent();
+
+        $applications->approve($this->mallAdmin(), $application);
+
+        $this->assertCount(1, $this->registrations());
+        $request = $this->registrations()[0];
+        $this->assertSame('http://map-service.test/api/v1/shops/'.$application->shop_id, $request->url());
+        $this->assertTrue($request->hasHeader('Authorization', 'Bearer '.self::MALL_KEY));
+        $this->assertSame('Corner Books', $request['name']);
+        $this->assertSame(Shop::query()->find($application->shop_id)->directory_version, $request['version']);
+        Http::assertSentCount(1);
+    }
+
+    public function test_a_rejected_application_is_never_registered(): void
+    {
+        Http::fake(['map-service.test/api/v1/shops/*' => Http::response(['message' => 'Not attached.', 'reason' => 'not_attached'], 404)]);
+        $applications = app(ShopApplicationService::class);
+        $application = $applications->apply(User::factory()->create(), $this->mall, ShopCategory::factory()->create(), ['name' => 'Corner Books']);
+
+        $applications->reject($this->mallAdmin(), $application, 'No unit free.');
+
+        // Only an update for maps it might already be on, with no hours; never a registration.
+        $this->assertSame([], $this->registrations());
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'PATCH' && $request['schedule'] === null);
+    }
+
+    public function test_the_mall_office_activating_a_shop_registers_it(): void
+    {
+        Http::fake(['map-service.test/api/v1/shops/*' => $this->registered()]);
+        Notification::fake();
+        $admin = $this->mallAdmin();
+        $draft = Shop::factory()->draft()->create(['mall_id' => $this->mall->getKey(), 'name' => 'Spice Route']);
+        app(MembershipService::class)->grantShopRole(User::factory()->create(), $draft, RoleCode::ShopOwner);
+
+        app(TenantAdministrationService::class)->activate($admin, $this->mall, $draft);
+
+        $this->assertCount(1, $this->registrations());
+        $this->assertSame('Spice Route', $this->registrations()[0]['name']);
+
+        // Suspending it later only updates it (closed, no hours) and registers nothing new.
+        app(ShopService::class)->changeStatus($draft->refresh(), ShopStatus::Closed, 'Renovation');
+        $this->assertCount(1, $this->registrations());
+        $this->assertNull($this->sentShop()['schedule']);
+    }
+
+    public function test_a_change_rolled_back_with_its_transaction_sends_nothing(): void
+    {
+        Http::fake();
+        $draft = Shop::factory()->draft()->create(['mall_id' => $this->mall->getKey()]);
+
+        try {
+            DB::transaction(function () use ($draft): void {
+                app(ShopService::class)->changeStatus($draft, ShopStatus::Active);
+
+                throw new RuntimeException('Something else in the approval failed.');
+            });
+        } catch (RuntimeException) {
+        }
+
+        Http::assertNothingSent();
+        $this->assertSame(ShopStatus::Draft, $draft->refresh()->status);
+    }
+
+    public function test_a_shop_renamed_before_any_map_is_connected_reaches_the_map_with_its_newest_name(): void
+    {
+        // No map is connected yet: the map service keeps the details and attaches the shop nowhere.
+        Http::fake(['map-service.test/api/v1/shops/*' => Http::sequence()
+            ->push(['data' => [], 'details' => 'updated', 'maps' => [], 'attached' => [], 'skipped' => []])
+            ->push(['data' => [], 'details' => 'unchanged', 'maps' => ['map-1'], 'attached' => ['map-1'], 'skipped' => []])]);
+
+        app(ShopService::class)->updateProfile($this->shop, ['name' => 'Aroma Coffee House']);
+        $this->assertSame(['Aroma Coffee House', 2], [$this->registrations()[0]['name'], $this->registrations()[0]['version']]);
+        $this->assertSame('Aroma Coffee House', $this->shop->refresh()->name);
+
+        // Once the map is connected, the backfill sends the same newest version and the shop is attached.
+        $this->artisan('maps:register', ['mall' => 'harbour-mall'])->expectsOutputToContain('attached to 1 map')->assertSuccessful();
+        $this->assertSame(['Aroma Coffee House', 2], [$this->registrations()[1]['name'], $this->registrations()[1]['version']]);
+    }
+
+    public function test_a_duplicate_delivery_and_an_outage_followed_by_a_retry_are_harmless(): void
+    {
+        $this->shop->forceFill(['directory_version' => 4])->save();
+        Http::fake(['map-service.test/api/v1/shops/*' => Http::sequence()
+            ->push(['message' => 'Down for maintenance.'], 503)
+            ->push(['data' => [], 'details' => 'created', 'maps' => ['map-1'], 'attached' => ['map-1'], 'skipped' => []])
+            ->push(['data' => [], 'details' => 'unchanged', 'maps' => ['map-1'], 'attached' => [], 'skipped' => []])]);
+        $event = new ShopDirectoryChanged($this->shop->getKey(), $this->mall->getKey(), 4);
+
+        try {
+            app(SyncShopToMapService::class)->handle($event);
+            $this->fail('An outage must be thrown so the queue retries the job.');
+        } catch (MapServiceUnavailable $error) {
+            $this->assertSame(503, $error->status);
+        }
+        // The retry, then the same event delivered twice.
+        foreach ([1, 2] as $delivery) {
+            $listener = app(SyncShopToMapService::class)->withFakeQueueInteractions();
+            $listener->handle($event);
+            $listener->assertNotFailed();
+        }
+
+        $this->assertCount(3, $this->registrations());
+        $this->assertSame([4, 4, 4], array_map(fn (Request $request): int => $request['version'], $this->registrations()));
+    }
+
+    public function test_a_key_that_only_views_registers_nothing_and_is_not_a_failure(): void
+    {
+        Http::fake(['map-service.test/api/v1/shops/*' => Http::response(['message' => 'This API key may not do this (needs shops:sync).', 'reason' => 'missing_ability', 'ability' => 'shops:sync'], 403)]);
+
+        $listener = app(SyncShopToMapService::class)->withFakeQueueInteractions();
+        $listener->handle(new ShopDirectoryChanged($this->shop->getKey(), $this->mall->getKey(), 1));
+        $listener->assertNotFailed();
+
+        $this->artisan('maps:register', ['mall' => 'harbour-mall'])->expectsOutputToContain('only views its map')->assertSuccessful();
+    }
+
+    public function test_the_backfill_registers_active_shops_and_is_safe_to_run_twice(): void
+    {
+        Shop::factory()->draft()->create(['mall_id' => $this->mall->getKey(), 'name' => 'Not Yet Open']);
+        Shop::factory()->closed()->create(['mall_id' => $this->mall->getKey(), 'name' => 'Closed For Now']);
+        Http::fake(['map-service.test/api/v1/shops/*' => Http::sequence()
+            ->push(['data' => [], 'details' => 'created', 'maps' => ['map-1'], 'attached' => ['map-1'], 'skipped' => []])
+            ->push(['data' => [], 'details' => 'unchanged', 'maps' => ['map-1'], 'attached' => [], 'skipped' => [['map_id' => 'map-2', 'reason' => 'detached']]])]);
+
+        $this->artisan('maps:register', ['mall' => 'harbour-mall'])
+            ->expectsOutputToContain('Mall “'.$this->mall->name.'”, id '.$this->mall->getKey())
+            ->expectsOutputToContain('| Cafe Aroma | '.$this->shop->getKey().' | attached to 1 map ')->assertSuccessful();
+        $this->artisan('maps:register', ['mall' => 'harbour-mall', '--only' => ['shops']])
+            ->expectsOutputToContain('already on 1 map; kept off 1 map it was detached from')->assertSuccessful();
+
+        // Only the active shop is registered; draft and closed ones are not, and the mall id is not sent.
+        $this->assertCount(2, $this->registrations());
+        $this->assertSame([$this->shop->getKey()], array_values(array_unique(array_map(fn (Request $request): string => basename($request->url()), $this->registrations()))));
+        Http::assertNotSent(fn (Request $request): bool => isset($request['mall_id']) || isset($request['active']));
+    }
+
+    public function test_the_backfill_explains_what_it_cannot_do(): void
+    {
+        Http::fake(['map-service.test/api/v1/shops/*' => Http::sequence()
+            ->push(['data' => [], 'details' => 'created', 'maps' => [], 'attached' => [], 'skipped' => []])
+            ->push(['message' => 'The API key is unknown, revoked or expired.'], 401)]);
+
+        $this->artisan('maps:register', ['mall' => 'harbour-mall'])->expectsOutputToContain('the mall edits no map yet (Set shop editor')->assertSuccessful();
+        $this->artisan('maps:register', ['mall' => 'harbour-mall'])->expectsOutputToContain('refused the API key')->assertFailed();
+        $this->artisan('maps:register', ['mall' => 'harbour-mall', '--only' => ['signs']])->expectsOutputToContain('Unknown kind signs')->assertFailed();
+        $this->artisan('maps:register', ['mall' => 'no-such-mall'])->expectsOutputToContain('No active mall')->assertFailed();
+
+        config(['services.map_service.mall_keys' => []]);
+        $this->artisan('maps:register', ['mall' => 'harbour-mall'])->expectsOutputToContain('no map service key of its own')->assertSuccessful();
+        Http::assertSentCount(2);
     }
 
     public function test_saved_hours_are_sent_with_the_malls_key_after_the_commit(): void

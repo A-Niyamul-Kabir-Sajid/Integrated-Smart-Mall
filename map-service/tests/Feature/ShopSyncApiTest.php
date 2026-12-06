@@ -20,7 +20,9 @@ use Tests\TestCase;
  * shops:sync ability. A key sends only its own mall's shops, only on the
  * maps granted to it; one mall edits a map's shop list and other malls only
  * view it; attaching, updating, assigning and detaching are separate;
- * versions make repeats and late older updates harmless.
+ * versions make repeats and late older updates harmless. Registering
+ * (D-033) attaches a shop only to the maps its mall edits, never to one it
+ * was detached from on purpose.
  */
 class ShopSyncApiTest extends TestCase
 {
@@ -261,6 +263,8 @@ class ShopSyncApiTest extends TestCase
 
     public function test_one_mall_edits_a_maps_shop_list_and_other_malls_only_view_it(): void
     {
+        // Inside the shop's hours, so the visitor map lists it whatever the time the suite runs.
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 12:00', 'Asia/Dhaka'));
         $this->attach()->assertCreated();
         $this->assign('E-G-101')->assertOk();
         $this->assertSame(self::MALL, $this->map->refresh()->shop_editor_mall_id);
@@ -353,6 +357,178 @@ class ShopSyncApiTest extends TestCase
         $this->withToken($this->key)->patchJson('/api/v1/shops/'.self::SHOP, $this->shop(3, ['schedule' => null]))->assertOk();
         $this->withToken($reader)->getJson('/api/v1/malls/demo-mall')->assertOk()->assertJsonPath('data.places.shops', []);
         $route('shop:'.self::SHOP)->assertUnprocessable()->assertJsonPath('reason', 'closed');
+    }
+
+    private function register(string $shopId = self::SHOP, array $body = [], ?string $key = null): TestResponse
+    {
+        return $this->withToken($key ?? $this->key)->putJson("/api/v1/shops/{$shopId}", $body + $this->shop());
+    }
+
+    /**
+     * Make the mall the editor of a map, as Set shop editor on the Maps page does.
+     */
+    private function designate(MallMap $map, string $mallId = self::MALL): void
+    {
+        $map->forceFill(['shop_editor_mall_id' => $mallId])->save();
+    }
+
+    public function test_registering_saves_the_shop_but_attaches_it_to_no_map_the_mall_does_not_edit(): void
+    {
+        // Granted the map, but nobody edits its shops yet: the grant alone is not enough.
+        $this->register()->assertOk()
+            ->assertJsonPath('details', 'created')->assertJsonPath('data.name', 'Tech Galaxy')->assertJsonPath('data.version', 1)
+            ->assertJsonPath('maps', [])->assertJsonPath('attached', [])->assertJsonPath('skipped', []);
+
+        $this->assertSame(1, MapShop::query()->count());
+        $this->assertSame(0, DB::table('map_shop_attachments')->count());
+        $this->assertNull($this->map->refresh()->shop_editor_mall_id);
+
+        // Nor does it attach to a map another mall edits.
+        $this->designate($this->map, self::OTHER_MALL);
+        $this->register(body: $this->shop(2))->assertOk()->assertJsonPath('details', 'updated')->assertJsonPath('maps', [])->assertJsonPath('attached', []);
+        $this->assertSame(0, DB::table('map_shop_attachments')->count());
+        $this->assertSame(self::OTHER_MALL, $this->map->refresh()->shop_editor_mall_id);
+    }
+
+    public function test_registering_attaches_the_shop_once_to_every_map_the_mall_edits(): void
+    {
+        $annex = $this->pilotMap('demo-mall-annex');
+        $notEdited = $this->pilotMap('demo-mall-north');
+        $key = $this->syncKey([$this->map->id, $annex->id, $notEdited->id]);
+        $this->designate($this->map);
+        $this->designate($annex);
+
+        $first = $this->register(key: $key)->assertOk()->assertJsonPath('details', 'created')->assertJsonPath('skipped', []);
+        $this->assertEqualsCanonicalizing([$this->map->id, $annex->id], $first->json('maps'));
+        $this->assertEqualsCanonicalizing([$this->map->id, $annex->id], $first->json('attached'));
+        // Repeating it changes nothing.
+        $again = $this->register(key: $key)->assertOk()->assertJsonPath('details', 'unchanged')->assertJsonPath('attached', []);
+        $this->assertEqualsCanonicalizing([$this->map->id, $annex->id], $again->json('maps'));
+        $this->assertSame(2, DB::table('map_shop_attachments')->count());
+
+        // Now it is in the map's shop list (not placed: no entrance yet) and is no visitor destination.
+        $this->withToken($key)->getJson("/api/v1/maps/{$this->map->id}/shops")->assertOk()
+            ->assertJsonPath('data.0.shop_id', self::SHOP)->assertJsonPath('data.0.entrances', []);
+        [, $reader] = $this->apiKey();
+        $this->withToken($reader)->getJson('/api/v1/malls/demo-mall/routes?'.http_build_query(['from' => 'node:G-C01', 'to' => 'shop:'.self::SHOP]))
+            ->assertUnprocessable()->assertJsonPath('reason', 'unknown_place');
+
+        // A newer registration updates the details on every map without attaching again.
+        $this->register(body: $this->shop(2, ['name' => 'Tech Galaxy Plus']), key: $key)->assertOk()
+            ->assertJsonPath('details', 'updated')->assertJsonPath('attached', [])->assertJsonPath('data.name', 'Tech Galaxy Plus');
+        $this->assertSame(2, DB::table('map_shop_attachments')->count());
+    }
+
+    public function test_a_map_designated_later_receives_the_shop_on_the_next_registration(): void
+    {
+        $this->register()->assertOk()->assertJsonPath('maps', []);
+
+        // An administrator makes the mall the map's editor; sending the same version again (a backfill) attaches it.
+        $this->actingAs(User::factory()->create());
+        $this->patch(route('admin.maps.shop-editor', $this->map), ['shop_editor_mall_id' => self::MALL])->assertRedirect();
+        $this->register()->assertOk()->assertJsonPath('details', 'unchanged')->assertJsonPath('attached', [$this->map->id]);
+        $this->register()->assertOk()->assertJsonPath('attached', [])->assertJsonPath('maps', [$this->map->id]);
+        $this->assertSame(1, DB::table('map_shop_attachments')->count());
+    }
+
+    public function test_after_a_handover_the_old_malls_registrations_no_longer_reach_the_map(): void
+    {
+        $this->designate($this->map);
+        $this->register()->assertOk()->assertJsonPath('attached', [$this->map->id]);
+
+        $this->actingAs(User::factory()->create());
+        $this->patch(route('admin.maps.shop-editor', $this->map), ['shop_editor_mall_id' => self::OTHER_MALL])->assertRedirect();
+
+        // Its shop stays on the list (the new editor decides), but a new shop is not attached.
+        $this->register('shop-2')->assertOk()->assertJsonPath('details', 'created')->assertJsonPath('attached', [])->assertJsonPath('maps', []);
+        $this->register(body: $this->shop(2, ['name' => 'Renamed']))->assertOk()->assertJsonPath('maps', [$this->map->id])->assertJsonPath('attached', []);
+        $this->assertSame([self::SHOP], $this->map->shops()->pluck('map_shops.shop_id')->all());
+
+        // The new editor's own registrations reach it.
+        $other = $this->syncKey([$this->map->id], self::OTHER_MALL);
+        $this->register('their-shop', key: $other)->assertOk()->assertJsonPath('attached', [$this->map->id]);
+    }
+
+    public function test_a_shop_detached_on_purpose_stays_off_until_it_is_attached_explicitly(): void
+    {
+        $this->designate($this->map);
+        $this->register()->assertOk()->assertJsonPath('attached', [$this->map->id]);
+        $this->withToken($this->key)->deleteJson("/api/v1/maps/{$this->map->id}/shops/".self::SHOP)->assertNoContent();
+
+        // Later changes in the Smart Mall app do not put it back.
+        $this->register(body: $this->shop(2, ['name' => 'Tech Galaxy Plus']))->assertOk()
+            ->assertJsonPath('details', 'updated')->assertJsonPath('maps', [])->assertJsonPath('attached', [])
+            ->assertJsonPath('skipped', [['map_id' => $this->map->id, 'reason' => 'detached']]);
+        $this->assertSame(0, DB::table('map_shop_attachments')->count());
+
+        // A new version of the map keeps it off too.
+        $next = $this->pilotMap(publish: false);
+        $key = $this->syncKey([$this->map->id, $next->id]);
+        $skipped = $this->register(body: $this->shop(3), key: $key)->assertOk()->assertJsonPath('attached', [])->json('skipped');
+        $this->assertEqualsCanonicalizing([['map_id' => $this->map->id, 'reason' => 'detached'], ['map_id' => $next->id, 'reason' => 'detached']], $skipped);
+
+        // Only an explicit attach brings it back, on that map only.
+        $this->attach(body: $this->shop(3))->assertCreated();
+        $this->register(body: $this->shop(4), key: $key)->assertOk()
+            ->assertJsonPath('maps', [$this->map->id])->assertJsonPath('attached', [])
+            ->assertJsonPath('skipped', [['map_id' => $next->id, 'reason' => 'detached']]);
+        $this->withToken($key)->putJson("/api/v1/maps/{$next->id}/shops/".self::SHOP, $this->shop(4))->assertCreated();
+        $this->withToken($key)->deleteJson("/api/v1/maps/{$next->id}/shops/".self::SHOP)->assertNoContent();
+        $this->withToken($key)->putJson("/api/v1/maps/{$next->id}/shops/".self::SHOP, $this->shop(4))->assertCreated();
+        $back = $this->register(body: $this->shop(5), key: $key)->assertOk()->assertJsonPath('skipped', []);
+        $this->assertEqualsCanonicalizing([$this->map->id, $next->id], $back->json('maps'));
+    }
+
+    public function test_detaching_a_shop_not_attached_yet_keeps_it_off_that_map(): void
+    {
+        $this->designate($this->map);
+        $this->withToken($this->key)->deleteJson("/api/v1/maps/{$this->map->id}/shops/".self::SHOP)->assertNoContent();
+
+        $this->register()->assertOk()->assertJsonPath('attached', [])->assertJsonPath('skipped.0.reason', 'detached');
+        $this->assertSame(0, DB::table('map_shop_attachments')->count());
+    }
+
+    public function test_a_stale_registration_attaches_nowhere_and_keeps_the_newer_details(): void
+    {
+        $this->register(body: $this->shop(5, ['name' => 'Newest', 'schedule' => null]))->assertOk()->assertJsonPath('maps', []);
+        $this->designate($this->map);
+
+        // An older registration arriving late (the shop was suspended since) neither attaches nor changes it.
+        $this->register(body: $this->shop(4, ['name' => 'Older']))->assertOk()
+            ->assertJsonPath('details', 'stale')->assertJsonPath('attached', [])->assertJsonPath('data.name', 'Newest');
+        $this->assertSame(0, DB::table('map_shop_attachments')->count());
+        $this->assertNull(MapShop::query()->sole()->schedule);
+    }
+
+    public function test_another_malls_key_and_a_key_that_only_views_cannot_register(): void
+    {
+        $this->designate($this->map);
+
+        // A key of another mall registers its own shop with the same id; this mall's shop and map stay as they were.
+        $other = $this->syncKey([$this->map->id], self::OTHER_MALL);
+        $this->register(body: $this->shop(1, ['name' => 'Hijacked']), key: $other)->assertOk()->assertJsonPath('attached', [])->assertJsonPath('maps', []);
+        $this->assertSame(0, DB::table('map_shop_attachments')->count());
+        $this->assertSame(self::OTHER_MALL, MapShop::query()->sole()->mall_id);
+
+        // A key that only views (no shops:sync) and a key with no mall are refused and change nothing.
+        [, $viewer] = app(ApiKeyIssuer::class)->issue('Kiosk', ['maps:read'], null, [], [$this->map->id], self::MALL);
+        $this->register(key: $viewer)->assertForbidden()->assertJsonPath('reason', 'missing_ability');
+        [$noMall, $noMallPlain] = app(ApiKeyIssuer::class)->issue('Old app', ['shops:sync'], null, [], [$this->map->id], self::MALL);
+        $noMall->forceFill(['mall_id' => null])->save();
+        $this->register(key: $noMallPlain)->assertForbidden()->assertJsonPath('reason', 'no_mall');
+        $this->register(body: ['version' => 0])->assertUnprocessable()->assertJsonValidationErrors('version');
+        $this->assertSame(1, MapShop::query()->count());
+        $this->assertSame(0, DB::table('map_shop_attachments')->count());
+    }
+
+    public function test_registering_reaches_only_the_maps_granted_to_the_key(): void
+    {
+        $annex = $this->pilotMap('demo-mall-annex');
+        $this->designate($this->map);
+        $this->designate($annex);
+
+        $this->register()->assertOk()->assertJsonPath('maps', [$this->map->id])->assertJsonPath('attached', [$this->map->id]);
+        $this->assertSame(0, DB::table('map_shop_attachments')->where('mall_map_id', $annex->id)->count());
     }
 
     public function test_the_ability_and_the_mall_id_are_described_for_administrators(): void

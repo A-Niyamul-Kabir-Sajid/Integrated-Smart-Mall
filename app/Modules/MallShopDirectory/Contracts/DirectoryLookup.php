@@ -72,9 +72,10 @@ interface DirectoryLookup
     /**
      * What the map service is sent of a shop (ISM-197, D-032): its mall, name, current unit
      * codes, opening schedule in the shared format (ShopSchedule; null, closed, unless the shop
-     * is active), the mall's time zone and its directory version. Null when unknown.
+     * is active), the mall's time zone, its directory version and whether it is active (only
+     * an active shop is registered with the mall's maps, D-033). Null when unknown.
      *
-     * @return array{mall_id: string, name: string, codes: list<string>, schedule: array<string, mixed>|null, timezone: string, version: int}|null
+     * @return array{mall_id: string, name: string, codes: list<string>, schedule: array<string, mixed>|null, timezone: string, version: int, active: bool}|null
      */
     public function mapDetails(string $shopId): ?array;
 }

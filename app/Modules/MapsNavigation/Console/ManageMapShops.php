@@ -63,7 +63,7 @@ class ManageMapShops extends Command
 
         foreach ($shops as $shop) {
             $details = $directory->mapDetails($shop->getKey());
-            unset($details['mall_id']);
+            unset($details['mall_id'], $details['active']);
             $answer = $maps->attachShop($mallId, $mapId, $shop->getKey(), $details);
             $rows[] = [$shop->name, $shop->getKey(), $answer['attached'] ? 'attached' : 'already attached', $answer['details']];
         }
