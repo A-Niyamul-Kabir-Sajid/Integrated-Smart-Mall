@@ -69,6 +69,9 @@ As the signed-in map administrator, open <http://127.0.0.1:8100/admin/maps> and 
 **Expect:** the row shows "facing 270°", "1.40 m high" and "QR address http://127.0.0.1:8000/malls/niagara-city-mall/map/qr/<slug>". On <http://127.0.0.1:8100/admin/maps>, **QR codes** on "Test mall" lists `G-C10` as active.
 
 5. Add a **Facility**: Name `Washroom East`, type `Toilet`, x `50`, y `19`. **Expect:** "not connected — no walkway within 6 m: draw a path to it" (the next step joins it).
+6. Open the QR address of `G-C10` from step 4 in the browser, choose To **Phone Fix door** (unit G-07) and click **Show route**. The QR code and the door both join the same stretch of corridor, about 2 m apart.
+
+**Expect:** a short route straight along the corridor from "You are here" to the door: the steps never say **Turn around**, and the orange line does not run past the door to a corner of the corridor and come back. The automatic check is `test_points_on_one_walkway_reach_each_other_along_it_and_its_closure_still_stops_them` in `map-service/tests/Feature/MapEditTest.php`.
 
 ### 2. Edit a point
 
