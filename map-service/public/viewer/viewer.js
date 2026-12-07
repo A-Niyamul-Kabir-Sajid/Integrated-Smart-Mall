@@ -9,7 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import * as A from './annotations.js?v=4';
+import * as A from './annotations.js?v=5';
 import * as G from './graph-tools.js';
 import * as E from './edit-list.js';
 import * as V from './view-gizmo.js';
@@ -3060,6 +3060,10 @@ function openPointForm(point, place) {
         const shop = shopSelector(point?.shop_id ?? '', point?.unit_code ?? null);
         const [primaryLabel, primary] = checkbox('Main door', point?.is_primary ?? false);
         primaryLabel.title = 'A shop may have several main doors: a route goes to whichever of its doors is nearest.';
+        const [alsoSignLabel, alsoSign] = checkbox('Also create a shop sign', false);
+        alsoSignLabel.title = 'Creates an independently editable shop sign above this doorway inheriting the selected shop.';
+        const signLiftInput = numberInput(2.4, { step: '0.1', min: '0.5', max: '5' });
+        const signLiftField = field('Sign height above door (m)', signLiftInput);
         const type = document.createElement('select');
         type.innerHTML = Object.entries(FACILITY_TYPES).map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
         type.value = point?.facility_type ?? 'toilet';
@@ -3067,18 +3071,28 @@ function openPointForm(point, place) {
         const typeField = field('Facility type', type);
         const sync = () => {
             state.pending.kind = kind.value;
-            unitField.hidden = kind.value !== 'shop_entrance';
-            primaryLabel.hidden = kind.value !== 'shop_entrance';
+            const isEntrance = kind.value === 'shop_entrance';
+            unitField.hidden = !isEntrance;
+            primaryLabel.hidden = !isEntrance;
+            alsoSignLabel.hidden = Boolean(point) || !isEntrance;
+            signLiftField.hidden = Boolean(point) || !isEntrance || !alsoSign.checked;
             typeField.hidden = kind.value !== 'facility';
+            state.pending.previewSignLift = (!point && isEntrance && alsoSign.checked) ? (Number(signLiftInput.value) || 2.4) : null;
+            showPendingPin();
             name.placeholder = { node: 'e.g. Kiosk by the entrance', shop_entrance: 'e.g. Gadget Hub side door', facility: 'e.g. Washroom near the lift' }[kind.value];
         };
         kind.addEventListener('change', sync);
+        alsoSign.addEventListener('change', sync);
+        signLiftInput.addEventListener('input', sync);
         sync();
-        fields.push(field('What is it', kind), field('Name', name), unitField, primaryLabel, typeField, height);
+        fields.push(field('What is it', kind), field('Name', name), unitField, primaryLabel, alsoSignLabel, signLiftField, typeField, height);
         collect = () => {
             const body = { kind: kind.value };
             if (kind.value === 'shop_entrance') {
                 Object.assign(body, { shop_id: shop.value(), is_primary: primary.checked });
+                if (!point && alsoSign.checked) {
+                    body._alsoCreateSign = { lift_m: Number(signLiftInput.value) };
+                }
             }
             if (kind.value === 'facility') {
                 body.facility_type = type.value;
@@ -3091,10 +3105,34 @@ function openPointForm(point, place) {
     const save = button(point ? 'Save changes' : isQr ? 'Save QR code' : 'Save point', async () => {
         save.disabled = true;
         try {
-            const body = { ...collect(), name: name.value.trim(), floor_code: state.pending.floorCode, x: state.pending.x, y: state.pending.y, height: state.pending.height };
+            const collected = collect();
+            const alsoSignOpts = collected._alsoCreateSign ?? null;
+            delete collected._alsoCreateSign;
+            const body = { ...collected, name: name.value.trim(), floor_code: state.pending.floorCode, x: state.pending.x, y: state.pending.y, height: state.pending.height };
             const saved = (await callEdits(point ? point.update_url : service.endPointsUrl, point ? 'PATCH' : 'POST', body)).data;
+            const savedFloor = state.pending.floorCode;
+            const savedX = state.pending.x;
+            const savedY = state.pending.y;
             closeEditForm();
             await afterSave(saved, Boolean(point));
+
+            // Optional companion shop sign above the doorway (independently editable from the route endpoint)
+            if (alsoSignOpts && !point && body.kind === 'shop_entrance') {
+                const linkedShop = body.shop_id ? state.shops.find((s) => s.shop_id === body.shop_id) : null;
+                const annotation = A.doorShopSign({ x: savedX, y: savedY, z: floorLevel(savedFloor) }, {
+                    shop: linkedShop,
+                    name: body.name,
+                    unitCode: saved?.unit_code ?? null,
+                    liftM: alsoSignOpts.lift_m,
+                    floorCode: savedFloor,
+                    existing: state.annotations,
+                });
+                retie(annotation);
+                state.annotations.push(annotation);
+                rebuildObject(annotation);
+                renderList();
+                changed();
+            }
         } catch (error) {
             showEditError(error.message);
             save.disabled = false;
@@ -3144,6 +3182,14 @@ function showPendingPin() {
     pending.previewHead = haloDot(new THREE.Vector3(), colour, 0.2, 5);
     setMarkerHeight(pending.previewStem, pending.previewHead, pending.height);
     pin.add(pending.previewStem, pending.previewHead);
+    if (pending.previewSignLift) {
+        const signBoard = new THREE.Mesh(
+            new THREE.BoxGeometry(1.4, 0.42, 0.06),
+            new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.78 })
+        );
+        signBoard.position.set(0, pending.previewSignLift, 0);
+        pin.add(signBoard);
+    }
     scene.add(pin);
     state.previewObjects.push(pin);
     requestRender();

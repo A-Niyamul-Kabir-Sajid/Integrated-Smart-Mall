@@ -132,7 +132,8 @@ class MapDisplayAdminTest extends TestCase
         $update = fn (array $form) => $this->actingAs($this->admin)->put(route('mall-admin.map-displays.update', [$this->mall, $display]), $form)->assertRedirect(route('mall-admin.map-displays.index', $this->mall));
 
         $update($this->form(['picture' => $this->picture(3), 'shown' => 'once', 'starts_at' => '2026-12-10T09:00', 'ends_at' => '2026-12-20T21:00']));
-        $update($this->form(['shown' => 'once', 'starts_at' => '2026-12-10T09:00', 'ends_at' => '2026-12-20T21:00']));
+        $update($this->form(['shown' => 'once', 'starts_at' => '2026-12-10T09:00', 'ends_at' => '2026-12-20T21:00']))
+            ->assertSessionHas('status', 'No changes to save for “Winter sale”.');
         $update($this->form(['remove_picture' => '1', 'shown' => 'always', 'hidden' => '1']));
 
         Storage::disk('public')->assertMissing($first);
@@ -158,7 +159,10 @@ class MapDisplayAdminTest extends TestCase
         $this->assertSame([], Storage::disk('public')->allFiles());
         $this->actingAs($this->admin)->get(route('mall-admin.map-displays.edit', [$this->mall, $display]))->assertNotFound();
         $this->actingAs($this->admin)->put(route('mall-admin.map-displays.update', [$this->mall, $display]), $this->form())->assertSessionHasErrors('business');
-        $this->actingAs($this->admin)->get(route('mall-admin.map-displays.index', $this->mall))->assertOk()->assertSee('Removed');
+        $this->actingAs($this->admin)->post(route('mall-admin.map-displays.visibility', [$this->mall, $display]))->assertSessionHasErrors('business');
+        $this->assertFalse($display->refresh()->hidden);
+        $this->actingAs($this->admin)->get(route('mall-admin.map-displays.index', $this->mall))->assertOk()->assertSee('Removed')
+            ->assertDontSee(route('mall-admin.map-displays.visibility', [$this->mall, $display]));
         $this->assertCount(1, $this->sent());
     }
 
@@ -170,12 +174,16 @@ class MapDisplayAdminTest extends TestCase
         app(MembershipService::class)->grantMallRole($outsider, $other, RoleCode::MallAdmin);
 
         $this->get(route('mall-admin.map-displays.index', $this->mall))->assertRedirect(route('login'));
+        $this->post(route('mall-admin.map-displays.visibility', [$other, $theirs]))->assertRedirect(route('login'));
         $this->actingAs($outsider)->get(route('mall-admin.map-displays.index', $this->mall))->assertForbidden();
         $this->actingAs($outsider)->post(route('mall-admin.map-displays.store', $this->mall), $this->form())->assertForbidden();
         // Another mall's display through this mall's URL is not found.
         $this->actingAs($this->admin)->get(route('mall-admin.map-displays.edit', [$this->mall, $theirs]))->assertNotFound();
         $this->actingAs($this->admin)->post(route('mall-admin.map-displays.remove', [$this->mall, $theirs]))->assertNotFound();
+        $this->actingAs($this->admin)->post(route('mall-admin.map-displays.visibility', [$this->mall, $theirs]))->assertNotFound();
+        $this->actingAs($this->admin)->post(route('mall-admin.map-displays.visibility', [$other, $theirs]))->assertForbidden();
         $this->assertNull($theirs->refresh()->removed_at);
+        $this->assertFalse($theirs->refresh()->hidden);
         Http::assertNothingSent();
     }
 
@@ -273,5 +281,65 @@ class MapDisplayAdminTest extends TestCase
 
         $this->assertCount(2, $this->sent());
         Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), $old->getKey()));
+    }
+
+    public function test_editing_and_toggling_visibility_syncs_immediately_under_database_queue_and_shows_schedule_when_hidden(): void
+    {
+        config(['queue.default' => 'database']);
+        $this->registered();
+
+        $this->actingAs($this->admin)->post(route('mall-admin.map-displays.store', $this->mall), $this->form([
+            'text' => 'New releases every Friday',
+            'shown' => 'daily',
+            'opens' => '08:00',
+            'closes' => '22:00',
+            'hidden' => '1',
+        ]))->assertRedirect(route('mall-admin.map-displays.index', $this->mall));
+
+        $display = MapDisplay::query()->sole();
+        $this->assertTrue($display->hidden);
+        // Synced immediately to map-service without needing a separate queue worker.
+        $this->assertCount(1, $this->sent());
+        $this->assertTrue($this->sent()[0]['hidden']);
+
+        // The index page shows BOTH the Hidden badge AND the saved schedule.
+        $this->actingAs($this->admin)->get(route('mall-admin.map-displays.index', $this->mall))
+            ->assertOk()
+            ->assertSee('New releases every Friday')
+            ->assertSee('Hidden')
+            ->assertSee('Every day 08:00–22:00');
+
+        // 1-click Show toggle flips hidden to false and syncs immediately.
+        $this->actingAs($this->admin)->post(route('mall-admin.map-displays.visibility', [$this->mall, $display]))
+            ->assertRedirect(route('mall-admin.map-displays.index', $this->mall))
+            ->assertSessionHas('status');
+
+        $this->assertFalse($display->refresh()->hidden);
+        $this->assertSame(2, $display->content_version);
+        $this->assertCount(2, $this->sent());
+        $this->assertFalse($this->sent()[1]['hidden']);
+
+        $this->actingAs($this->admin)->get(route('mall-admin.map-displays.index', $this->mall))
+            ->assertOk()
+            ->assertSee('Visible')
+            ->assertSee('Every day 08:00–22:00');
+    }
+
+    public function test_saving_succeeds_and_queues_retry_when_map_service_returns_503_under_database_queue(): void
+    {
+        config(['queue.default' => 'database']);
+        Http::fake(['map-service.test/api/v1/displays/*' => Http::response(['message' => 'Down'], 503)]);
+
+        $display = MapDisplay::factory()->create(['mall_id' => $this->mall->getKey(), 'text' => 'Old headline']);
+
+        $this->actingAs($this->admin)->put(route('mall-admin.map-displays.update', [$this->mall, $display]), $this->form([
+            'text' => 'Friday premieres',
+            'shown' => 'daily',
+            'opens' => '09:00',
+            'closes' => '23:00',
+        ]))->assertRedirect(route('mall-admin.map-displays.index', $this->mall))
+            ->assertSessionHas('status', '“Friday premieres” was saved. Map sync is queued and will retry automatically.');
+
+        $this->assertSame('Friday premieres', $display->refresh()->text);
     }
 }

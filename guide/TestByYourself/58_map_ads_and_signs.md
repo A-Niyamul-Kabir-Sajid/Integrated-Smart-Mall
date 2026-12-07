@@ -1,14 +1,15 @@
 # 58 Map ads and signs: kept in the Smart Mall app, placed in the 3D editor
 
 **Covers:** EPIC-15, Jira ISM-198, decision D-033: MallOwnerAdmin (the **Map ads & signs** pages, the sync job), MapsNavigation (the client, `maps:register --only=displays`) and the separate app `map-service/` (the `displays:sync` API, the 3D editor's **Mall ads and signs** list)
-**Automated tests:** Smart Mall app: `tests/Feature/Modules/MallOwnerAdmin/MapDisplayAdminTest.php` (add, change, picture replace and remove, remove, another mall's display not found, roles, validation, rollback sends nothing, queued with retries, the job's outcomes, `maps:register --only=displays`). Map service: `map-service/tests/Feature/DisplaySyncApiTest.php` (register, versions, listing on the maps the mall edits, detach and keep off, remove, placing in the editor, content from the app, pictures, refusals), `map-service/tests/js/map-lists.test.mjs` (the editor's rows and search)
+**Automated tests:** Smart Mall app: `tests/Feature/Modules/MallOwnerAdmin/MapDisplayAdminTest.php` (add, change, picture replace and remove, nothing new to save, **Show / Hide**, remove, a removed or another mall's display refused, another mall's display not found, roles, validation, rollback sends nothing, queued with retries, the job's outcomes, sent right away without a queue worker, saved and queued when the map service is down, `maps:register --only=displays`). Map service: `map-service/tests/Feature/DisplaySyncApiTest.php` (register, versions, listing on the maps the mall edits, detach and keep off, remove, placing in the editor, content from the app, pictures, refusals), `map-service/tests/js/map-lists.test.mjs` (the editor's rows and search)
 **Needs:** nothing else; this file is self-contained
 **Time:** about 40 minutes
 
 ## What you are proving
 
 - A mall administrator keeps the mall's advertisements and shop signs in the Smart Mall app: kind, text, a second line, a picture, when it is shown (all the time, every day between two times, or once between two moments) and whether it is hidden.
-- After each save a queued job sends the whole content to the map service. The map service lists the ad or sign on the maps the mall edits. It is not on the map until an administrator places it in the 3D editor; visitors see nothing of an ad or sign that is not placed.
+- After each save (add, edit, 1-click **Show / Hide**, or remove), Smart Mall pushes the updated content to the map service right away (with the queued retry job as fallback if the map service is briefly unreachable). The map service lists the ad or sign on the maps the mall edits. It is not on the map until an administrator places it in the 3D editor; visitors see nothing of an ad or sign that is not placed.
+- The **Shown** column always displays both the visibility badge (**Visible** or **Hidden**) and the saved schedule so schedule edits are visible immediately even on hidden displays.
 - In the 3D editor the administrator chooses where it stands, its size and colours; its text, picture, hours and hidden state stay as the Smart Mall app says, and later changes in the app reach the placed sign without moving it.
 - **Remove** takes it off every map, placed or not. The record stays in the app and can no longer be changed.
 - Another mall's administrator cannot see or change it; a key without `displays:sync` cannot send ads or signs; no key can place one.
@@ -122,18 +123,28 @@ Accounts (password `password`):
 
 1. Back in the Smart Mall app, click **Edit** on Winter sale. Text `Winter sale -30%`, Shown **Every day, from** `10:00` **to** `21:00`, **Replace the picture** with `sale2.png`. Click **Save ad or sign**.
 
-**Expect:** "“Winter sale -30%” was saved."; the row says "Every day 10:00–21:00" and shows the new picture; a job DONE in window 3. Window 4 (step 1.3's call) shows version `2`, still `placed`.
+**Expect:** "“Winter sale -30%” was saved and synced to the map."; the row says "Every day 10:00–21:00" and shows the new picture; a job DONE in window 3. Window 4 (step 1.3's call) shows version `2`, still `placed`.
 
 2. Reload the 3D editor. **Expect:** the placed sign shows the new text and picture **in the same place, with your size and colours**; the row shows "Every day 10:00–21:00".
 3. Reload the visitor map. Between 10:00 and 21:00 (the mall's time zone) it shows "Winter sale -30%"; outside those hours it is not shown.
-4. Edit it again and click **Save ad or sign** without changing anything. **Expect:** saved, **no** new job in window 3, the version stays `2`.
+4. Edit it again and click **Save ad or sign** without changing anything. **Expect:** "No changes to save for “Winter sale -30%”.", **no** new job in window 3, the version stays `2`.
 5. Edit it, tick **Remove the picture**, save. **Expect:** the row shows no picture; after the job, the sign in the editor has none either (version `3`).
 
 ### 5. Hide it
 
 1. Edit it, tick **Hide it from visitors (it keeps its place on the map)**, save.
 
-**Expect:** the row says **Hidden**. After the job, the editor row says "hidden in the Smart Mall app" and the sign keeps its place; the visitor map no longer shows it. Untick it and save: it is shown again.
+**Expect:** the **Shown** column shows a **Hidden** badge next to the schedule, still "Every day 10:00–21:00". The editor row says "hidden in the Smart Mall app" and the sign keeps its place; the visitor map no longer shows it. Untick it and save: the badge reads **Visible** and the sign is shown again.
+
+2. On the list, click **Hide** in the Winter sale row (next to **Edit**).
+
+**Expect:** "“Winter sale -30%” is now hidden from visitors."; the badge reads **Hidden** and the link now reads **Show**. Reload the 3D editor and the visitor map: the editor row says "hidden in the Smart Mall app", the visitor map no longer shows it. Window 4 (step 1.3's call) shows the version one higher.
+
+3. Click **Show**. **Expect:** "“Winter sale -30%” is now visible on the map."; the badge reads **Visible**, the link **Hide**, and the visitor map shows it again (within its hours).
+
+4. Stop the map service in window 2 (Ctrl+C; keep the window and its database). Click **Hide** again.
+
+**Expect:** "“Winter sale -30%” is now hidden from visitors. Map sync is queued and will retry automatically." The row says **Hidden** at once; window 3 shows the job failing and waiting to retry. Start the map service again in window 2 with `php artisan serve --host=127.0.0.1 --port=8100`: the job's next try (it waits 10 s, then 1 min, then 5 min between tries) is DONE and the editor row says "hidden in the Smart Mall app". Click **Show** to bring it back.
 
 ### 6. A shop sign shown once
 
@@ -167,6 +178,7 @@ Remove the four `.env` lines, `php artisan config:clear`, stop windows 2 and 3. 
 | `customer@demo.test` | the same URL | **403 Forbidden** |
 | `owner@demo.test` | the same URL | **403 Forbidden** (shop owners do not administer the mall) |
 | `mall.admin@demo.test` | `http://127.0.0.1:8000/admin/malls/<another mall's id>/map-displays` (ids from `show-links.php`) | **403 Forbidden** |
+| `mall.admin@demo.test` | Click **Hide** on a removed ad or sign: there is no **Hide** or **Show** link on its row; sending the form by hand (`POST http://127.0.0.1:8000/admin/malls/<MALL_ID>/map-displays/<AD_ID>/visibility` from DevTools after step 8) | "This ad or sign was removed and can no longer be changed. Add a new one."; nothing sent to the map service |
 | `mall.admin@demo.test` | **Add ad or sign** with an empty Text, or Text of 61 characters, or a Second line of 81 | the field's error; nothing saved, no job |
 | `mall.admin@demo.test` | **Add ad or sign** with Picture `notes.png` (text, not a picture) | "The picture must be a PNG, JPEG or WebP image of at most 4096 × 4096 pixels."; nothing saved |
 | `mall.admin@demo.test` | Shown **Every day, from** `10:00` **to** `10:00` | "The closing time must differ from the opening time." |

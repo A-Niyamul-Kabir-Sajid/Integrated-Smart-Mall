@@ -311,21 +311,38 @@
                                     @endif
                                 </td>
                                 <td class="px-4 py-2">
+                                    <?php
+                                        $scheduleLabel = match (true) {
+                                            $display->schedule === null => __('All the time'),
+                                            $display->schedule['type'] === 'daily' => __('Every day :opens–:closes', ['opens' => $display->schedule['opens'], 'closes' => $display->schedule['closes']]),
+                                            default => __(':start to :end', ['start' => str_replace('T', ' ', $display->schedule['start']), 'end' => str_replace('T', ' ', $display->schedule['end'])]),
+                                        };
+                                    ?>
                                     @if ($display->isRemoved())
-                                        {{ __('Removed :date', ['date' => $display->removed_at->timezone($mall->timezone)->format('d M Y')]) }}
+                                        <x-badge tone="neutral">{{ __('Removed :date', ['date' => $display->removed_at->timezone($mall->timezone)->format('d M Y')]) }}</x-badge>
                                     @elseif ($display->hidden)
-                                        {{ __('Hidden') }}
-                                    @elseif ($display->schedule === null)
-                                        {{ __('All the time') }}
-                                    @elseif ($display->schedule['type'] === 'daily')
-                                        {{ __('Every day :opens–:closes', ['opens' => $display->schedule['opens'], 'closes' => $display->schedule['closes']]) }}
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <x-badge tone="warning">{{ __('Hidden') }}</x-badge>
+                                            <span class="text-xs text-slate-500">{{ $scheduleLabel }}</span>
+                                        </div>
                                     @else
-                                        {{ __(':start to :end', ['start' => str_replace('T', ' ', $display->schedule['start']), 'end' => str_replace('T', ' ', $display->schedule['end'])]) }}
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <x-badge tone="success">{{ __('Visible') }}</x-badge>
+                                            <span class="text-slate-700">{{ $scheduleLabel }}</span>
+                                        </div>
                                     @endif
                                 </td>
-                                <td class="px-4 py-2 text-right">
+                                <td class="px-4 py-2 text-right whitespace-nowrap">
                                     @unless ($display->isRemoved())
-                                        <a href="{{ route('mall-admin.map-displays.edit', [$mall, $display]) }}" class="font-medium text-brand-700 hover:underline" aria-label="{{ __('Edit :text', ['text' => $display->text]) }}">{{ __('Edit') }}</a>
+                                        <div class="inline-flex items-center gap-3">
+                                            <form method="POST" action="{{ route('mall-admin.map-displays.visibility', [$mall, $display]) }}" class="inline">
+                                                @csrf
+                                                <button type="submit" class="font-medium text-slate-700 hover:text-brand-700 hover:underline">
+                                                    {{ $display->hidden ? __('Show') : __('Hide') }}
+                                                </button>
+                                            </form>
+                                            <a href="{{ route('mall-admin.map-displays.edit', [$mall, $display]) }}" class="font-medium text-brand-700 hover:underline" aria-label="{{ __('Edit :text', ['text' => $display->text]) }}">{{ __('Edit') }}</a>
+                                        </div>
                                     @endunless
                                 </td>
                             </tr>

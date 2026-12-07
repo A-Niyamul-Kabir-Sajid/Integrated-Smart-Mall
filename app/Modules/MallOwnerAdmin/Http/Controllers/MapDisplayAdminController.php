@@ -5,10 +5,14 @@ namespace App\Modules\MallOwnerAdmin\Http\Controllers;
 use App\Core\Exceptions\BusinessRuleViolation;
 use App\Http\Controllers\Controller;
 use App\Modules\MallOwnerAdmin\Enums\MapDisplayKind;
+use App\Modules\MallOwnerAdmin\Events\MapDisplayChanged;
+use App\Modules\MallOwnerAdmin\Listeners\SyncMapDisplayToMapService;
 use App\Modules\MallOwnerAdmin\Models\MapDisplay;
 use App\Modules\MallOwnerAdmin\Services\MapDisplayService;
 use App\Modules\MallShopDirectory\Contracts\DirectoryLookup;
 use App\Modules\MallShopDirectory\Models\Mall;
+use App\Modules\MapsNavigation\Contracts\MapServiceGateway;
+use App\Modules\MapsNavigation\Contracts\MapServiceUnavailable;
 use App\Modules\MapsNavigation\Services\MapContentSyncService;
 use App\Modules\MapsNavigation\Services\MapFloorVisibilityService;
 use App\Modules\MapsNavigation\Services\MapServiceConnectionService;
@@ -35,6 +39,8 @@ class MapDisplayAdminController extends Controller
         private MapFloorVisibilityService $floorVisibility,
         private MapContentSyncService $contentSync,
         private DirectoryLookup $directory,
+        private MapServiceGateway $maps,
+        private SyncMapDisplayToMapService $displaySync,
     ) {}
 
     public function index(Request $request, Mall $mall): View
@@ -166,8 +172,13 @@ class MapDisplayAdminController extends Controller
     public function store(Request $request, Mall $mall): RedirectResponse
     {
         $display = $this->displays->create($request->user(), $mall, $this->validated($request), $request->file('picture'));
+        $syncState = $this->syncDisplayNow($mall, $display);
 
-        return redirect()->route('mall-admin.map-displays.index', $mall)->with('status', __('“:text” was added. Place it on the map in the map service\'s 3D editor.', ['text' => $display->text]));
+        $message = $syncState === 'queued'
+            ? __('“:text” was added. Map sync is queued and will retry when the map service is reachable.', ['text' => $display->text])
+            : __('“:text” was added. Place it on the map in the map service\'s 3D editor.', ['text' => $display->text]);
+
+        return redirect()->route('mall-admin.map-displays.index', $mall)->with('status', $message);
     }
 
     public function edit(Mall $mall, MapDisplay $adminMapDisplay): View
@@ -185,16 +196,77 @@ class MapDisplayAdminController extends Controller
 
     public function update(Request $request, Mall $mall, MapDisplay $adminMapDisplay): RedirectResponse
     {
+        $beforeVersion = $adminMapDisplay->content_version;
         $this->displays->update($request->user(), $mall, $adminMapDisplay, $this->validated($request), $request->file('picture'), $request->boolean('remove_picture'));
 
-        return redirect()->route('mall-admin.map-displays.index', $mall)->with('status', __('“:text” was saved.', ['text' => $adminMapDisplay->text]));
+        if ($adminMapDisplay->content_version === $beforeVersion) {
+            return redirect()->route('mall-admin.map-displays.index', $mall)->with('status', __('No changes to save for “:text”.', ['text' => $adminMapDisplay->text]));
+        }
+
+        $syncState = $this->syncDisplayNow($mall, $adminMapDisplay);
+        $message = match ($syncState) {
+            'synced' => __('“:text” was saved and synced to the map.', ['text' => $adminMapDisplay->text]),
+            'queued' => __('“:text” was saved. Map sync is queued and will retry automatically.', ['text' => $adminMapDisplay->text]),
+            default => __('“:text” was saved.', ['text' => $adminMapDisplay->text]),
+        };
+
+        return redirect()->route('mall-admin.map-displays.index', $mall)->with('status', $message);
+    }
+
+    public function toggleVisibility(Request $request, Mall $mall, MapDisplay $adminMapDisplay): RedirectResponse
+    {
+        $hide = ! (bool) $adminMapDisplay->hidden;
+        $this->displays->setHidden($request->user(), $mall, $adminMapDisplay, $hide);
+        $syncState = $this->syncDisplayNow($mall, $adminMapDisplay);
+
+        $base = $hide
+            ? __('“:text” is now hidden from visitors.', ['text' => $adminMapDisplay->text])
+            : __('“:text” is now visible on the map.', ['text' => $adminMapDisplay->text]);
+        $message = $syncState === 'queued'
+            ? $base.' '.__('Map sync is queued and will retry automatically.')
+            : $base;
+
+        return redirect()->route('mall-admin.map-displays.index', $mall)->with('status', $message);
     }
 
     public function remove(Request $request, Mall $mall, MapDisplay $adminMapDisplay): RedirectResponse
     {
         $this->displays->remove($request->user(), $mall, $adminMapDisplay);
+        $this->syncDisplayNow($mall, $adminMapDisplay);
 
         return redirect()->route('mall-admin.map-displays.index', $mall)->with('status', __('“:text” was removed from the maps.', ['text' => $adminMapDisplay->text]));
+    }
+
+    /**
+     * Pushes a saved display change to the map service right away when the app
+     * uses an async queue driver (e.g. database without a worker running).
+     * Map-service display registration and removal are idempotent by version,
+     * so the queued job safely becomes a no-op if a worker later processes it.
+     *
+     * @return 'synced'|'queued'|'no_key'
+     */
+    private function syncDisplayNow(Mall $mall, MapDisplay $display): string
+    {
+        if (! $this->maps->hasMallKey($mall->getKey())) {
+            return 'no_key';
+        }
+
+        // With the sync queue driver, SyncMapDisplayToMapService already ran on commit.
+        if (config('queue.default') === 'sync') {
+            return 'synced';
+        }
+
+        try {
+            $this->displaySync->handle(new MapDisplayChanged(
+                $display->getKey(),
+                $mall->getKey(),
+                (int) $display->content_version,
+            ));
+
+            return 'synced';
+        } catch (MapServiceUnavailable) {
+            return 'queued';
+        }
     }
 
     /**

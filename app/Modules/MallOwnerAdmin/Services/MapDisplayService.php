@@ -128,6 +128,27 @@ class MapDisplayService
     }
 
     /**
+     * Quickly toggles whether a display is hidden from visitors, preserving its schedule.
+     */
+    public function setHidden(User $administrator, Mall $mall, MapDisplay $display, bool $hidden): MapDisplay
+    {
+        $this->authorize($administrator, $mall);
+        $this->assertEditable($mall, $display);
+
+        if ((bool) $display->hidden === $hidden) {
+            return $display;
+        }
+
+        DB::transaction(function () use ($display, $mall, $hidden): void {
+            $display->forceFill(['hidden' => $hidden])->save();
+            $this->audit->record('map_display.updated', $display, ['fields' => ['hidden']], $mall->getKey());
+            $this->changed($display, $mall);
+        });
+
+        return $display;
+    }
+
+    /**
      * Takes the display off every map. The record stays and can no longer be edited; its
      * picture is deleted.
      */
