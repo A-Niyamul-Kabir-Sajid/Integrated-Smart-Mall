@@ -1,6 +1,6 @@
 # 49 Review system on seeded demonstration data
 
-**Covers:** EPIC-07 (ReviewsModeration), EPIC-06 (PurchaseVerification badge), EPIC-12 rating trend (AnalyticsReports), EPIC-16 demo data; Jira ISM-200 (removed badge) / ISM-201 (rating trend check) / ISM-202 (review demo data); seeder `database/seeders/DemoReviewsSeeder.php`
+**Covers:** EPIC-07 (ReviewsModeration; reporters on the desk: ISM-82, D-034), EPIC-06 (PurchaseVerification badge), EPIC-12 rating trend (AnalyticsReports), EPIC-16 demo data; Jira ISM-200 (removed badge) / ISM-201 (rating trend check) / ISM-202 (review demo data); seeder `database/seeders/DemoReviewsSeeder.php`
 **Automated tests:** `tests/Feature/Modules/ReviewsModeration/DemoReviewsSeederTest.php`, `tests/Feature/Modules/AnalyticsReports/RatingTrendTest.php`, `tests/Feature/Modules/ReviewsModeration/CustomerReviewPagesTest.php` (revoked badge), `tests/Feature/Modules/ReviewsModeration/ReviewServiceTest.php` (revoked badge), `tests/Feature/Modules/AnalyticsReports/DemoSalesHistoryTest.php`
 **Needs:** nothing else; this file is self-contained (the seeder creates every review, sale, code, reply, report and decision it uses)
 **Time:** about 30 minutes
@@ -129,7 +129,7 @@ All of it comes from accounts at `sim.demo.test`, so reports count it as simulat
 
 1. Sign out, sign in as `mall.admin@demo.test`, open `DESK`.
 
-**Expect:** **Reported reviews** lists first Dev's Fresh Mart review with "2 open reports" ("Spam or advertising: Advertising another business." and "Something else: This is an advert, not a review of the shop."), then Esha's Wireless Earbuds (White) review with "1 open report" ("Conflict of interest: …"). **No reporter names anywhere** (the reporters were Bilal, Chitra and Dev).
+**Expect:** **Reported reviews** lists first Dev's review, headed "Fresh Mart · Shop review" with one star of five and "Review by Dev Sarkar (simulated)", then "2 open reports" as two separate items: "Reported by Bilal Hossain (simulated)" with "Reason: Spam or advertising" and "“Advertising another business.”", and "Reported by Chitra Das (simulated)" with "Reason: Something else" and "“This is an advert, not a review of the shop.”". Next is Esha's review, headed "Gadget Hub · Wireless Earbuds (White) · Product review", with "1 open report": "Reported by Dev Sarkar (simulated)", "Reason: Conflict of interest". No email address appears, and Dev is never shown as a reporter of his own review. Reporters are named only on this desk: the public Fresh Mart reviews page <http://127.0.0.1:8000/malls/niagara-city-mall/shops/fresh-mart/reviews> shows none of their names or reasons.
 
 2. Press **Hidden reviews**.
 

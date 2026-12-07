@@ -65,7 +65,7 @@ Rating summaries appear on the shop page and next to each product offer through 
 
 ## Security notes
 
-- Reporter identity is kept for abuse control but is never loaded into the moderation queue, shown to the author or the shop, or serialised. It is only in the audit log.
+- Reporter identity is kept for abuse control. Only the mall's moderation desk (`administer-mall`) shows it: each open report names its reporter by display name (D-034), loaded with `user_id`, `display_name` and `status` only, in one query; an anonymised reporter shows "Reporter unavailable". It is never shown to the author, the shop or public visitors, never serialised (`reporter_user_id` is hidden) and emails and account ids never reach a page.
 - Replies, reviews and moderation decisions are scoped: a shop's staff cannot reach another shop's reviews through their own URL, and a moderator cannot reach another mall's reviews through theirs.
 - Audit entries carry ids and ratings, never review text or purchase codes.
 

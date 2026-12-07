@@ -32,8 +32,9 @@ class ModerationService
     public function __construct(private AuditLogger $audit) {}
 
     /**
-     * Reviews of the mall with open reports, most reported first. The reporters are not loaded:
-     * the queue shows what was reported and why, never who reported.
+     * Reviews of the mall with open reports, most reported first, each open report with who filed
+     * it. Of the reporter only the display name and account status are loaded (never the email),
+     * in one query for the whole page (D-034).
      *
      * @return LengthAwarePaginator<int, Review>
      */
@@ -44,9 +45,12 @@ class ModerationService
         return $this->mallReviews($mall)
             ->whereHas('reports', fn (Builder $reports) => $reports->open())
             ->withCount(['reports as open_reports_count' => fn (Builder $reports) => $reports->open()])
-            ->with(['reports' => fn ($reports) => $reports->open()
-                ->select(['review_report_id', 'review_id', 'reason_code', 'details', 'status', 'created_at'])
-                ->orderBy('created_at')])
+            ->with([
+                'reports' => fn ($reports) => $reports->open()
+                    ->select(['review_report_id', 'review_id', 'reporter_user_id', 'reason_code', 'details', 'status', 'created_at'])
+                    ->orderBy('created_at'),
+                'reports.reporter:user_id,display_name,status',
+            ])
             ->orderByDesc('open_reports_count')
             ->orderBy('created_at')
             ->paginate($perPage)

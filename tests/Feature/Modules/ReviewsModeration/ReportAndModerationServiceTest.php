@@ -186,7 +186,7 @@ class ReportAndModerationServiceTest extends TestCase
         $this->assertRuleViolated('moderation.not_verified', fn () => $this->moderation()->revokeVerification($moderator, Review::factory()->for($listing->shop)->create(), 'Never verified'));
     }
 
-    public function test_the_queue_lists_reported_reviews_of_the_mall_most_reported_first_without_reporters(): void
+    public function test_the_queue_lists_reported_reviews_of_the_mall_most_reported_first_with_reporter_names_only(): void
     {
         $shop = Shop::factory()->create();
         $moderator = $this->moderatorOf($shop);
@@ -202,7 +202,9 @@ class ReportAndModerationServiceTest extends TestCase
         $this->assertSame([$many->getKey(), $few->getKey()], $queue->pluck('review_id')->all());
         $this->assertSame(3, $queue->first()->open_reports_count);
         $this->assertCount(3, $queue->first()->reports);
-        $this->assertNull($queue->first()->reports->first()->reporter_user_id, 'The reporter is not even loaded.');
+        $reporter = $queue->first()->reports->first()->reporter;
+        $this->assertSame(['user_id', 'display_name', 'status'], array_keys($reporter->getAttributes()), 'Of the reporter only the name and account status are loaded, never the email.');
+        $this->assertArrayNotHasKey('reporter_user_id', $queue->first()->reports->first()->toArray(), 'The reporter id stays out of serialisation.');
     }
 
     public function test_hidden_reviews_can_be_listed_for_reversal(): void

@@ -10,7 +10,7 @@
             <p class="text-sm text-slate-500">{{ __('Mall administration') }}</p>
         @endif
         <h1 class="text-2xl font-semibold">{{ $mall->name }} · {{ __('Review moderation') }}</h1>
-        <p class="mt-1 text-sm text-slate-600">{{ __('Reporters are never shown. Every decision needs a reason and is kept in the review history.') }}</p>
+        <p class="mt-1 text-sm text-slate-600">{{ __('Reporters’ names are shown only here, to the mall’s moderators. Every decision needs a reason and is kept in the review history.') }}</p>
 
         @if ($errors->has('business'))
             <p class="mt-4 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">{{ $errors->first('business') }}</p>
@@ -29,34 +29,42 @@
         @else
             <div class="mt-4 space-y-5">
                 @foreach ($reviews as $review)
-                    <article class="rounded-xl border border-slate-200 bg-white p-5">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <x-rating-stars :rating="$review->rating" />
-                                @if ($review->isVerified())
-                                    <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">{{ __('Verified purchase') }}</span>
-                                @endif
-                                <span class="text-xs text-slate-500">{{ $review->shop->name }} · {{ $review->isShopReview() ? __('Shop review') : $review->listing->variant->product->name.' · '.$review->listing->variant->label }}</span>
-                            </div>
-                            <p class="text-xs text-slate-500">{{ $review->author?->display_name }} · {{ $review->created_at->timezone('Asia/Dhaka')->format('d M Y') }}</p>
-                        </div>
+                    @php
+                        // What is under review: the shop itself, or one product option the shop sells.
+                        $target = $review->isShopReview()
+                            ? __('Shop review')
+                            : $review->listing->variant->product->name.' ('.$review->listing->variant->label.') · '.__('Product review');
+                    @endphp
+                    <article class="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+                        <h2 class="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold leading-6">
+                            <span>{{ $review->shop->name }} · {{ $target }} <span aria-hidden="true" class="text-slate-400">·</span></span>
+                            <x-rating-stars :rating="$review->rating" />
+                            @if ($review->isVerified())
+                                <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">{{ __('Verified purchase') }}</span>
+                            @endif
+                        </h2>
+                        <p class="mt-1 text-sm text-slate-600">{{ __('Review by :name', ['name' => $review->author?->display_name]) }} · {{ $review->created_at->timezone('Asia/Dhaka')->format('d M Y') }}</p>
                         @if ($review->title)
-                            <h2 class="mt-2 font-semibold">{{ $review->title }}</h2>
+                            <p class="mt-3 font-medium">{{ $review->title }}</p>
                         @endif
-                        <p class="mt-1 whitespace-pre-line text-slate-700">{{ $review->body }}</p>
+                        <p @class(['whitespace-pre-line break-words text-slate-800', 'mt-1' => $review->title, 'mt-3' => ! $review->title])>“{{ $review->body }}”</p>
 
                         @if ($isReportedView)
-                            <div class="mt-4 rounded-lg bg-amber-50 p-3 text-sm">
-                                <p class="font-medium text-amber-900">{{ trans_choice(':count open report|:count open reports', $review->open_reports_count, ['count' => $review->open_reports_count]) }}</p>
-                                <ul class="mt-1 space-y-1 text-amber-900">
+                            <section class="mt-4 rounded-lg bg-amber-50 p-3 text-sm sm:p-4" aria-labelledby="reports-{{ $review->getKey() }}">
+                                <h3 id="reports-{{ $review->getKey() }}" class="font-semibold text-amber-950">{{ trans_choice(':count open report|:count open reports', $review->open_reports_count, ['count' => $review->open_reports_count]) }}</h3>
+                                <ul class="mt-2 divide-y divide-amber-200">
                                     @foreach ($review->reports as $report)
-                                        <li>
-                                            {{ $report->reason_code->label() }}@if ($report->details): <span class="whitespace-pre-line">{{ $report->details }}</span>@endif
-                                            <span class="text-xs text-amber-700">· {{ $report->created_at->timezone('Asia/Dhaka')->format('d M Y') }}</span>
+                                        @php($reporterName = $report->reporterDisplayName())
+                                        <li class="py-2.5 first:pt-0 last:pb-0" data-report>
+                                            <p class="font-medium text-amber-950">{{ $reporterName !== null ? __('Reported by :name', ['name' => $reporterName]) : __('Reporter unavailable') }} <span class="font-normal text-amber-800">· {{ $report->created_at->timezone('Asia/Dhaka')->format('d M Y') }}</span></p>
+                                            <p class="mt-0.5 text-amber-950">{{ __('Reason: :reason', ['reason' => $report->reason_code->label()]) }}</p>
+                                            @if (filled($report->details))
+                                                <p class="mt-0.5 whitespace-pre-line break-words text-amber-900">“{{ $report->details }}”</p>
+                                            @endif
                                         </li>
                                     @endforeach
                                 </ul>
-                            </div>
+                            </section>
                         @endif
 
                         <form method="POST" class="mt-4 space-y-2">
