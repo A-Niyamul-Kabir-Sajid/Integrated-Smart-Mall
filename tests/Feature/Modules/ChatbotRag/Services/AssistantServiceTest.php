@@ -13,6 +13,8 @@ use App\Modules\ChatbotRag\Services\Assistant\ConversationService;
 use App\Modules\ChatbotRag\Services\Assistant\InputGuard;
 use App\Modules\ChatbotRag\Services\Assistant\ToolRouter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Modules\ChatbotRag\BuildsAssistantMall;
@@ -300,5 +302,98 @@ class AssistantServiceTest extends TestCase
     public function test_a_question_is_routed_to_one_tool_by_fixed_rules(string $question, AssistantTool $tool): void
     {
         $this->assertSame($tool, app(ToolRouter::class)->route($question, AccessScope::Public));
+    }
+
+    public function test_generic_date_time_calendar_mall_and_math_questions_are_answered_in_english_and_bangla(): void
+    {
+        $this->mall->update(['address' => '12 Harbour Road', 'city' => 'Dhaka']);
+
+        $today = $this->ask('What day is today');
+        $this->assertSame(AssistantTool::GeneralInfo, $today->tool);
+        $this->assertSame(AnswerOutcome::Answered, $today->outcome);
+        $this->assertSame('Today is Monday, 16 November 2026.', $today->text);
+
+        $this->assertSame('Today is Monday, 16 November 2026.', $this->ask("What's today's date?")->text);
+        $this->assertSame('Tomorrow is Tuesday, 17 November 2026.', $this->ask('What day is tomorrow?')->text);
+        $this->assertSame('Yesterday was Sunday, 15 November 2026.', $this->ask('What day was yesterday?')->text);
+        $this->assertSame("It is currently 12:00 PM (12:00) by the mall's clock (Asia/Dhaka).", $this->ask('What time is it now?')->text);
+        $this->assertSame('It is currently November 2026 (Monday, 16 November 2026).', $this->ask('What month is it?')->text);
+        $this->assertSame('The current year is 2026 (Monday, 16 November 2026).', $this->ask('What year is it?')->text);
+        $this->assertSame('November 2026 has 30 days.', $this->ask('How many days are in this month?')->text);
+        $this->assertSame('You are using the assistant for Harbour Mall, located at 12 Harbour Road, Dhaka.', $this->ask('Which mall is this?')->text);
+        $this->assertSame('Harbour Mall is located at 12 Harbour Road, Dhaka.', $this->ask('What is the mall address?')->text);
+
+        $this->assertSame('25 + 17 = 42.', $this->ask('What is 25 + 17?')->text);
+        $this->assertSame('20% of 1,500 is 300.', $this->ask('What is 20% of 1500?')->text);
+        $this->assertSame('15% off 2,000 is 1,700 (you save 300).', $this->ask('15% off 2000')->text);
+        $this->assertSame('Division by zero is undefined.', $this->ask('10 / 0')->text);
+
+        $banglaDay = $this->ask('আজ কি বার?');
+        $this->assertSame('bn', $banglaDay->language);
+        $this->assertSame('আজ সোমবার, ১৬ নভেম্বর ২০২৬।', $banglaDay->text);
+        $this->assertSame('আগামীকাল মঙ্গলবার, ১৭ নভেম্বর ২০২৬।', $this->ask('আগামীকাল কি বার?')->text);
+        $this->assertSame('গতকাল রবিবার, ১৫ নভেম্বর ২০২৬ ছিল।', $this->ask('গতকাল কি বার ছিল?')->text);
+        $this->assertSame('মলের ঘড়িতে এখন ১২:০০ (Asia/Dhaka)।', $this->ask('এখন কয়টা বাজে?')->text);
+    }
+
+    public function test_polite_small_talk_gets_natural_replies_while_greetings_keep_the_introduction(): void
+    {
+        $howAreYou = $this->ask('How are you?');
+        $this->assertSame(AssistantTool::SmallTalk, $howAreYou->tool);
+        $this->assertSame('I’m doing well, thank you for asking! How can I help you at Harbour Mall today?', $howAreYou->text);
+
+        $thanks = $this->ask('Thanks a lot!');
+        $this->assertSame(AssistantTool::SmallTalk, $thanks->tool);
+        $this->assertSame('You’re welcome! Let me know if you need help with anything else at Harbour Mall.', $thanks->text);
+
+        $bye = $this->ask('Goodbye!');
+        $this->assertSame(AssistantTool::SmallTalk, $bye->tool);
+        $this->assertSame('Goodbye! Have a wonderful time at Harbour Mall.', $bye->text);
+
+        $banglaHow = $this->ask('কেমন আছেন?');
+        $this->assertSame('bn', $banglaHow->language);
+        $this->assertSame(AssistantTool::SmallTalk, $banglaHow->tool);
+        $this->assertStringContainsString('ভালো আছি', $banglaHow->text);
+    }
+
+    public function test_gemini_general_fallback_answers_safe_non_mall_questions_and_never_guesses_mall_or_forecast_unknowns(): void
+    {
+        Http::preventStrayRequests();
+        config([
+            'services.gemini.key' => 'test-key-general',
+            'services.gemini.model' => 'gemini-test-model',
+            'assistant.driver' => 'auto',
+        ]);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/interactions' => Http::response([
+                'id' => 'v1_general',
+                'model' => 'gemini-test-model',
+                'object' => 'interaction',
+                'status' => 'completed',
+                'steps' => [
+                    ['type' => 'model_output', 'content' => [['type' => 'text', 'text' => json_encode(['answerable' => true, 'answer' => 'The capital of Bangladesh is Dhaka.'])]]],
+                ],
+            ]),
+        ]);
+
+        // Mall-specific unknowns, forecasts, and admin queries must never call the general fallback.
+        $this->assertSame(AnswerOutcome::NoAnswer, $this->ask('Can I land a helicopter on the roof?')->outcome);
+        $this->assertSame(AnswerOutcome::NoAnswer, $this->ask('Is there a bowling alley?')->outcome);
+        $this->assertSame(AnswerOutcome::NoAnswer, $this->ask('Will it rain tomorrow?')->outcome);
+        $this->assertSame(AnswerOutcome::NoAnswer, $this->ask('Where can I buy a helicopter?')->outcome);
+        $this->assertSame(AnswerOutcome::NoAnswer, $this->ask('What is the capital of Bangladesh?', AccessScope::MallAdmin)->outcome);
+        Http::assertNothingSent();
+
+        // A genuinely general non-mall public question is answered by Gemini.
+        $general = $this->ask('What is the capital of Bangladesh?');
+        $this->assertSame(AnswerOutcome::Answered, $general->outcome);
+        $this->assertSame(AssistantTool::GeneralInfo, $general->tool);
+        $this->assertSame('gemini', $general->driver);
+        $this->assertSame('The capital of Bangladesh is Dhaka.', $general->text);
+        $this->assertSame([], $general->citations);
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request): bool => str_contains($request->data()['system_instruction'], 'Local date and time at the mall:')
+            && $request->data()['input'] === 'Question: What is the capital of Bangladesh?');
     }
 }

@@ -5,6 +5,7 @@ namespace App\Modules\ChatbotRag\Services\Assistant;
 use App\Modules\ChatbotRag\Enums\AccessScope;
 use App\Modules\ChatbotRag\Enums\AssistantTool;
 use App\Modules\ChatbotRag\Services\Assistant\Tools\FacilityTool;
+use App\Modules\ChatbotRag\Services\Assistant\Tools\GeneralInfoTool;
 use App\Modules\ChatbotRag\Services\Text\TextAnalyzer;
 
 /**
@@ -16,7 +17,7 @@ use App\Modules\ChatbotRag\Services\Text\TextAnalyzer;
  */
 class ToolRouter
 {
-    private const SMALL_TALK = '/^(hi|hello|hey|hiya|salam|assalamu alaikum|as-salamu alaykum|good (morning|afternoon|evening)|thanks|thank you|thank u|ok|okay|help|bye|goodbye|who are you|what can you do|what do you do|how can you help( me)?|হাই|হ্যালো|সালাম|আসসালামু আলাইকুম|ধন্যবাদ|সাহায্য)[\s.!?।]*$/u';
+    private const SMALL_TALK = '/^(hi( there)?|hello( there)?|hey( there)?|hiya|salam|assalamu alaikum|as-salamu alaykum|good (morning|afternoon|evening|night|day)|how are you( doing)?|how(?:\'s| is) it going|how do you do|what(?:\'s| is) up|thanks( a lot| so much| very much| for your help)?|thank (you|u)( so much| very much| a lot| for your help)?|you(?:\'re| are) welcome|nice to meet you|ok|okay|got it|alright|great|cool|help|bye|goodbye|good bye|see you( later| soon)?|have a (good|nice|great) day|who are you|what(?:\'s| is) your name|are you (?:a |an )?(?:ai|bot|robot|human|real)|what can you do|what do you do|how can you help( me)?|হাই|হ্যালো|সালাম|আসসালামু আলাইকুম|শুভ সকাল|শুভ বিকাল|শুভ সন্ধ্যা|শুভ রাত্রি|কেমন আছেন|কেমন আছো|কেমন আছ|ধন্যবাদ|অনেক ধন্যবাদ|বিদায়|ভালো থাকবেন|তুমি কে|আপনি কে|তোমার নাম (?:কি|কী)|সাহায্য)[\s.!?।]*$/u';
 
     private const HUMAN_HELP = '/\b(talk|speak|chat)\s+(to|with)\s+(a |an |the |some)?(human|person|someone|somebody|staff|agent|representative|manager|operator)\b|\b(real person|live agent|human agent|customer (service|care|support))\b|\b(file|make|lodge|raise) a complaint\b|মানুষের সাথে কথা/u';
 
@@ -39,7 +40,11 @@ class ToolRouter
 
     private const SHOPPING = '/\b(buy|purchase|price|prices|cost|costs|cheap|cheaper|cheapest|expensive|affordable|budget|sell|sells|selling|sold|in stock|available|availability|looking for|where can i (get|find|buy)|where (do|can) (i|we|you) (get|find|buy)|do you (have|sell)|does (anyone|any shop|any store) sell|i (want|need)|show me|find me|recommend|suggest|top rated|best rated)\b|\b(under|below|within|up to|less than)\s+(bdt|tk|taka|৳)?\s*\d|দাম|কিনতে|কিনব|সস্তা|টাকার মধ্যে|বিক্রি|কোথা\x{09AF}\x{09BC}\s+(পাব|পাবো|পাও\x{09AF}\x{09BC}া)|পাও\x{09AF}\x{09BC}া যা\x{09AF}\x{09BC}/u';
 
-    public function __construct(private TextAnalyzer $analyzer, private FacilityTool $facilities) {}
+    public function __construct(
+        private TextAnalyzer $analyzer,
+        private FacilityTool $facilities,
+        private GeneralInfoTool $general,
+    ) {}
 
     public function asksWhereToBuy(string $message): bool
     {
@@ -76,6 +81,10 @@ class ToolRouter
 
         if (preg_match(self::OPEN_NOW, $text) === 1) {
             return AssistantTool::OpenShops;
+        }
+
+        if ($this->general->canHandle($text)) {
+            return AssistantTool::GeneralInfo;
         }
 
         if (preg_match(self::SHOPPING, $text) === 1) {
