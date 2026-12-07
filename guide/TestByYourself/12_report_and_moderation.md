@@ -1,13 +1,13 @@
 # 12 Reporting a review and the moderation desk
 
-**Covers:** EPIC-07 ISM-80 (ReviewsModeration)
+**Covers:** EPIC-07 ISM-80, ISM-82 (ReviewsModeration; reporters on the desk: D-034)
 **Automated tests:** `tests/Feature/Modules/ReviewsModeration/ModerationPagesTest.php`, `.../ReportAndModerationServiceTest.php`, `.../RatingSummaryTest.php`
 **Needs:** nothing else; this file is self-contained (it creates its own reviews and second customer)
-**Time:** about 25 minutes
+**Time:** about 30 minutes
 
 ## What you are proving
 
-A customer can report someone else's review; the mall administrator decides with a written reason; every decision is recorded, changes the rating summary at once, and never reveals who reported.
+A customer can report someone else's review; the mall administrator decides with a written reason; every decision is recorded and changes the rating summary at once. The desk tells the moderator which shop or product is reviewed, who wrote the review (**Review by**) and, for each report separately, who reported it (**Reported by**), when and why. Reporters are named only on the desk, never on public pages, to the author or to the shop.
 
 ## Setup
 
@@ -43,7 +43,7 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>: `custo
 ### 1. Report a review
 
 1. Sign in as `second@demo.test`, open `REVIEW_PAGE`.
-2. Under the customer's review open **Report this review**, choose a reason (spam, abuse, conflict of interest or other), add details, press **Send report**.
+2. Under the customer's review open **Report this review**, choose **Abusive or offensive**, details `Insults the staff.`, press **Send report**.
 
 **Expect:** a confirmation message.
 
@@ -51,7 +51,7 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>: `custo
 
 **Expect:** refused: one report per person per review.
 
-4. Also report the shop review at <http://127.0.0.1:8000/malls/niagara-city-mall/shops/cafe-brew/reviews>. Sign out.
+4. Also report the shop review at <http://127.0.0.1:8000/malls/niagara-city-mall/shops/cafe-brew/reviews>: reason **Spam or advertising**, leave the details **empty**, **Send report**. Sign out.
 5. Sign in as `customer@demo.test` and open your own review.
 
 **Expect:** no **Report this review** option on your own review. Sign out.
@@ -64,11 +64,40 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>: `custo
 
 1. Sign in as `mall.admin@demo.test`, open <http://127.0.0.1:8000/account> and press **Review moderation** under "Malls you administer". (Or open `DESK`.)
 
-**Expect:** the page **Review moderation** with queues **Reported reviews** and **Hidden reviews**, and **Moderation history**. The note says "Reporters are never shown."
+**Expect:** the page **Review moderation** with queues **Reported reviews** and **Hidden reviews**, and **Moderation history**. The note says "Reporters’ names are shown only here, to the mall’s moderators. Every decision needs a reason and is kept in the review history."
 
 2. Find the reported reviews.
 
-**Expect:** each review with the reason and details of the report; **no reporter name or email anywhere**. The seeded demonstration data adds two reported reviews of its own (Dev Sarkar's Fresh Mart review and Esha Khan's Wireless Earbuds review) and one hidden review (Amina Rahman's Gadget Hub review); file 49 uses them. Yours are the ones by `customer@demo.test`.
+**Expect:** yours are the ones by `customer@demo.test` (the demonstration data adds its own: see step 3). Each card reads, top to bottom:
+
+- The Cold Coffee one: "Cafe Brew · Cold Coffee (Regular) · Product review", one filled star of five, and **Verified purchase**; the shop one: "Cafe Brew · Shop review", two stars, no **Verified purchase**.
+- "Review by" the customer's name and the date, then the review text in quotes.
+- "1 open report", then the report as its own item: "Reported by Second Customer · <today>", "Reason: Abusive or offensive" and "“Insults the staff.”" on the Cold Coffee card; "Reported by Second Customer · <today>" and "Reason: Spam or advertising" with **no** explanation line on the shop card.
+- **Reason for your decision**, **Hide review**, **Dismiss reports**.
+
+**Must not appear:** any email address or account id; the author named as a reporter.
+
+3. The demonstration data's Fresh Mart review (seeded, so your own reports do not change it).
+
+**Expect:** "Fresh Mart · Shop review" with one star of five, "Review by Dev Sarkar (simulated) · <date>" (140 days before you seeded), "“Cheap phones on my page, message me for deals!!!”", "2 open reports", then two separate items: "Reported by Bilal Hossain (simulated)" with "Reason: Spam or advertising" and "“Advertising another business.”", and "Reported by Chitra Das (simulated)" with "Reason: Something else" and "“This is an advert, not a review of the shop.”". Each name sits with its own reason and explanation. The Gadget Hub "Wireless Earbuds (White) · Product review" card has 1 open report by Dev Sarkar (simulated) for "Conflict of interest". Amina Rahman's Gadget Hub review is under **Hidden reviews**; file 49 uses these.
+
+4. Switch the browser to a 390 px phone width (DevTools device toolbar) and look at the same cards.
+
+**Expect:** nothing is cut off or overlaps: the heading line wraps, each report is still its own block with name, date, reason and explanation together, and the buttons wrap below the reason box.
+
+5. Click **বাং** in the top bar.
+
+**Expect:** "রিপোর্ট করেছেন", "কারণ:", "খোলা রিপোর্ট", "দোকানের রিভিউ", "আপনার সিদ্ধান্তের কারণ", **রিভিউ লুকান** and **রিপোর্টগুলো খারিজ করুন**; names and the texts people wrote stay as written. Click **EN**.
+
+6. A reporter whose account was anonymised (optional; `second@demo.test` cannot sign in afterwards, and no later step needs it). In the project folder:
+
+   ```powershell
+   php artisan tinker --execute 'App\Modules\AccountsAccess\Models\User::query()->where("email", "second@demo.test")->update(["status" => "anonymized", "display_name" => "Anonymised user"]);'
+   ```
+
+   Reload `DESK`.
+
+**Expect:** both of your reports now say "Reporter unavailable · <today>" with their reasons unchanged; "Anonymised user" appears nowhere.
 
 ### 3. Decide
 
@@ -111,6 +140,7 @@ New reviews publish at once, so no review is ever pending. The desk has no pendi
 | `customer@demo.test`, `owner@demo.test` | `DESK` | 403 |
 | `mall.admin@demo.test` | `DESK` with a different mall id | 403/404; another mall's reviews unreachable |
 | A non-admin | POST a decision (`hide`, `restore`, ...) | 403 |
+| Signed out, `customer@demo.test` (the author) and `owner@demo.test` | <http://127.0.0.1:8000/malls/niagara-city-mall/shops/cafe-brew/reviews>, `REVIEW_PAGE`, <http://127.0.0.1:8000/account/reviews> and the shop's review inbox | No reporter name, no report reason or details, no email: reporters are named only on `DESK` |
 | `platform@demo.test` | `DESK` | Allowed |
 | Any decision without a written reason | | Refused, nothing changes |
 

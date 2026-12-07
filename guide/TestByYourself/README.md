@@ -20,7 +20,7 @@ Every account password is `password`. The app runs at <http://127.0.0.1:8000>.
 | [09_issue_purchase_code_seller_side](09_issue_purchase_code_seller_side.md) | Record a sale and issue a one-time purchase code | EPIC-06 |
 | [10_verified_reviews_customer](10_verified_reviews_customer.md) | Write reviews, Verified purchase badge, code reuse refused, shop review | EPIC-06, 07 |
 | [11_shop_review_inbox_and_replies](11_shop_review_inbox_and_replies.md) | Shop reads reviews and replies publicly | EPIC-07 |
-| [12_report_and_moderation](12_report_and_moderation.md) | Report a review, moderation desk decisions | EPIC-07 |
+| [12_report_and_moderation](12_report_and_moderation.md) | Report a review, moderation desk decisions; each open report shows who reported it, when and why (desk only) | EPIC-07 |
 | [13_access_control_matrix](13_access_control_matrix.md) | Which role may open which page | EPIC-02 and all |
 | [14_automated_tests](14_automated_tests.md) | Commands, test map, known gaps | all |
 | [15_favourites_saved_items](15_favourites_saved_items.md) | Save shops and offers, Saved page, unavailable items | EPIC-08 |

@@ -941,5 +941,22 @@
     "Pushed :items to the map service.": ":items মানচিত্র সেবায় পাঠানো হয়েছে।",
     "AR navigation": "এআর নেভিগেশন",
     "Choose a destination (To) first to start AR navigation.": "এআর নেভিগেশন শুরু করতে আগে গন্তব্য (কোথায়) বেছে নিন।",
-    "AR navigation is only available in Chrome on an Android phone (WebAR).": "এআর নেভিগেশন কেবল অ্যান্ড্রয়েড ফোনের ক্রোম ব্রাউজারে (WebAR) উপলব্ধ।"
+    "AR navigation is only available in Chrome on an Android phone (WebAR).": "এআর নেভিগেশন কেবল অ্যান্ড্রয়েড ফোনের ক্রোম ব্রাউজারে (WebAR) উপলব্ধ।",
+    "Reporters’ names are shown only here, to the mall’s moderators. Every decision needs a reason and is kept in the review history.": "রিপোর্টকারীদের নাম শুধু এখানে, মলের মডারেটরদের দেখানো হয়। প্রতিটি সিদ্ধান্তের একটি কারণ লাগে এবং তা রিভিউয়ের ইতিহাসে রাখা হয়।",
+    "Shop review": "দোকানের রিভিউ",
+    "Product review": "পণ্যের রিভিউ",
+    ":count open report|:count open reports": ":count টি খোলা রিপোর্ট|:count টি খোলা রিপোর্ট",
+    "Reported by :name": ":name রিপোর্ট করেছেন",
+    "Reporter unavailable": "রিপোর্টকারীর নাম পাওয়া যাচ্ছে না",
+    "Reason: :reason": "কারণ: :reason",
+    "Reason for your decision": "আপনার সিদ্ধান্তের কারণ",
+    "Hide review": "রিভিউ লুকান",
+    "Dismiss reports": "রিপোর্টগুলো খারিজ করুন",
+    "Restore review": "রিভিউ ফিরিয়ে আনুন",
+    "Remove verified badge": "যাচাইকৃত ব্যাজ সরান",
+    "Moderation history": "মডারেশনের ইতিহাস",
+    "Moderation queues": "মডারেশনের তালিকা",
+    "Hidden reviews": "লুকানো রিভিউ",
+    "No open reports. Nothing to review right now.": "কোনো খোলা রিপোর্ট নেই। এখন দেখার কিছু নেই।",
+    "No hidden reviews.": "কোনো লুকানো রিভিউ নেই।"
 }
