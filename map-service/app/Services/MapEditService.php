@@ -235,7 +235,8 @@ class MapEditService
                 'z_m' => round($elevation + $height, 3),
                 'yaw_deg' => round(fmod(fmod((float) ($data['qr_yaw'] ?? 0), 360.0) + 360.0, 360.0), 1),
                 'marker_height_m' => round($height, 2),
-                'physical_width_m' => PackagePresenter::QR_PRINT_WIDTH_M,
+                // A moved code keeps the size it was printed at; the AR page measures distance by it.
+                'physical_width_m' => (float) ($existing?->qr['physical_width_m'] ?? PackagePresenter::QR_PRINT_WIDTH_M),
             ];
         }
 
