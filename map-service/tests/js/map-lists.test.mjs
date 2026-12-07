@@ -114,6 +114,73 @@ test("a node's Facility selector offers None and the facilities of its floor, an
     assert.deepEqual(L.facilityChoices([], 'G', 'G-N0001'), [{ value: '', label: 'None' }]);
 });
 
+test('the shop-sign picker lists one choice per shop-and-unit pair, handles no-code shops, search and round-trip values', () => {
+    const directory = [
+        { shop_id: 'mall:book-1', name: 'Bookshop Example', codes: ['G-102', 'F1-204'] },
+        { shop_id: 'cafe-1', name: 'Café Example', codes: ['G-101'] },
+        { shop_id: 'kiosk-1', name: 'Kiosk Example', codes: [] },
+    ];
+    const choices = L.signShopChoices(directory);
+    assert.equal(choices.value, '');
+    assert.deepEqual(choices.options.map((o) => o.label), [
+        'No shop linked',
+        'Bookshop Example — G-102',
+        'Bookshop Example — F1-204',
+        'Café Example — G-101',
+        'Kiosk Example — No unit code',
+        '+ New (not in mall yet)',
+    ]);
+
+    // Round-trip parsing preserves colons in shop_id and null unit_code for no-code shops.
+    assert.deepEqual(L.parseSignShopValue(L.signShopOptionValue('mall:book-1', 'F1-204')), { mode: 'shop', shop_id: 'mall:book-1', unit_code: 'F1-204' });
+    assert.deepEqual(L.parseSignShopValue(L.signShopOptionValue('kiosk-1', null)), { mode: 'shop', shop_id: 'kiosk-1', unit_code: null });
+    assert.deepEqual(L.parseSignShopValue(''), { mode: 'none', shop_id: null, unit_code: null });
+    assert.deepEqual(L.parseSignShopValue(L.SIGN_SHOP_NEW), { mode: 'new' });
+
+    // Restores exact unit for multi-unit shop and keeps it visible under unrelated search.
+    const restored = L.signShopChoices(directory, { query: 'café', annotation: { shop_id: 'mall:book-1', unit_code: 'F1-204' } });
+    assert.equal(restored.value, L.signShopOptionValue('mall:book-1', 'F1-204'));
+    assert.deepEqual(restored.options.map((o) => o.label), [
+        'No shop linked',
+        'Bookshop Example — F1-204',
+        'Café Example — G-101',
+        '+ New (not in mall yet)',
+    ]);
+});
+
+test('the shop-sign picker preserves legacy manual codes, unavailable selections and provisional validation', () => {
+    const directory = [{ shop_id: 'cafe-1', name: 'Café Example', codes: ['G-101'] }];
+
+    const manual = L.signShopChoices(directory, { annotation: { shop_id: null, unit_code: 'G 01' } });
+    assert.equal(manual.value, L.SIGN_SHOP_MANUAL);
+    assert.equal(manual.manual, true);
+    assert.equal(manual.options[1].label, 'Manual unit code — G 01');
+
+    const unavailable = L.signShopChoices(directory, { annotation: { shop_id: 'old-shop', shop_name: 'Old Café', unit_code: 'G-99' } });
+    assert.equal(unavailable.value, L.SIGN_SHOP_UNAVAILABLE);
+    assert.equal(unavailable.unavailable, true);
+    assert.equal(unavailable.options[1].label, 'Old Café — G-99 (unavailable)');
+
+    assert.equal(L.normaliseUnitCode(' f1-205 '), 'F1-205');
+    assert.equal(L.unitCodeProblem(' f1-205 '), '');
+    assert.equal(L.unitCodeProblem(''), '');
+    assert.match(L.unitCodeProblem('BAD CODE!'), /letters, digits and hyphens/);
+    assert.match(L.unitCodeProblem('A'.repeat(41)), /up to 40/);
+
+    const errNotes = L.signShopNotes({ hasService: true, loadState: 'error', error: 'HTTP 503', editorMallId: null, directoryCount: 0, selectedValue: L.SIGN_SHOP_UNAVAILABLE });
+    assert.equal(errNotes.directoryWarn, true);
+    assert.match(errNotes.directoryNote, /Could not load/);
+    assert.match(errNotes.directoryNote, /HTTP 503/);
+    assert.match(errNotes.selectionNote, /no longer in this mall/);
+
+    const noMallNotes = L.signShopNotes({ hasService: true, loadState: 'loaded', editorMallId: null, directoryCount: 0 });
+    assert.equal(noMallNotes.directoryWarn, false);
+    assert.match(noMallNotes.directoryNote, /no designated mall/);
+
+    const emptyNotes = L.signShopNotes({ hasService: true, loadState: 'loaded', editorMallId: 'mall-1', directoryCount: 0 });
+    assert.match(emptyNotes.directoryNote, /No shops have synced/);
+});
+
 const displays = [
     { display_id: 'd-1', kind: 'advertisement', text: 'Winter sale', subtitle: 'Level 1, all week', picture: 'https://maps.test/files/displays/1?v=ab', schedule: { type: 'daily', opens: '10:00', closes: '21:00' }, hidden: false, placement: 'placed', annotation_id: 'ann-0003', floor_code: 'G' },
     { display_id: 'd-2', kind: 'shop_sign', text: 'Gadget Hub', subtitle: '', picture: null, schedule: null, hidden: true, placement: 'not_placed', annotation_id: null, floor_code: null },
@@ -130,8 +197,78 @@ test('a mall ad or sign row says its kind, hidden state, hours, picture and whet
 
 test('placing a mall ad or sign takes its content from the Smart Mall app (ISM-198)', () => {
     assert.deepEqual(L.displayContent(displays[0]), {
-        display_id: 'd-1', kind: 'advertisement', text: 'Winter sale', subtitle: 'Level 1, all week', image: 'https://maps.test/files/displays/1?v=ab',
+        display_id: 'd-1', kind: 'advertisement', shop_id: null, text: 'Winter sale', subtitle: 'Level 1, all week', image: 'https://maps.test/files/displays/1?v=ab',
         hidden: false, when_closed: 'hide', schedule: { type: 'daily', opens: '10:00', closes: '21:00' },
     });
-    assert.deepEqual(L.displayContent(displays[1]), { display_id: 'd-2', kind: 'shop_sign', text: 'Gadget Hub', subtitle: '', image: null, hidden: true, when_closed: 'hide', schedule: null });
+    assert.deepEqual(L.displayContent(displays[1]), { display_id: 'd-2', kind: 'shop_sign', shop_id: null, text: 'Gadget Hub', subtitle: '', image: null, hidden: true, when_closed: 'hide', schedule: null });
+});
+
+test('advertisements can attach to a synced shop or remain a mall advertisement', () => {
+    const dir = [{ shop_id: 'cafe-1', name: 'Café Example', codes: ['G-101'] }];
+    const mallAd = L.signShopChoices(dir, { annotation: { kind: 'advertisement', shop_id: null, unit_code: null } });
+    assert.equal(mallAd.options[0].label, 'Mall advertisement (no shop)');
+    assert.equal(mallAd.value, L.SIGN_SHOP_NONE);
+
+    const mallNotes = L.signShopNotes({ directoryCount: 1, editorMallId: 'mall-1', annotation: { kind: 'advertisement', shop_id: null }, selectedValue: L.SIGN_SHOP_NONE });
+    assert.match(mallNotes.selectionNote, /Mall advertisement/);
+
+    const shopAd = L.signShopChoices(dir, { annotation: { kind: 'advertisement', shop_id: 'cafe-1', shop_name: 'Café Example', unit_code: 'G-101' } });
+    assert.equal(shopAd.value, L.signShopOptionValue('cafe-1', 'G-101'));
+    const shopNotes = L.signShopNotes({ directoryCount: 1, editorMallId: 'mall-1', annotation: { kind: 'advertisement', shop_id: 'cafe-1', shop_name: 'Café Example' }, selectedValue: shopAd.value });
+    assert.match(shopNotes.selectionNote, /Shop advertisement attached to Café Example/);
+});
+
+test('map-only facilities and map-only ads/signs appear with a clear not-in-Smart-Mall-yet notice', () => {
+    const points = [
+        { key: 'h1wwjm6qc', kind: 'facility', name: 'Gazi Toilet', facility_type: 'toilet', floor_code: 'G' },
+        { key: 'shop-door', kind: 'shop_entrance', name: 'Main Door', floor_code: 'G' },
+    ];
+    const mapFacilities = L.mapOnlyFacilities(points, 'gazi');
+    assert.equal(mapFacilities.length, 1);
+    assert.equal(L.describeMapOnlyFacility(mapFacilities[0]), 'toilet · floor G · placed on map only (not in Smart Mall yet)');
+    assert.equal(L.mapOnlyFacilities(points, 'not in mall').length, 1);
+
+    const annotations = [
+        { id: 'ann-1', kind: 'advertisement', text: 'Winter Promo', floor_code: 'G', display_id: null, shop_id: null },
+        { id: 'ann-2', kind: 'advertisement', text: 'Apex 50% Off', floor_code: 'G', display_id: null, shop_id: 'shop-1', shop_name: 'Apex Footwear' },
+        { id: 'ann-3', kind: 'advertisement', text: 'Synced Ad', floor_code: 'G', display_id: 'd-1', shop_id: null },
+    ];
+    const mapAds = L.mapOnlyDisplays(annotations);
+    assert.deepEqual(mapAds.map((a) => a.id), ['ann-1', 'ann-2']);
+    assert.equal(L.describeMapOnlyDisplay(mapAds[0]), 'mall advertisement · floor G · placed on map only (not in Smart Mall yet)');
+    assert.equal(L.describeMapOnlyDisplay(mapAds[1]), 'shop advertisement (Apex Footwear) · floor G · placed on map only (not in Smart Mall yet)');
+});
+
+test('Mall shops list helpers and catalogue filters cover synced shops and map-only shop entrances', () => {
+    assert.deepEqual(L.SHOP_FILTERS.map((f) => f.value), ['all', 'mall', 'placed', 'unplaced', 'map_only']);
+    assert.deepEqual(L.FACILITY_FILTERS.map((f) => f.value), ['all', 'mall', 'placed', 'unplaced', 'map_only']);
+    assert.deepEqual(L.DISPLAY_FILTERS.map((f) => f.value), ['all', 'mall', 'shop_ad', 'mall_ad', 'shop_sign', 'map_only']);
+
+    const shops = [
+        { shop_id: 's-1', name: 'Apex Footwear', codes: ['G-101'], open_now: true, entrances: [{ node_code: 'G-E101', floor_code: 'G' }] },
+        { shop_id: 's-2', name: 'Book Corner', codes: ['F1-202'], open_now: false, hours: 'Closed', entrances: [] },
+    ];
+    assert.equal(L.mallShopNeedsLook(shops[0]), false);
+    assert.equal(L.mallShopNeedsLook(shops[1]), true);
+    assert.match(L.describeMallShop(shops[0]), /unit G-101 · open now · placed at G-E101 \(G\)/);
+    assert.match(L.describeMallShop(shops[1]), /not placed/);
+    assert.deepEqual(L.filterMallShops(shops, 'apex').map((s) => s.shop_id), ['s-1']);
+
+    const points = [
+        { key: 'door-linked', kind: 'shop_entrance', name: 'Apex Door', unit_code: 'G-101', floor_code: 'G' },
+        { key: 'door-map-only', kind: 'shop_entrance', name: 'Unnamed Shop', unit_code: 'G-109', floor_code: 'G' },
+    ];
+    const graphNodes = new Map([
+        ['G-E101', { code: 'G-E101', point_key: 'door-linked', entrance: { shop_id: 's-1' } }],
+    ]);
+    const unlinked = L.mapOnlyShopEntrances(points, graphNodes);
+    assert.deepEqual(unlinked.map((p) => p.key), ['door-map-only']);
+    assert.equal(L.describeMapOnlyShopEntrance(unlinked[0]), 'unit G-109 · floor G · placed on map only (not in Smart Mall yet)');
+});
+
+test('choosing a Smart Mall shop for a sign gives the sign the shop name', () => {
+    assert.equal(L.signTextForShop('Juice Corner'), 'Juice Corner');
+    assert.equal(L.signTextForShop('  Cafe Brew '), 'Cafe Brew');
+    assert.equal(L.signTextForShop('x'.repeat(70)).length, 60, 'a sign holds 60 characters');
+    assert.equal(L.signTextForShop(null), '', 'unknown name: the sign keeps its text');
 });

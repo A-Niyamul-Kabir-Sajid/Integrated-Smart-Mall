@@ -198,3 +198,20 @@ test('a new sign is always on and shown; wrong hide or hours settings are report
     const { annotations } = A.parse({ format: A.FORMAT, format_version: A.FORMAT_VERSION, annotations: [{ ...sign, id: 'ann-0001' }] });
     assert.equal(annotations.length, 1, 'older files without these fields still load');
 });
+
+test('shop_id is included on new annotations, validated, searchable by shop_name and tracked in merges', () => {
+    const sign = A.createAnnotation('shop_sign', { x: 1, y: 2, z: 0 }, { floor_code: 'G' });
+    assert.equal(sign.shop_id, null);
+    assert.deepEqual(A.validateAnnotation({ ...sign, shop_id: 'shop-1', unit_code: 'G-101' }), []);
+    assert.match(A.validateAnnotation({ ...sign, shop_id: 'bad shop id!' }).join(), /shop_id/);
+
+    const base = [{ ...sign, id: 'ann-0001', shop_id: null, unit_code: 'G-101' }];
+    const local = [{ ...sign, id: 'ann-0001', shop_id: 'shop-1', unit_code: 'G-101' }];
+    const remote = [{ ...sign, id: 'ann-0001', shop_id: 'shop-2', unit_code: 'G-101' }];
+    assert.deepEqual(A.mergeAnnotations(base, local, remote).conflicts, ['ann-0001']);
+
+    assert.deepEqual(
+        A.filterSigns([{ ...sign, id: 'ann-0001', text: 'Sign A', shop_name: 'Bookshop Example' }], { query: 'bookshop' }).map((s) => s.id),
+        ['ann-0001'],
+    );
+});

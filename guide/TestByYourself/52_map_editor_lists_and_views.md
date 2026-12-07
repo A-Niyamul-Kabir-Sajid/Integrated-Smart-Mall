@@ -190,7 +190,7 @@ The mall has four QR codes (`G-C01`, `G-C02`, `1-C01`, `1-C02`), the shop doors 
 ## If something looks wrong
 
 - The **QR codes** and **Closures** sections are missing: the editor was opened without `?map=` (from a package folder). Open it from **Open 3D editor** on the Maps page.
-- A code says "no address yet: give the map a mall": the map has no mall. Use **Set mall** on the Maps page.
+- A code says "no address yet: give the map a mall": the map has no mall. Open **Edit** on the Maps page, set **Mall slug**, and click **Save changes**.
 - The new buttons or sections do not show: the browser kept the old editor. Reload with Ctrl+F5.
 
 ## Result
