@@ -60,13 +60,13 @@ Below they are `REVIEW_PAGE` and `CODE1`. The code is for `customer@demo.test` a
 1. Open <http://127.0.0.1:8000/login>, enter `customer@demo.test` and `password`.
 2. Open `REVIEW_PAGE` again.
 
-**Expect:** the "Write a review" form: star options (5 down to 1 stars), **Title (optional)**, **Your review**, **Purchase code (optional)**.
+**Expect:** the "Write a review" form: star options (5 down to 1 stars), **Title (optional)**, **Your review**, **Review verification key (optional)**.
 
 ### 3. Write a verified review
 
 1. Pick a star rating.
 2. Write a body of at least 10 characters.
-3. Paste `CODE1` into **Purchase code**.
+3. Paste `CODE1` into **Review verification key**.
 4. Press **Publish review**.
 
 **Expect:**
@@ -103,7 +103,7 @@ The error looks the same whether the code is unknown, malformed or somebody else
 
 **Expect:** the same review is updated (still one review per product). The page says you can edit until a date 30 days after writing.
 
-2. Use the extra box **Bought it? Verify your purchase**, enter a wrong code, press **Verify**.
+2. Use the extra box **Bought it? Verify your purchase with your review verification key**, enter a wrong code, press **Verify**.
 
 **Expect:** refused; the review is unchanged.
 

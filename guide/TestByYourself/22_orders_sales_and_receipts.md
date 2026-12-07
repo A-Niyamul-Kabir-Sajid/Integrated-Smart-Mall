@@ -1,13 +1,13 @@
 # 22 Orders, click and collect, counter sales and receipts
 
-**Covers:** EPIC-10 ISM-107 / ISM-108 (orders, reservations, pickup, purchase registration, receipts), ShopOwnerOperations
+**Covers:** EPIC-10 ISM-107 / ISM-108 (orders, reservations, pickup, purchase registration, receipts), review verification keys (D-028), ShopOwnerOperations
 **Automated tests:** `tests/Feature/Modules/ShopOwnerOperations/OrderServiceTest.php`, `.../OrderWorkflowTest.php`, `.../SaleAndReceiptTest.php`
 **Needs:** nothing else; this file is self-contained
 **Time:** about 30 minutes
 
 ## What you are proving
 
-A customer orders from a shop and gets a pickup code; the shop accepts, prepares and hands over against the code; handing over records one sale at the prices the customer agreed to, takes the goods out of stock and issues a receipt; staff can also ring up a counter sale, issue a one-time review code, and void a mistake; nobody can see or change another customer's or another shop's orders.
+A customer orders from a shop and gets a pickup code; the shop accepts, prepares and hands over against the code; handing over records one sale at the prices the customer agreed to, takes the goods out of stock and issues a receipt; every sale (handover or counter sale) gets one review verification key per line; staff can also ring up a counter sale and void a mistake; nobody can see or change another customer's or another shop's orders.
 
 ## Setup
 
@@ -56,12 +56,12 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>; use a 
 
 4. Enter the real pickup code (lower case is fine) and hand over.
 
-**Expect:** the order is `Collected` with a link **Open the recorded sale and receipt**. Stock of Espresso drops by 2 (`CAFE_WS`/stock). The customer's page shows **Open your receipt**.
+**Expect:** the order is `Collected` with a link **Open the recorded sale and receipt**; the message says the customer finds the review keys in their account. Stock of Espresso drops by 2 (`CAFE_WS`/stock). The customer's page shows **Open your receipt** and says the review verification keys are there.
 
 ### 3. Receipts (C and S)
 
 1. As S open the sale from the order page: it shows the line, the total, the receipt number `RC-YYYYMMDD-XXXXXX` and the link **Open the receipt**.
-2. As C open <http://127.0.0.1:8000/account/purchases>: the sale is listed. Open it: a receipt with shop name, lines, total and **Print**.
+2. As C open <http://127.0.0.1:8000/account/purchases>: the sale is listed. Open it: a receipt with shop name, lines, total and **Print**, and below it **Review verification keys** with the Espresso key, a **Copy** button and a QR code. (Guide 50 covers the keys in depth.)
 3. As X open the same receipt URL: 404.
 
 ### 4. A counter sale (S)
@@ -69,13 +69,15 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>; use a 
 1. As S open `CAFE_WS`/sales, **Record a sale**.
 2. Customer `customer@demo.test`, quantity `1` for Cold Coffee, discount `10`, leave the receipt reference empty, **Record the sale**.
 
-**Expect:** the sale page shows a generated reference `W-YYYYMMDD-XXXXXX`, the total reduced by 10, a receipt number and, for the line, **Issue review code**.
+**Expect:** the sale page shows a generated reference `W-YYYYMMDD-XXXXXX`, the total reduced by 10, a receipt number and a yellow box **Review verification key (shown only now)** with the Cold Coffee key, **Copy** and a QR code. In the table the line's **Review key** column says `Ready to use` and offers **New key**.
 
-3. Click **Issue review code**.
+3. Reload the page.
 
-**Expect:** a yellow box shows the code once. Reload the page: the code is gone and the line says `Code issued`. (Use it as in guide 10 to write a verified review.)
-4. Record a second sale with the customer field empty (a walk-in sale): it has no **Issue review code** button.
-5. Record a sale with customer `nobody@example.test`: refused (`No active customer account matches...`).
+**Expect:** the key is gone from the sale page (staff see it only once); the line still says `Ready to use`. As C, the key is on the purchase page. (Use it as in guide 10 or 50 to write a verified review.)
+4. Record a second sale with the customer field empty (a walk-in sale).
+
+**Expect:** it also shows its key once, with the warning that whoever presents a walk-in key first can use it.
+5. Record a sale with customer `nobody@example.test`: refused (`No active customer account matches...`); no sale, no key.
 
 ### 5. Void a mistake (S)
 
@@ -112,7 +114,7 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>; use a 
 | C | an order of 0 items, quantity above 20, pickup time in 5 minutes or in 9 days | Error, nothing saved |
 | C | more than 10 open orders | Error |
 | Anyone | order from a suspended shop (guide 20, step 8) | Error `not taking orders right now` |
-| S | review code on a walk-in sale | No button; the server refuses too |
+| S | **New key** on a line whose key was already used for a review | No button; the server refuses too |
 
 ## If something looks wrong
 
