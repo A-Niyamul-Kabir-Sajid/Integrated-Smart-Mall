@@ -157,13 +157,13 @@ class AdminTest extends TestCase
         // QR codes are counted as they are now (2 from the package and 1 added), not as the package said.
         $page->assertSee('<b>3</b> QR codes', false)->assertSee("<b>{$walkways}</b> walkways", false)->assertSee('<b>1</b> points', false)
             ->assertSee('data-confirm="Publish Pilot mall v2 for mall demo-mall? Pilot mall goes back to draft."', false)
-            ->assertSee('<option value="demo-mall">', false)->assertSee('no mall');
+            ->assertSee('<option value="demo-mall">', false)->assertSee('No mall');
 
         $this->actingAs($this->admin)->patch("/admin/maps/{$draft->id}/status", ['status' => 'published'])
             ->assertSessionHas('status', '“Pilot mall v2” is now the published map of mall demo-mall. “Pilot mall” went back to draft.');
         $this->assertFalse($live->fresh()->isPublished());
         $this->actingAs($this->admin)->patch("/admin/maps/{$loose->id}/status", ['status' => 'published'])
-            ->assertSessionHas('status', '“Loose map” is now visible through the API. It belongs to no mall, so the Smart Mall app cannot find it: use Set mall.');
+            ->assertSessionHas('status', '“Loose map” is now visible through the API. It belongs to no mall, so the Smart Mall app cannot find it: open Edit to set its mall slug.');
         $this->actingAs($this->admin)->patch("/admin/maps/{$loose->id}/status", ['status' => 'draft'])
             ->assertSessionHas('status', '“Loose map” is hidden from the API.');
     }

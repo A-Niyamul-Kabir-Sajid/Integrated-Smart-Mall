@@ -54,7 +54,7 @@ class SyncFacilityToMapService implements ShouldQueue
     {
         $details = $this->directory->facilityMapDetails($event->facilityId);
 
-        if ($details === null || $details['version'] > $event->version) {
+        if ($details === null || $details['version'] > $event->version || ! $this->maps->hasMallKey($details['mall_id'])) {
             return;
         }
 
@@ -64,8 +64,8 @@ class SyncFacilityToMapService implements ShouldQueue
         try {
             $this->maps->registerFacility($mallId, $event->facilityId, $details);
         } catch (MapServiceUnavailable $error) {
-            // The mall's key only views its map: nothing to keep in step.
-            if ($error->reason === 'missing_ability') {
+            // Disconnected or the mall's key only views its map: nothing to keep in step.
+            if (in_array($error->reason, ['missing_ability', 'disconnected', 'no_mall_key'], true)) {
                 return;
             }
 

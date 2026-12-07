@@ -18,7 +18,7 @@ class AuthenticateApiKey
 {
     public function __construct(private ApiKeyIssuer $issuer) {}
 
-    public function handle(Request $request, Closure $next, string $ability): Response
+    public function handle(Request $request, Closure $next, ?string $ability = null): Response
     {
         $plain = $request->bearerToken() ?? $request->header('X-Api-Key');
         if (! is_string($plain) || $plain === '') {
@@ -29,7 +29,7 @@ class AuthenticateApiKey
         if ($key === null) {
             return response()->json(['message' => 'The API key is unknown, revoked or expired.'], 401);
         }
-        if (! $key->can($ability)) {
+        if ($ability !== null && $ability !== '' && ! $key->can($ability)) {
             // The reason lets a client tell a key made only to view (ISM-197) from other refusals.
             return response()->json(['message' => "This API key may not do this (needs {$ability}).", 'reason' => 'missing_ability', 'ability' => $ability], 403);
         }

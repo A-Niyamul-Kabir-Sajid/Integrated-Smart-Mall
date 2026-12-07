@@ -61,7 +61,7 @@ class SyncShopToMapService implements ShouldQueue
     {
         $details = $this->directory->mapDetails($event->shopId);
 
-        if ($details === null || $details['version'] > $event->version) {
+        if ($details === null || $details['version'] > $event->version || ! $this->maps->hasMallKey($details['mall_id'])) {
             return;
         }
 
@@ -80,8 +80,8 @@ class SyncShopToMapService implements ShouldQueue
                 $this->maps->syncShop($details['mall_id'], $event->shopId, $sent);
             }
         } catch (MapServiceUnavailable $error) {
-            // Attached to no map, or the mall's key only views: there is nothing to keep in step.
-            if (in_array($error->reason, ['not_attached', 'missing_ability'], true)) {
+            // Attached to no map, disconnected, or the mall's key only views: there is nothing to keep in step.
+            if (in_array($error->reason, ['not_attached', 'missing_ability', 'disconnected', 'no_mall_key'], true)) {
                 return;
             }
 

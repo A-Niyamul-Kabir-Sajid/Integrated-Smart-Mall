@@ -127,10 +127,10 @@ class ApiKeyGrantTest extends TestCase
         $this->assertSame(['maps:read', 'graph:write'], $key->abilities);
         $this->assertEqualsCanonicalizing([$this->demo->id, $this->other->id], $key->grantedMapIds());
 
-        // The new key is shown once with a copy button; afterwards only its start, which copies too.
+        // The new key is shown once in the banner; afterwards the raw key stays out of HTML and copies via the authenticated copy endpoint.
         $plain = session('new_key');
         $this->get(route('admin.api-keys.index'))->assertSee('data-copy="'.$plain.'"', false);
-        $this->get(route('admin.api-keys.index'))->assertDontSee($plain)->assertSee('data-copy="'.$key->prefix.'"', false)
+        $this->get(route('admin.api-keys.index'))->assertDontSee($plain)->assertSee('data-copy-url="'.route('admin.api-keys.copy', $key).'"', false)
             ->assertSee(route('admin.maps.show', $this->demo))->assertSee('Niagara City Mall');
     }
 
@@ -189,32 +189,77 @@ class ApiKeyGrantTest extends TestCase
         $this->patch(route('admin.api-keys.extend', $key), ['days' => '12'])->assertSessionHasErrors('days');
     }
 
-    public function test_a_revoked_key_stays_refused_and_re_issuing_makes_a_new_one_with_its_settings(): void
+    public function test_a_revoked_key_is_refused_and_re_issuing_reactivates_the_previous_key_with_row_message(): void
     {
         [$old, $oldPlain] = app(ApiKeyIssuer::class)->issue('Demo mall', ['maps:read', 'graph:write'], now()->addDays(30), ['https://mall.example'], [$this->demo->id, $this->other->id]);
+        $oldHash = $old->key_hash;
         $this->actingAs(User::factory()->create());
 
         $this->post(route('admin.api-keys.reissue', $old))->assertSessionHasErrors(['key' => '“Demo mall” is still active: revoke it first, or extend it.']);
         $this->post(route('admin.api-keys.revoke', $old))->assertSessionHas('status');
 
-        // A revoked key cannot be extended or changed back into use.
+        // A revoked key cannot be extended or changed while revoked.
         $this->patch(route('admin.api-keys.extend', $old), ['days' => '30'])->assertSessionHasErrors(['days' => '“Demo mall” is revoked: re-issue it instead.']);
         $this->patch(route('admin.api-keys.maps', $old), ['maps' => [$this->demo->id]])->assertSessionHasErrors('maps');
         $this->patch(route('admin.api-keys.abilities', $old), ['abilities' => ['maps:read']])->assertSessionHasErrors('abilities');
         $this->assertNotNull($old->fresh()->revoked_at);
-
-        $this->post(route('admin.api-keys.reissue', $old))->assertRedirect(route('admin.api-keys.index'))->assertSessionHas('new_key');
-        $newPlain = session('new_key');
-        $new = ApiKey::query()->whereKeyNot($old->id)->sole();
-        $this->assertNotSame($oldPlain, $newPlain);
-        $this->assertSame($old->id, $new->reissued_from_id);
-        $this->assertSame(['Demo mall', ['maps:read', 'graph:write'], ['https://mall.example']], [$new->name, $new->abilities, $new->origins()]);
-        $this->assertEqualsCanonicalizing([$this->demo->id, $this->other->id], $new->grantedMapIds());
-        $this->assertTrue($new->expires_at->between(now()->addDays(29), now()->addDays(31)));
-
         $this->withToken($oldPlain)->getJson('/api/v1/maps')->assertUnauthorized();
-        $this->withToken($newPlain)->getJson('/api/v1/maps')->assertOk()->assertJsonCount(2, 'data');
-        $this->get(route('admin.api-keys.index'))->assertSee('replaces <code>'.$old->prefix.'…</code>', false);
+
+        // Re-issuing does NOT create a new key: it reactivates the existing key and shows the message below its row.
+        $response = $this->post(route('admin.api-keys.reissue', $old))
+            ->assertRedirect(route('admin.api-keys.index'))
+            ->assertSessionMissing('new_key')
+            ->assertSessionMissing('status')
+            ->assertSessionHas('reissued_key_id', $old->id)
+            ->assertSessionHas('reissued_status');
+
+        $this->assertDatabaseCount('api_keys', 1);
+        $reissued = $old->fresh();
+        $this->assertNull($reissued->revoked_at);
+        $this->assertSame($oldHash, $reissued->key_hash);
+        $this->assertSame(['Demo mall', ['maps:read', 'graph:write'], ['https://mall.example']], [$reissued->name, $reissued->abilities, $reissued->origins()]);
+        $this->assertEqualsCanonicalizing([$this->demo->id, $this->other->id], $reissued->grantedMapIds());
+        $this->assertTrue($reissued->expires_at->between(now()->addDays(29), now()->addDays(31)));
+
+        // The previous API key works again immediately.
+        $this->withToken($oldPlain)->getJson('/api/v1/maps')->assertOk()->assertJsonCount(2, 'data');
+
+        // Follow the redirect and verify the message sits right below that key's row (not in the top flash or a new-key card).
+        $html = $this->get(route('admin.api-keys.index'))->assertOk()
+            ->assertDontSee('Open map')
+            ->getContent();
+        $xpath = $this->xpath($html);
+        $this->assertSame(0, $xpath->query("//div[@id='new-key-card']")->length);
+        $this->assertSame(0, $xpath->query("//main/div[contains(@class, 'flash')]")->length);
+        $inlineRow = $xpath->query("//tbody[@id='key-rows']/tr[@data-key-row='{$old->id}']/following-sibling::tr[1][@id='reissued-key-row' and @data-key-detail='{$old->id}']")->item(0);
+        $this->assertNotNull($inlineRow);
+        $this->assertStringContainsString("Key “Demo mall” re-issued. The previous API key ({$old->prefix}…) is active again", $inlineRow->textContent);
+
+        // Granted maps in the row and inside the inline editor are directly clickable links into the 3D editor without a separate Open map link.
+        $mapLinks = $xpath->query("//tbody[@id='key-rows']/tr[@data-key-row='{$old->id}']//a[contains(@class, 'ak-map-link')]");
+        $this->assertSame(2, $mapLinks->length);
+        $hrefs = [$mapLinks->item(0)->getAttribute('href'), $mapLinks->item(1)->getAttribute('href')];
+        $this->assertEqualsCanonicalizing([route('admin.maps.show', $this->demo), route('admin.maps.show', $this->other)], $hrefs);
+
+        $editorMapLinks = $xpath->query("//tr[@id='key-editor-{$old->id}']//a[contains(@class, 'ak-map-check-link')]");
+        $this->assertSame(2, $editorMapLinks->length);
+        $this->assertEqualsCanonicalizing(
+            [route('admin.maps.show', $this->demo), route('admin.maps.show', $this->other)],
+            [$editorMapLinks->item(0)->getAttribute('href'), $editorMapLinks->item(1)->getAttribute('href')],
+        );
+        $this->assertSame(
+            1,
+            $xpath->query("//tbody[@id='key-rows']/tr[@data-key-row='{$old->id}']//button[@data-key-edit-toggle='{$old->id}']")->length,
+        );
+
+        // Re-issuing an expired key also keeps the same key and restores its original lifetime from now.
+        $this->travel(40)->days();
+        $this->withToken($oldPlain)->getJson('/api/v1/maps')->assertUnauthorized();
+        $this->post(route('admin.api-keys.reissue', $old))->assertRedirect(route('admin.api-keys.index'))->assertSessionHas('reissued_key_id', $old->id);
+        $this->assertDatabaseCount('api_keys', 1);
+        $this->assertSame($oldHash, $old->fresh()->key_hash);
+        $this->assertTrue($old->fresh()->expires_at->between(now()->addDays(29), now()->addDays(31)));
+        $this->withToken($oldPlain)->getJson('/api/v1/maps')->assertOk()->assertJsonCount(2, 'data');
     }
 
     public function test_the_maps_page_lists_the_malls_given_each_published_map_in_order(): void
@@ -264,7 +309,7 @@ class ApiKeyGrantTest extends TestCase
             ->assertRedirect(route('admin.api-keys.index'));
         $key = ApiKey::query()->sole();
         $this->assertSame([$mallId, ['maps:read', 'shops:sync']], [$key->mall_id, $key->abilities]);
-        $this->get(route('admin.api-keys.index'))->assertSee($mallId)->assertSee('shops:sync')->assertSee('Smart Mall app mall id');
+        $this->get(route('admin.api-keys.index'))->assertSee($mallId)->assertSee('shops:sync')->assertSee('Smart Mall mall ID');
 
         // Renaming the mall keeps its id, its maps and its key; the id may be corrected.
         $hash = $key->key_hash;
@@ -275,14 +320,14 @@ class ApiKeyGrantTest extends TestCase
         $this->assertSame(['Niagara Mall', 'mall-42', $hash], [$key->name, $key->mall_id, $key->key_hash]);
         $this->assertEqualsCanonicalizing([$this->demo->id, $this->other->id], $key->grantedMapIds());
 
-        // shops:sync cannot be added to a key without a mall id; a re-issued key keeps the id.
+        // shops:sync cannot be added to a key without a mall id; a revoked key refuses mall-id edits, and re-issuing keeps the same key and id.
         [$plainKey] = app(ApiKeyIssuer::class)->issue('Reader', ['maps:read'], mapIds: [$this->demo->id]);
         $this->patch(route('admin.api-keys.abilities', $plainKey), ['abilities' => ['maps:read', 'shops:sync']])->assertSessionHasErrors('abilities');
         $this->assertSame(['maps:read'], $plainKey->refresh()->abilities);
         app(ApiKeyIssuer::class)->revoke($key);
-        [$reissued] = app(ApiKeyIssuer::class)->reissue($key->refresh());
-        $this->assertSame(['mall-42', ['maps:read', 'shops:sync']], [$reissued->mall_id, $reissued->abilities]);
         $this->patch(route('admin.api-keys.mall-id', $key), ['mall_id' => 'mall-43'])->assertSessionHasErrors('mall_id');
+        $reissued = app(ApiKeyIssuer::class)->reissue($key->refresh());
+        $this->assertSame([$key->id, 'mall-42', ['maps:read', 'shops:sync']], [$reissued->id, $reissued->mall_id, $reissued->abilities]);
     }
 
     public function test_the_command_creates_a_shops_sync_key_for_a_mall(): void
@@ -307,5 +352,385 @@ class ApiKeyGrantTest extends TestCase
 
         $key->refresh();
         $this->assertSame(['Demo mall', ['maps:read'], [$this->demo->id], null, null], [$key->name, $key->abilities, $key->grantedMapIds(), $key->expires_at, $key->mall_id]);
+    }
+
+    public function test_create_key_form_renders_grouped_sections_all_abilities_and_copy_api_key_control(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $html = $this->get(route('admin.api-keys.index'))->assertOk()
+            ->assertSee('Recipient name')
+            ->assertSee('Expires after (days)')
+            ->assertSee('Leave empty to create a key with no expiry.')
+            ->assertSee('Maps this key can use')
+            ->assertSee('No maps match your search.')
+            ->assertSee('Permissions')
+            ->assertSee('Read maps')
+            ->assertSee('Manage signs and advertisements')
+            ->assertSee('Manage walkway closures')
+            ->assertSee('Sync mall shops')
+            ->assertSee('Sync mall facilities')
+            ->assertSee('Sync mall displays')
+            ->assertSee('Smart Mall mall ID')
+            ->assertSee('Account → Malls you administer → Facilities')
+            ->assertSee('Allowed embed sites')
+            ->assertSee('Create key')
+            ->getContent();
+
+        $xpath = $this->xpath($html);
+        // Every ability in ApiKey::ABILITIES is rendered inside #create-key, with only maps:read checked by default.
+        $boxes = $xpath->query("//form[@id='create-key']//input[@name='abilities[]']");
+        $rendered = [];
+        $checked = [];
+        foreach ($boxes as $box) {
+            $rendered[] = $box->getAttribute('value');
+            if ($box->hasAttribute('checked')) {
+                $checked[] = $box->getAttribute('value');
+            }
+        }
+        $this->assertSame(array_keys(ApiKey::ABILITIES), $rendered);
+        $this->assertSame(['maps:read'], $checked);
+
+        // Creating a read-only key does not expand permissions and exposes Copy API key once.
+        $this->post(route('admin.api-keys.store'), [
+            '_create_key' => '1',
+            'name' => 'Read Only Kiosk',
+            'maps' => [$this->demo->id],
+            'abilities' => ['maps:read'],
+            'allowed_origins' => 'http://127.0.0.1:8000',
+        ])->assertRedirect(route('admin.api-keys.index'));
+
+        $plain = session('new_key');
+        $key = ApiKey::query()->sole();
+        $this->assertSame(['maps:read'], $key->abilities);
+        $this->assertNull($key->mall_id);
+
+        $this->get(route('admin.api-keys.index'))->assertOk()
+            ->assertSee('Copy API key')
+            ->assertSee('data-copy="'.$plain.'"', false);
+        // On reload, the raw key is NOT embedded in HTML; instead logged-in admins copy it via the authenticated copy endpoint.
+        $this->get(route('admin.api-keys.index'))->assertOk()
+            ->assertDontSee($plain)
+            ->assertSee('data-copy-url="'.route('admin.api-keys.copy', $key).'"', false)
+            ->assertSee('API key:');
+
+        $this->postJson(route('admin.api-keys.copy', $key))
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJson(['key' => $plain]);
+
+        // Legacy hash-only keys show their prefix and return 404 from the full-key copy endpoint.
+        $key->forceFill(['key_encrypted' => null])->save();
+        $this->get(route('admin.api-keys.index'))->assertOk()
+            ->assertDontSee($plain)
+            ->assertSee('Key prefix:')
+            ->assertSee('data-copy="'.$key->prefix.'"', false);
+        $this->postJson(route('admin.api-keys.copy', $key))->assertNotFound();
+
+        // Regenerating a legacy key gives it a fresh copyable 44-char key while keeping its settings.
+        $this->post(route('admin.api-keys.regenerate', $key))
+            ->assertRedirect(route('admin.api-keys.index'))
+            ->assertSessionHas('new_key');
+        $regenerated = session('new_key');
+        $this->assertNotSame($plain, $regenerated);
+        $this->assertSame(44, strlen($regenerated));
+        $this->assertSame($regenerated, $key->fresh()->plainKey());
+        $this->assertSame(['maps:read'], $key->fresh()->abilities);
+
+        $this->postJson(route('admin.api-keys.copy', $key))
+            ->assertOk()
+            ->assertJson(['key' => $regenerated]);
+
+        // Unauthenticated callers cannot copy any API key.
+        auth()->logout();
+        $this->postJson(route('admin.api-keys.copy', $key))->assertUnauthorized();
+    }
+
+    public function test_create_key_form_enforces_mall_sync_rules_and_restores_all_entered_values_on_validation_failure(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $mallUuid = '01a24c63-c05f-71dd-ae7c-ea0bd70741a5';
+
+        // Every mall-scoped sync ability requires mall_id, while non-mall abilities do not.
+        foreach (ApiKey::MALL_ABILITIES as $mallAbility) {
+            $this->post(route('admin.api-keys.store'), [
+                '_create_key' => '1',
+                'name' => 'Mall Sync App',
+                'maps' => [$this->demo->id],
+                'abilities' => ['maps:read', $mallAbility],
+            ])->assertSessionHasErrors('mall_id');
+        }
+        $this->assertDatabaseCount('api_keys', 0);
+
+        // Failed validation restores recipient, expiry, origins, mall ID, permissions, and selected maps,
+        // and reflects the mall ID requirement beside the affected field.
+        $response = $this->from(route('admin.api-keys.index'))->followingRedirects()->post(route('admin.api-keys.store'), [
+            '_create_key' => '1',
+            'name' => 'Niagara Sync Service',
+            'expires_in_days' => '45',
+            'maps' => [$this->demo->id, $this->other->id],
+            'abilities' => ['maps:read', 'facilities:sync', 'displays:sync'],
+            'mall_id' => '',
+            'allowed_origins' => "http://127.0.0.1:8000\nhttps://mall.example",
+        ]);
+
+        $response->assertOk();
+        $xpath = $this->xpath($response->getContent());
+        $this->assertSame('Niagara Sync Service', $xpath->query("//input[@id='create-key-name']")->item(0)?->getAttribute('value'));
+        $this->assertSame('45', $xpath->query("//input[@id='create-key-expires']")->item(0)?->getAttribute('value'));
+        $this->assertSame("http://127.0.0.1:8000\nhttps://mall.example", trim((string) $xpath->query("//textarea[@id='create-key-origins']")->item(0)?->textContent));
+        $this->assertSame('true', $xpath->query("//input[@id='create-key-mall-id']")->item(0)?->getAttribute('aria-invalid'));
+        $this->assertSame(1, $xpath->query("//p[@id='create-key-mall-id-error']")->length);
+        $this->assertStringContainsString('Required for facilities:sync, displays:sync', (string) $xpath->query("//span[@id='create-key-mall-id-req']")->item(0)?->textContent);
+
+        $checkedMaps = [];
+        foreach ($xpath->query("//form[@id='create-key']//input[@name='maps[]' and @checked]") as $box) {
+            $checkedMaps[] = $box->getAttribute('value');
+        }
+        $this->assertEqualsCanonicalizing([$this->demo->id, $this->other->id], $checkedMaps);
+
+        $checkedAbilities = [];
+        foreach ($xpath->query("//form[@id='create-key']//input[@name='abilities[]' and @checked]") as $box) {
+            $checkedAbilities[] = $box->getAttribute('value');
+        }
+        $this->assertSame(['maps:read', 'facilities:sync', 'displays:sync'], $checkedAbilities);
+
+        // Providing the full UUID succeeds and stores only the chosen permissions.
+        $this->post(route('admin.api-keys.store'), [
+            '_create_key' => '1',
+            'name' => 'Niagara Sync Service',
+            'expires_in_days' => '45',
+            'maps' => [$this->demo->id, $this->other->id],
+            'abilities' => ['maps:read', 'facilities:sync', 'displays:sync'],
+            'mall_id' => $mallUuid,
+            'allowed_origins' => "http://127.0.0.1:8000\nhttps://mall.example",
+        ])->assertRedirect(route('admin.api-keys.index'))->assertSessionHasNoErrors();
+
+        $key = ApiKey::query()->sole();
+        $this->assertSame($mallUuid, $key->mall_id);
+        $this->assertSame(['maps:read', 'facilities:sync', 'displays:sync'], $key->abilities);
+        $this->assertSame(['http://127.0.0.1:8000', 'https://mall.example'], $key->origins());
+    }
+
+    public function test_unchecking_the_only_map_and_submitting_restores_zero_selected_maps_with_inline_error(): void
+    {
+        $this->other->delete();
+        $this->actingAs(User::factory()->create());
+
+        $response = $this->from(route('admin.api-keys.index'))->followingRedirects()->post(route('admin.api-keys.store'), [
+            '_create_key' => '1',
+            'name' => 'No Maps Key',
+            'abilities' => ['maps:read'],
+            'allowed_origins' => '',
+        ]);
+
+        $response->assertOk();
+        $xpath = $this->xpath($response->getContent());
+        $this->assertSame(0, $xpath->query("//form[@id='create-key']//input[@name='maps[]' and @checked]")->length);
+        $this->assertSame(1, $xpath->query("//p[@id='create-key-maps-error']")->length);
+        $this->assertSame('', trim((string) $xpath->query("//textarea[@id='create-key-origins']")->item(0)?->textContent));
+    }
+
+    public function test_key_rows_have_one_edit_button_preserve_mall_id_save_atomically_and_label_prefix_copy_accurately(): void
+    {
+        $issuer = app(ApiKeyIssuer::class);
+        $mallUuid = '01a24c63-c05f-71dd-ae7c-ea0bd70741a5';
+        $expiry = now()->addDays(25)->startOfSecond();
+
+        [$withMall, $plainWithMall] = $issuer->issue(
+            'Niagara Sync Key',
+            ['maps:read', 'shops:sync'],
+            $expiry,
+            ['http://127.0.0.1:8000'],
+            [$this->demo->id],
+            $mallUuid,
+        );
+        [$withoutMall] = $issuer->issue(
+            'Kiosk Reader',
+            ['maps:read'],
+            null,
+            ['http://127.0.0.1:8000'],
+            [$this->other->id],
+            null,
+        );
+        $origHash = $withMall->key_hash;
+
+        // Simulate a legacy hash-only row on $withoutMall while keeping encrypted full-key copy on $withMall.
+        $withoutMall->forceFill(['key_encrypted' => null])->save();
+
+        $this->actingAs(User::factory()->create());
+
+        $html = $this->get(route('admin.api-keys.index'))->assertOk()->getContent();
+        $xpath = $this->xpath($html);
+
+        // Each collapsed row has exactly ONE Edit button, NO old inline pencils or <details> editors, and NO Revoke button in the summary row.
+        foreach ([$withMall, $withoutMall] as $rowKey) {
+            $summaryXpath = "//tbody[@id='key-rows']/tr[@data-key-row='{$rowKey->id}']";
+            $this->assertSame(1, $xpath->query("{$summaryXpath}//button[@data-key-edit-toggle='{$rowKey->id}']")->length);
+            $this->assertSame(0, $xpath->query("{$summaryXpath}//details")->length);
+            $this->assertSame(0, $xpath->query("{$summaryXpath}//button[contains(@class, 'edit-name')]")->length);
+            $this->assertSame(0, $xpath->query("{$summaryXpath}//button[normalize-space()='Revoke']")->length);
+
+            // Revoke lives inside the expanded inline panel as a separate destructive form.
+            $this->assertSame(1, $xpath->query("//tr[@id='key-editor-{$rowKey->id}']//form[contains(@action, '/revoke')]//button[normalize-space()='Revoke']")->length);
+        }
+
+        // Encrypted-backed key ($withMall) labels "API key:", never embeds raw secret in HTML, and copies via authenticated copy URL.
+        $this->assertStringNotContainsString($plainWithMall, $html);
+        $fullCode = $xpath->query("//code[@id='key-prefix-{$withMall->id}']")->item(0);
+        $this->assertNotNull($fullCode);
+        $this->assertSame(route('admin.api-keys.copy', $withMall), $fullCode->getAttribute('data-copy-url'));
+        $this->assertSame('API key copied to clipboard.', $fullCode->getAttribute('data-copied'));
+        $this->postJson(route('admin.api-keys.copy', $withMall))
+            ->assertOk()
+            ->assertJson(['key' => $plainWithMall]);
+
+        // Legacy hash-only row ($withoutMall) labels "Key prefix:", excludes ellipsis from copyable text and data-copy, and announces "Prefix copied".
+        $prefixCode = $xpath->query("//code[@id='key-prefix-{$withoutMall->id}']")->item(0);
+        $this->assertNotNull($prefixCode);
+        $this->assertSame($withoutMall->prefix, $prefixCode->textContent);
+        $this->assertSame($withoutMall->prefix, $prefixCode->getAttribute('data-copy'));
+        $this->assertSame('Prefix copied', $prefixCode->getAttribute('data-copied'));
+        $this->assertStringNotContainsString('…', $prefixCode->textContent);
+
+        // Mall ID input is pre-filled with the complete persisted value for $withMall, and empty with "Full mall ID" placeholder for $withoutMall.
+        $mallInputA = $xpath->query("//input[@id='key-edit-mall-id-{$withMall->id}']")->item(0);
+        $mallInputB = $xpath->query("//input[@id='key-edit-mall-id-{$withoutMall->id}']")->item(0);
+        $this->assertSame($mallUuid, $mallInputA?->getAttribute('value'));
+        $this->assertSame($mallUuid, $mallInputA?->getAttribute('data-saved-value'));
+        $this->assertSame('', $mallInputB?->getAttribute('value'));
+        $this->assertSame('Full mall ID', $mallInputB?->getAttribute('placeholder'));
+
+        // Changing an unrelated field via the unified update endpoint preserves mall_id, expiry, hash, and maps.
+        $this->patch(route('admin.api-keys.update', $withMall), [
+            '_editing_key' => $withMall->id,
+            'name' => 'Niagara Sync Renamed',
+            'mall_id' => $mallUuid,
+            'abilities' => ['maps:read', 'shops:sync'],
+            'map_scope' => 'selected',
+            'maps' => [$this->demo->id],
+            'expiry_action' => 'keep',
+            'allowed_origins' => "http://127.0.0.1:8000\nhttps://mall.example",
+        ])->assertRedirect(route('admin.api-keys.index'))->assertSessionHas('status');
+
+        $withMall->refresh();
+        $this->assertSame('Niagara Sync Renamed', $withMall->name);
+        $this->assertSame($mallUuid, $withMall->mall_id);
+        $this->assertSame($origHash, $withMall->key_hash);
+        $this->assertTrue($withMall->expires_at->equalTo($expiry));
+        $this->assertSame(['http://127.0.0.1:8000', 'https://mall.example'], $withMall->origins());
+
+        // Saving a key with no expiry keeps expires_at null.
+        $this->patch(route('admin.api-keys.update', $withoutMall), [
+            '_editing_key' => $withoutMall->id,
+            'name' => 'Kiosk Reader Updated',
+            'mall_id' => '',
+            'abilities' => ['maps:read'],
+            'map_scope' => 'selected',
+            'maps' => [$this->other->id],
+            'expiry_action' => 'keep',
+            'allowed_origins' => 'http://127.0.0.1:8000',
+        ])->assertRedirect(route('admin.api-keys.index'))->assertSessionHasNoErrors();
+        $this->assertNull($withoutMall->fresh()->expires_at);
+        $this->assertNull($withoutMall->fresh()->mall_id);
+
+        // Validation failure (clearing mall_id while shops:sync is selected + invalid origin) is atomic,
+        // reopens ONLY the submitted row with attempted values, and never leaks into the other row.
+        $failedHtml = $this->from(route('admin.api-keys.index'))->followingRedirects()->patch(route('admin.api-keys.update', $withMall), [
+            '_editing_key' => $withMall->id,
+            'name' => 'Attempted Partial Name',
+            'mall_id' => '',
+            'abilities' => ['maps:read', 'shops:sync'],
+            'map_scope' => 'selected',
+            'maps' => [$this->other->id],
+            'expiry_action' => '30',
+            'allowed_origins' => 'not-a-valid-origin',
+        ])->assertOk()->getContent();
+
+        // Nothing changed in DB (atomic).
+        $withMall->refresh();
+        $this->assertSame('Niagara Sync Renamed', $withMall->name);
+        $this->assertSame($mallUuid, $withMall->mall_id);
+        $this->assertSame([$this->demo->id], $withMall->grantedMapIds());
+        $this->assertTrue($withMall->expires_at->equalTo($expiry));
+
+        // Only $withMall's editor reopened; $withoutMall stayed collapsed with its own values untouched.
+        $fx = $this->xpath($failedHtml);
+        $this->assertFalse($fx->query("//tr[@id='key-editor-{$withMall->id}']")->item(0)->hasAttribute('hidden'));
+        $this->assertTrue($fx->query("//tr[@id='key-editor-{$withoutMall->id}']")->item(0)->hasAttribute('hidden'));
+        $this->assertSame('Attempted Partial Name', $fx->query("//input[@id='key-edit-name-{$withMall->id}']")->item(0)?->getAttribute('value'));
+        $this->assertSame('', $fx->query("//input[@id='key-edit-mall-id-{$withMall->id}']")->item(0)?->getAttribute('value'));
+        $this->assertSame(1, $fx->query("//p[@id='key-edit-mall-id-error-{$withMall->id}']")->length);
+        $this->assertSame(1, $fx->query("//p[@id='key-edit-origins-error-{$withMall->id}']")->length);
+        $this->assertSame('Kiosk Reader Updated', $fx->query("//input[@id='key-edit-name-{$withoutMall->id}']")->item(0)?->getAttribute('value'));
+        $this->assertSame(0, $fx->query("//p[@id='key-edit-mall-id-error-{$withoutMall->id}']")->length);
+    }
+
+    public function test_legacy_all_maps_key_retains_access_on_rename_and_revoked_key_cannot_be_reactivated_by_saving(): void
+    {
+        $issuer = app(ApiKeyIssuer::class);
+        [$legacy, $legacyPlain] = $issuer->issue('Legacy All Maps', ['maps:read'], mapIds: []);
+        $this->assertTrue($legacy->reachesEveryMap());
+
+        $this->actingAs(User::factory()->create());
+
+        // Renaming a legacy all-maps key via unified update with map_scope=all preserves all-maps access.
+        $this->patch(route('admin.api-keys.update', $legacy), [
+            '_editing_key' => $legacy->id,
+            'name' => 'Legacy Renamed',
+            'mall_id' => '',
+            'abilities' => ['maps:read'],
+            'map_scope' => 'all',
+            'expiry_action' => 'keep',
+            'allowed_origins' => 'http://127.0.0.1:8000',
+        ])->assertRedirect(route('admin.api-keys.index'))->assertSessionHasNoErrors();
+
+        $legacy->refresh();
+        $this->assertSame('Legacy Renamed', $legacy->name);
+        $this->assertTrue($legacy->reachesEveryMap());
+        $this->withToken($legacyPlain)->getJson('/api/v1/maps')->assertOk()->assertJsonCount(2, 'data');
+
+        // Explicitly narrowing to selected maps works.
+        $this->patch(route('admin.api-keys.update', $legacy), [
+            '_editing_key' => $legacy->id,
+            'name' => 'Legacy Narrowed',
+            'mall_id' => '',
+            'abilities' => ['maps:read'],
+            'map_scope' => 'selected',
+            'maps' => [$this->demo->id],
+            'expiry_action' => 'keep',
+            'allowed_origins' => 'http://127.0.0.1:8000',
+        ])->assertRedirect(route('admin.api-keys.index'))->assertSessionHasNoErrors();
+
+        $legacy->refresh();
+        $legacy->forgetGrants();
+        $this->assertSame([$this->demo->id], $legacy->grantedMapIds());
+        $this->withToken($legacyPlain)->getJson('/api/v1/maps')->assertOk()->assertJsonCount(1, 'data');
+
+        // Revoking and then saving a name change via unified update never reactivates the key.
+        $issuer->revoke($legacy);
+        $this->patch(route('admin.api-keys.update', $legacy), [
+            '_editing_key' => $legacy->id,
+            'name' => 'Legacy Revoked Name',
+        ])->assertRedirect(route('admin.api-keys.index'))->assertSessionHas('status');
+
+        $legacy->refresh();
+        $this->assertSame('Legacy Revoked Name', $legacy->name);
+        $this->assertTrue($legacy->isRevoked());
+        $this->withToken($legacyPlain)->getJson('/api/v1/maps')->assertUnauthorized();
+
+        // Top flash popup renders with data-flash-toast and dismiss button.
+        $this->followingRedirects()->patch(route('admin.api-keys.update', $legacy), [
+            '_editing_key' => $legacy->id,
+            'name' => 'Legacy Revoked Name 2',
+        ])->assertOk()->assertSee('data-flash-toast', false)->assertSee('data-dismiss-toast', false);
+    }
+
+    private function xpath(string $html): \DOMXPath
+    {
+        $document = new \DOMDocument;
+        $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+
+        return new \DOMXPath($document);
     }
 }

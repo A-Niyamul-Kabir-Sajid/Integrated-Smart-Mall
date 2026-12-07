@@ -12,6 +12,7 @@ use App\Modules\MapsNavigation\Console\RegisterMapContent;
 use App\Modules\MapsNavigation\Contracts\MapServiceGateway;
 use App\Modules\MapsNavigation\Listeners\SyncFacilityToMapService;
 use App\Modules\MapsNavigation\Listeners\SyncShopToMapService;
+use App\Modules\MapsNavigation\Services\MapServiceCredentialResolver;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -35,7 +36,7 @@ class MapsNavigationServiceProvider extends ModuleServiceProvider
 
     public function register(): void
     {
-        $this->app->bind(MapServiceGateway::class, fn (): MapServiceGateway => new HttpMapServiceGateway((array) config('services.map_service')));
+        $this->app->bind(MapServiceGateway::class, fn ($app): MapServiceGateway => new HttpMapServiceGateway($app->make(MapServiceCredentialResolver::class)));
     }
 
     public function boot(): void
