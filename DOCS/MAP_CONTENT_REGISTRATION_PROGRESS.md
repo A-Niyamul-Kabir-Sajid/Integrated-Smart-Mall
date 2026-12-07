@@ -74,7 +74,7 @@ Legend: `[x]` done · `[>]` in progress · `[ ]` not started · `[!]` blocked.
 - [x] 6.3 Event `MapDisplayChanged` (after commit), queued listener `SyncMapDisplayToMapService` (MallOwnerAdmin), gateway methods, `maps:register --only=displays` through the `MapContentSource` contract (MapsNavigation must not depend on MallOwnerAdmin)
 - [x] 6.4 Tests: authorisation (another mall 404), validation (also a file that is not a picture), picture replace and remove, sync outcomes
 - [x] 6.5 New manual guide `58_map_ads_and_signs.md` (55 to 57 were taken by other work)
-- [ ] 6.6 Commit `ISM-198 feat(...): ...`
+- [x] 6.6 Commit `ISM-198 feat(maps): ...` (1c55f1e, with slice 5)
 
 ### Slice 7: Check the whole workflow
 - [ ] 7.1 Full suites of both apps; map-service JS tests; `vendor/bin/pint --dirty` in both apps
