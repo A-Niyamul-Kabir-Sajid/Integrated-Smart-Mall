@@ -6,6 +6,7 @@ use App\Modules\MallShopDirectory\Contracts\DirectoryLookup;
 use App\Modules\MapsNavigation\Contracts\MapContentSource;
 use App\Modules\MapsNavigation\Contracts\MapServiceGateway;
 use App\Modules\MapsNavigation\Contracts\MapServiceUnavailable;
+use App\Modules\MapsNavigation\Services\MapServiceCredentialResolver;
 use Illuminate\Console\Command;
 
 /**
@@ -32,7 +33,7 @@ class RegisterMapContent extends Command
     /** @var array<string, MapContentSource> by kind */
     private array $sources = [];
 
-    public function handle(MapServiceGateway $maps, DirectoryLookup $directory): int
+    public function handle(MapServiceGateway $maps, DirectoryLookup $directory, MapServiceCredentialResolver $credentials): int
     {
         foreach ($this->laravel->tagged(MapContentSource::TAG) as $source) {
             $this->sources[$source->kind()] = $source;
@@ -55,7 +56,11 @@ class RegisterMapContent extends Command
         $this->line("Mall “{$mall->name}”, id {$mall->getKey()}");
 
         if (! $maps->hasMallKey($mall->getKey())) {
-            $this->warn('Nothing sent: the mall has no map service key of its own. Add mall-id=key to MAP_SERVICE_KEYS in .env, with a key that has shops:sync.');
+            if ($credentials->resolveForSync($mall->getKey())->disconnected) {
+                $this->warn('Nothing sent: the map service is disconnected for this mall. Reconnect it on the mall\'s Map service administration page.');
+            } else {
+                $this->warn('Nothing sent: the mall has no map service key of its own. Connect one on the mall\'s Map service page or add mall-id=key to MAP_SERVICE_KEYS in .env, with a key that has shops:sync.');
+            }
 
             return self::SUCCESS;
         }

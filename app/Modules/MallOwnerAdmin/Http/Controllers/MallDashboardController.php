@@ -48,6 +48,7 @@ class MallDashboardController extends Controller
             ['route' => 'assistant.admin.knowledge.index', 'label' => __('Assistant knowledge'), 'hint' => __('What the assistant may quote to visitors')],
             ['route' => 'assistant.admin.activity', 'label' => __('Assistant activity'), 'hint' => __('What visitors asked and what stayed unanswered')],
             ['route' => 'mall-admin.activity.index', 'label' => __('Activity log'), 'hint' => __('Who changed what, and when')],
+            ['route' => 'mall-admin.map-service.show', 'label' => __('Map service'), 'hint' => __('Connect, test, replace or disconnect this mall’s map API key')],
             ['route' => 'mall-admin.profile.edit', 'label' => __('Mall details'), 'hint' => __('Name, address, time zone and visibility')],
         ])->filter(fn (array $tool): bool => Route::has($tool['route']))
             ->map(fn (array $tool): array => [...$tool, 'url' => route($tool['route'], $mall)])
@@ -59,6 +60,7 @@ class MallDashboardController extends Controller
             ['route' => 'mall-admin.analytics.reports.index', 'label' => __('Reports'), 'hint' => __('Generate and download a monthly summary')],
             ['route' => 'mall-admin.analytics.search', 'label' => __('Search insights'), 'hint' => __('What visitors search for and cannot find')],
             ['route' => 'assistant.admin.knowledge.index', 'label' => __('Knowledge base'), 'hint' => __('What the assistant may quote to visitors')],
+            ['route' => 'mall-admin.map-service.show', 'label' => __('Map service'), 'hint' => __('Connect, test, replace or disconnect this mall’s map API key')],
         ])->filter(fn (array $link): bool => Route::has($link['route']))
             ->map(fn (array $link): array => [...$link, 'url' => route($link['route'], $mall)])
             ->values();

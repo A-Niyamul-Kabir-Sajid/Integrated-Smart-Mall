@@ -70,6 +70,7 @@ class AdminNavigation
             ]],
             ['label' => __('Settings'), 'items' => [
                 $this->item(__('Mall profile'), 'building', 'mall-admin.profile.edit', 'mall-admin.profile.*', $mall),
+                $this->item(__('Map service'), 'map', 'mall-admin.map-service.show', 'mall-admin.map-service.*', $mall),
                 $this->item(__('Audit log'), 'clock', 'mall-admin.activity.index', 'mall-admin.activity.*', $mall),
             ]],
         ];
