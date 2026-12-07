@@ -103,6 +103,27 @@ class MapEditTest extends TestCase
         $this->assertSame(['G-C01', 'G-N0001', "P-{$point->key}"], $this->codes($this->route('node:G-C01', $point->place())));
     }
 
+    public function test_points_on_one_walkway_reach_each_other_along_it_and_its_closure_still_stops_them(): void
+    {
+        // Two points beside the walkway G-N0001 (10,0) to G-N0002 (20,0), and a third that stands where the first joins it.
+        $desk = $this->point(['name' => 'Desk', 'x' => 12.0, 'y' => 1.0]);
+        $shop = $this->point(['name' => 'Shop door', 'x' => 17.0, 'y' => 1.0]);
+        $qr = $this->point(['kind' => 'checkpoint', 'name' => 'Wall QR', 'checkpoint_code' => 'G-C10', 'x' => 12.0, 'y' => 1.8, 'qr_yaw' => 270]);
+
+        $route = $this->route($desk->place(), $shop->place());
+        $this->assertSame(["P-{$desk->key}", "P-{$desk->key}-J", "P-{$shop->key}-J", "P-{$shop->key}"], $this->codes($route));
+        $this->assertSame(7.0, $route['total']['length_m']);
+
+        $this->assertNull(DB::table('map_nodes')->where('node_code', "P-{$qr->key}-J")->first());
+        $this->assertSame(["P-{$qr->key}", "P-{$desk->key}-J", "P-{$shop->key}-J", "P-{$shop->key}"], $this->codes($this->route($qr->place(), $shop->place())));
+
+        $this->edits()->rebuild($this->map);
+        $this->assertSame(7.0, $this->route($desk->place(), $shop->place())['total']['length_m']);
+
+        app(EdgeStatusService::class)->set($this->map, 'G-N0001', 'G-N0002', 'closed', 'Cleaning');
+        $this->assertUnreachable($desk->place(), $shop->place());
+    }
+
     public function test_a_shop_entrance_point_works_as_a_door_of_its_unit(): void
     {
         $door = $this->point(['kind' => 'shop_entrance', 'name' => 'Gadget Hub door', 'unit_code' => 'G-05', 'is_primary' => true, 'x' => 16.0, 'y' => -1.0]);

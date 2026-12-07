@@ -1236,8 +1236,12 @@ class MapEditService
 
     /**
      * The walkway (both directions of a node pair, connectors left out) of a
-     * floor closest to (x, y), with the closest point on it. Edges a point
-     * added are left out; edges of paths count.
+     * floor closest to (x, y), with the closest point on it. A point's link
+     * to its walkway is no walkway, but the halves a point split a walkway
+     * into are, and the walkway they replace is not: a second point on the
+     * same walkway then joins the half beside the first point's junction, so
+     * the two reach each other along it instead of through its ends. Edges of
+     * paths count.
      *
      * @return array{distance: float, a: object, b: object, qx: float, qy: float, along_a: float, along_b: float, edges: list<object>, nodes: Collection<int, object>}|null
      */
@@ -1245,11 +1249,14 @@ class MapEditService
     {
         $nodes = DB::table('map_nodes')->where('mall_map_id', $map->id)->where('floor_code', $floorCode)->get()->keyBy('id');
         $pairs = [];
-        $edges = DB::table('map_edges')->where('mall_map_id', $map->id)->whereNull('map_connector_id')->whereNull('map_end_point_id')
+        $edges = DB::table('map_edges')->where('mall_map_id', $map->id)->whereNull('map_connector_id')
+            ->where(fn ($query) => $query->whereNull('map_end_point_id')->orWhereNotNull('parent_edge_id'))
             ->when($excludePath !== null, fn ($query) => $query->where(fn ($q) => $q->whereNull('map_path_id')->orWhere('map_path_id', '!=', $excludePath)))
             ->get();
+        $split = DB::table('map_edges')->where('mall_map_id', $map->id)->whereNotNull('map_end_point_id')->whereNotNull('parent_edge_id')
+            ->pluck('parent_edge_id')->flip();
         foreach ($edges as $edge) {
-            if (! isset($nodes[$edge->from_node_id], $nodes[$edge->to_node_id]) || in_array($excludeNode, [$edge->from_node_id, $edge->to_node_id], true)) {
+            if (isset($split[$edge->id]) || ! isset($nodes[$edge->from_node_id], $nodes[$edge->to_node_id]) || in_array($excludeNode, [$edge->from_node_id, $edge->to_node_id], true)) {
                 continue;
             }
             $pairs[min($edge->from_node_id, $edge->to_node_id).'-'.max($edge->from_node_id, $edge->to_node_id)][] = $edge;
