@@ -25,8 +25,9 @@
         'atm' => ['label' => __('ATM'), 'icon' => 'receipt'],
         'information' => ['label' => __('Information desk'), 'icon' => 'facility'],
         'exit' => ['label' => __('Exits'), 'icon' => 'arrow-right'],
-        'other' => ['label' => __('Other facilities'), 'icon' => 'facility'],
     ];
+    // Only types a visitor can be routed to as "the nearest one": "other" mixes unrelated facilities, and parking lives on the facilities page.
+    $mapFacilities = $mapFacilities->filter(fn ($facility) => isset($facilityTypes[$facility['type']]))->values();
     $needle = mb_strtolower($search);
     $results = $search === '' && $category === null ? collect() : $mapShops
         ->filter(fn ($shop) => $category === null || $shop->category?->slug === $category)
@@ -254,17 +255,13 @@
             </section>
 
             {{-- Facilities --}}
-            @if ($mapFacilities->isNotEmpty() || $parkingByFloor !== [])
+            @if ($mapFacilities->isNotEmpty())
                 <section class="order-6 flex flex-col gap-4 rounded-[22px] border border-slate-200 bg-white p-5" aria-labelledby="map-facilities-heading">
                     <h2 id="map-facilities-heading" class="text-xl font-semibold">{{ __('Facilities') }}</h2>
                     <ul class="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr))]">
                         @foreach ($mapFacilities as $facility)
                             @php($type = $facilityTypes[$facility['type']] ?? ['label' => str_replace('_', ' ', $facility['type']), 'icon' => 'facility'])
                             <li><a href="{{ $mapUrl(['to' => 'facility-type:'.$facility['type']]) }}" class="flex h-full items-center gap-3 rounded-[14px] border border-slate-200 bg-surface p-3.5 hover:border-brand-500"><span class="grid size-10 shrink-0 place-items-center rounded-[10px] bg-white text-brand-600"><x-icon :name="$type['icon']" class="size-5" /></span><span class="flex min-w-0 flex-col"><span class="text-[15px] font-semibold">{{ $type['label'] }}</span><span class="text-[13px] text-muted">{{ count($facility['floors']) === 1 ? __($facility['floors'][0]) : trans_choice(':count on :floors floors|:count on :floors floors', $facility['count'], ['count' => $facility['count'], 'floors' => count($facility['floors'])]) }}</span></span></a></li>
-                        @endforeach
-                        @foreach ($mapFloors->filter(fn ($floor) => isset($parkingByFloor[$floor->getKey()])) as $floor)
-                            @php($parking = $parkingByFloor[$floor->getKey()])
-                            <li><a href="{{ route('facilities.index', ['publicMall' => $slug]) }}#parking" class="flex h-full items-center gap-3 rounded-[14px] border border-slate-200 bg-surface p-3.5 hover:border-brand-500"><span class="grid size-10 shrink-0 place-items-center rounded-[10px] bg-white text-brand-600"><x-icon name="parking" class="size-5" /></span><span class="flex min-w-0 flex-col"><span class="text-[15px] font-semibold">{{ __('Parking') }}</span><span class="text-[13px] text-muted">{{ __($floor->name) }} · {{ trans_choice(':count zone|:count zones', $parking['zones'], ['count' => $parking['zones']]) }} · {{ trans_choice(':count space|:count spaces', $parking['spaces'], ['count' => $parking['spaces']]) }}</span></span></a></li>
                         @endforeach
                     </ul>
                 </section>
