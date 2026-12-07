@@ -416,3 +416,25 @@ test('an app\'s built-in browser is told apart from Chrome, and the page can be 
     );
     assert.equal(M.chromeIntentUrl('blob:https://maps.example.test/1'), 'blob:https://maps.example.test/1');
 });
+
+test('a QR code seen by the camera gives the camera\'s heading: against the code\'s facing, turned by where it sits in the picture', () => {
+    const deg = (radians) => Math.round((radians / M.DEG) * 100) / 100;
+
+    // The code faces +x (yaw 0): standing in front of it the camera looks along -x (180°).
+    assert.equal(Math.abs(deg(M.headingFacingCode(0, 320, 640, 60))), 180);
+    assert.equal(deg(M.headingFacingCode(90, 320, 640, 60)), -90);
+    // At the right edge of a 60° picture the code is 30° right (clockwise) of where the camera looks,
+    // so the camera looks 30° left of the code: heading = 270° + 30° = 300° = -60°.
+    assert.equal(deg(M.headingFacingCode(90, 640, 640, 60)), -60);
+    assert.equal(deg(M.headingFacingCode(90, 0, 640, 60)), -120);
+    // A quarter of the way in: atan(0.5 · tan 30°) ≈ 16.1°.
+    assert.equal(deg(M.headingFacingCode(90, 480, 640, 60)), -73.9);
+    // No usable picture size or position: straight at the code.
+    assert.equal(deg(M.headingFacingCode(90, NaN, 640)), -90);
+    assert.equal(deg(M.headingFacingCode(90, 100, 0)), -90);
+    assert.equal(deg(M.headingFacingCode('x', 320, 640)), 180);
+
+    assert.equal(M.codeCentreX({ cornerPoints: [{ x: 100, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 90 }, { x: 100, y: 90 }] }), 150);
+    assert.equal(M.codeCentreX({ boundingBox: { x: 40, y: 0, width: 60, height: 60 } }), 70);
+    assert.ok(Number.isNaN(M.codeCentreX({})));
+});
