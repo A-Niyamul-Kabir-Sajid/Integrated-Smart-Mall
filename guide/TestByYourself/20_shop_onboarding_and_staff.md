@@ -53,6 +53,10 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>; use a 
 1. Sign in as M. Open <http://127.0.0.1:8000/account> and click **Shop applications** next to the mall, or go straight to <http://127.0.0.1:8000/admin/malls/> followed by the mall id from `show-links.php` and `/shop-applications`.
 2. `Corner Books` is pending. Click **Approve**.
 
+**Expect:** refused: `This mall already has 16 shops, as many as its map has room for. Archive a shop that has left before opening another.` The demo mall already has 16 open or temporarily closed shops; `Corner Books` stays pending.
+
+3. Open the mall's **Shops** page (the same admin address ending in `/shops`), click **Edit** next to `Sports Zone`, write `Moved out of the mall` in **Reason for archiving** and click **Archive the shop**. Back on the applications page, click **Approve** next to `Corner Books` again.
+
 **Expect:** the flash says the shop was approved; the badge turns `Approved`. Sign in as C: the notification list holds `Your shop was approved`; the workspace now shows the status `Active` and any areas the owner may use. <http://127.0.0.1:8000/malls/niagara-city-mall/shops> now lists `Corner Books`.
 
 ### 4. A rejection needs a reason (M and C)

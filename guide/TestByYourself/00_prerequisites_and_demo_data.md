@@ -33,6 +33,8 @@ Sign in at <http://127.0.0.1:8000/login>. Every password is `password`.
 - One active mall: **Niagara City Mall**, slug `niagara-city-mall`, timezone Asia/Dhaka, 2 floors, 14 shops. Home: <http://127.0.0.1:8000/malls/niagara-city-mall>
 - Most shops are active. **Sports Zone** is *closed* (listed, no hours, no location); **Tech Galaxy** is a *draft* (never visible to customers).
 - 19 shared products with variants. Cafe Brew sells Cold Coffee (Regular, Large), Espresso and Butter Croissant. Mineral Water 500 ml is sold by four shops.
+- A mall may have at most 16 listed (open or temporarily closed) shops, the shop spaces of its map. The demo mall has 16 (15 open, Sports Zone closed), so approving an application is refused until a shop is archived.
+- One of every other kind of content (`DemoContentSeeder`): 4 events and 6 notices (published, starting later, draft, archived) on <http://127.0.0.1:8000/malls/niagara-city-mall/news>; 6 map ads and signs; for `customer@demo.test` saved shops and products, the shopping list `Weekend shopping`, preferences, parking bay A-12 and two support conversations with Cafe Brew; at Cafe Brew 5 promotions (coupons `WELCOME50` and `STUDENT20`), stock deliveries, a pending staff invitation, and from the simulated shopper `shopper@sim.demo.test` 5 orders (one in each state), 3 returns or exchanges and 3 complaints with their history.
 - Currency is BDT (shown with the ৳ sign).
 
 ## Print every link and id
