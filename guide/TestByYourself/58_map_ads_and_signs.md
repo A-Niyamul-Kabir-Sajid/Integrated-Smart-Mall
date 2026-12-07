@@ -129,6 +129,8 @@ Accounts (password `password`):
 3. Reload the visitor map. Between 10:00 and 21:00 (the mall's time zone) it shows "Winter sale -30%"; outside those hours it is not shown.
 4. Edit it again and click **Save ad or sign** without changing anything. **Expect:** "No changes to save for “Winter sale -30%”.", **no** new job in window 3, the version stays `2`.
 5. Edit it, tick **Remove the picture**, save. **Expect:** the row shows no picture; after the job, the sign in the editor has none either (version `3`).
+6. Edit it, Text `Winter Sale: up to 30% off every day this week`, save, and reload the 3D editor. **Expect:** after the job (version `4`) the poster shows the whole text over several lines in smaller letters; no word is left out and no line ends in "…".
+7. Edit it again, Text `Winter sale -30%`, save. **Expect:** after the job (version `5`) the poster reads "Winter sale -30%" in large letters again.
 
 ### 5. Hide it
 

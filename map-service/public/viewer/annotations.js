@@ -351,6 +351,28 @@ export function wrapText(text, maxWidth, measure, maxLines = 2) {
     return lines;
 }
 
+/**
+ * The largest font size, from maxSize down to 12 px, at which the whole text fits in maxLines lines
+ * of maxWidth, each line 1.15 × the size tall and together no taller than maxSize × maxLines.
+ * Only text too long even at 12 px is cut with an ellipsis.
+ * measureAt(text, size) gives the width of the text at that font size.
+ */
+export function fitText(text, maxWidth, maxSize, maxLines, measureAt) {
+    let size = maxSize;
+    let lines = [];
+    while (size > 12) {
+        const measure = (t) => measureAt(t, size);
+        const whole = wrapText(text, maxWidth, measure, Infinity);
+        lines = wrapText(text, maxWidth, measure, maxLines);
+        const widest = Math.max(...lines.map(measure));
+        if (whole.length <= maxLines && widest <= maxWidth && lines.length * size * 1.15 <= maxSize * maxLines) {
+            break;
+        }
+        size *= 0.92;
+    }
+    return { lines, size };
+}
+
 function round(value, digits = 4) {
     const factor = 10 ** digits;
     return Math.round(value * factor) / factor;

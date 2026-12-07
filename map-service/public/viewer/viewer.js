@@ -1074,22 +1074,16 @@ function drawPanel(annotation) {
     ctx.textBaseline = 'middle';
     const family = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
-    const fitLines = (text, maxWidth, maxHeight, maxLines, weight) => {
-        let size = maxHeight;
-        let lines = [];
-        while (size > 12) {
+    const fitLines = (text, maxWidth, maxHeight, maxLines, weight) => ({
+        weight,
+        ...A.fitText(text, maxWidth, maxHeight, maxLines, (t, size) => {
             ctx.font = `${weight} ${size}px ${family}`;
-            lines = A.wrapText(text, maxWidth, (t) => ctx.measureText(t).width, maxLines);
-            const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
-            if (widest <= maxWidth && lines.length * size * 1.15 <= maxHeight * maxLines) {
-                break;
-            }
-            size *= 0.92;
-        }
-        return { lines, size };
-    };
+            return ctx.measureText(t).width;
+        }),
+    });
 
     const drawBlock = (block, centreY) => {
+        ctx.font = `${block.weight} ${block.size}px ${family}`;
         const top = centreY - ((block.lines.length - 1) * block.size * 1.15) / 2;
         block.lines.forEach((line, i) => ctx.fillText(line, width / 2, top + i * block.size * 1.15));
     };

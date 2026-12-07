@@ -92,6 +92,25 @@ test('text wraps to the allowed number of lines', () => {
     assert.deepEqual(A.wrapText('Supercalifragilistic', 50, measure), ['Supercalifragilistic']);
 });
 
+test('panel text shrinks until every word fits rather than being cut short', () => {
+    const measureAt = (text, size) => text.length * size * 0.5;
+    const short = A.fitText('Cafe Brew', 880, 100, 2, measureAt);
+    assert.deepEqual(short, { lines: ['Cafe Brew'], size: 100 });
+
+    const advert = A.fitText('Fresh coffee from 8 am', 880, 245, 3, measureAt);
+    assert.equal(advert.lines.join(' '), 'Fresh coffee from 8 am', 'no word is cut');
+    assert.ok(advert.size < 245 && advert.size > 12);
+
+    const sale = A.fitText('Winter Sale: up to 30% off', 880, 245, 3, measureAt);
+    assert.equal(sale.lines.join(' '), 'Winter Sale: up to 30% off');
+    assert.ok(sale.lines.every((line) => measureAt(line, sale.size) <= 880));
+
+    const tooLong = A.fitText('word '.repeat(200).trim(), 100, 40, 2, measureAt);
+    assert.ok(tooLong.size <= 12 / 0.92, 'it gives up at the smallest size');
+    assert.equal(tooLong.lines.length, 2);
+    assert.ok(tooLong.lines[1].endsWith('…'), 'only text that cannot fit is cut');
+});
+
 test('separate tab edits, deletions and renewed image links can be reconciled', () => {
     const first = A.createAnnotation('shop_sign', { x: 0, y: 0, z: 1 });
     first.image = '/files/maps/test/lobby.png?signature=old';
