@@ -209,6 +209,42 @@ class CustomerReviewPagesTest extends TestCase
             ->assertOk()->assertSee(route('listings.reviews.index', ['publicMall' => $this->mall->slug, 'publicListing' => $this->listing->getKey()]), false);
     }
 
+    public function test_the_shop_page_shows_five_published_reviews_with_a_show_more_option(): void
+    {
+        foreach (range(1, 7) as $number) {
+            Review::factory()->for($this->shop)->rated(5)->create([
+                'title' => sprintf('Shop review #%02d', $number),
+                'body' => sprintf('Helpful feedback number %02d.', $number),
+                'created_at' => now()->subDays(10 - $number),
+            ]);
+        }
+
+        Review::factory()->for($this->shop)->hidden()->create([
+            'title' => 'Hidden moderator review',
+            'body' => 'Should never be shown on the shop landing page.',
+        ]);
+
+        $shopLanding = route('shops.show', ['publicMall' => $this->mall->slug, 'publicShop' => $this->shop->slug]);
+
+        $this->get($shopLanding)
+            ->assertOk()
+            ->assertSee('Showing 5 of 7 reviews')
+            ->assertSee('Shop review #07')
+            ->assertSee('Shop review #03')
+            ->assertDontSee('Shop review #02')
+            ->assertDontSee('Hidden moderator review')
+            ->assertSee('Show more reviews')
+            ->assertSee('reviews=10#reviews', false);
+
+        $this->get($shopLanding.'?reviews=10')
+            ->assertOk()
+            ->assertSee('Showing 7 of 7 reviews')
+            ->assertSee('Shop review #07')
+            ->assertSee('Shop review #01')
+            ->assertDontSee('Show more reviews')
+            ->assertDontSee('Hidden moderator review');
+    }
+
     public function test_submissions_are_rate_limited_per_account(): void
     {
         $user = User::factory()->create();

@@ -129,7 +129,7 @@
             </ul>
         </section>
 
-        <div class="flex flex-wrap items-start gap-8">
+        <div class="flex flex-wrap items-start gap-8 border-t border-slate-200/90 pt-10">
             <section class="flex min-w-0 flex-[999_1_560px] flex-col gap-5" aria-labelledby="open-heading">
                 <div class="flex flex-wrap items-end justify-between gap-3">
                     <h2 id="open-heading" class="text-2xl font-semibold leading-8 tracking-[-0.015em]">{{ __('Open now') }}</h2>
@@ -203,11 +203,13 @@
         </div>
 
         @if (Route::has('announcements.index'))
-            <x-mall-news :mall="$mall" />
+            <div class="border-t border-slate-200/90 pt-10 empty:hidden">
+                <x-mall-news :mall="$mall" />
+            </div>
         @endif
 
         @if (Route::has('assistant.show'))
-            <section class="flex flex-wrap items-center gap-x-10 gap-y-6 rounded-3xl bg-brand-900 p-6 text-white sm:p-10" aria-labelledby="assistant-heading">
+            <section class="mt-2 flex flex-wrap items-center gap-x-10 gap-y-6 rounded-3xl bg-brand-900 p-6 text-white sm:p-10" aria-labelledby="assistant-heading">
                 <div class="flex flex-[1_1_320px] flex-col gap-2.5">
                     <h2 id="assistant-heading" class="text-[26px] font-semibold leading-[34px] tracking-[-0.015em]">{{ __('Not sure where to go?') }}</h2>
                     <p class="text-base leading-6 text-[#cdeae5]">{{ __('Ask the assistant. It answers from the mall’s own shop, product and facility records.') }}</p>

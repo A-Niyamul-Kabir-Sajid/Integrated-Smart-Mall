@@ -18,6 +18,7 @@
 2. `php artisan migrate:fresh --seed` (clean demo database; **deletes local data**).
 3. `npm run build`.
 4. `php artisan serve` and keep it running.
+5. `php artisan tinker guide/TestByYourself/scripts/add-draft-shop.php` adds the draft shop **Tech Galaxy** (the seed has none) and prints its id; this file checks that it stays hidden.
 
 PHP too old? Use `C:\Users\Shomik\.php\8.5\php.exe artisan ...` everywhere.
 

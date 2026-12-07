@@ -57,6 +57,8 @@ Sign out first, then try each at <http://127.0.0.1:8000/register>:
 
 **Expect:** signed in; <http://127.0.0.1:8000/account> shows Demo Customer. Email is case-insensitive.
 
+With `customer@demo.test` still signed in, open <http://127.0.0.1:8000/account> at desktop width and again at 390 px. Expect **Profile details** with **Edit profile**, followed by links grouped under **Shopping**, **Account settings**, and **Mall services**. At desktop width the profile and link cards line up side by side. At phone width they stack, and all text stays within the page without horizontal scrolling. Click **Edit profile** and expect <http://127.0.0.1:8000/account/profile>. After signing out, direct access to <http://127.0.0.1:8000/account> must redirect to <http://127.0.0.1:8000/login>. The grouped links and their destinations are covered by `tests/Feature/Modules/AccountsAccess/Http/Controllers/AccountControllerTest.php`. The guest redirect is covered by `tests/Feature/Modules/AccountsAccess/Http/Controllers/SessionControllerTest.php`.
+
 3. Sign out, sign in again with Email or mobile `01712345678` and password `Passw0rdTest`.
 
 **Expect:** signed in as Phone Customer.

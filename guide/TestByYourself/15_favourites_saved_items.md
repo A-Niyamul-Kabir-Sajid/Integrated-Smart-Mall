@@ -15,6 +15,7 @@ A signed-in customer can save shops and individual shop offers, sees them on one
 2. `php artisan migrate:fresh --seed` (clean demo database; **deletes local data**).
 3. `npm run build`.
 4. `php artisan serve` and keep it running (<http://127.0.0.1:8000>).
+5. `php artisan tinker guide/TestByYourself/scripts/add-draft-shop.php` adds the draft shop **Tech Galaxy** (the seed has none) and prints its id; this file checks that it stays hidden.
 
 PHP too old (">= 8.4.1" error)? Use `C:\Users\Shomik\.php\8.5\php.exe artisan ...`.
 
@@ -22,7 +23,7 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>: `custo
 
 ### Create the data this file needs
 
-Nothing beyond the demo seed. The steps use the shop **Cafe Brew** and the product **Mineral Water**.
+Nothing beyond the demo seed and setup step 5. The steps use the shop **Cafe Brew** and the product **Mineral Water**.
 
 ## Steps
 
@@ -94,7 +95,7 @@ Nothing beyond the demo seed. The steps use the shop **Cafe Brew** and the produ
 |---|---|---|
 | guest | <http://127.0.0.1:8000/account/saved> | redirected to sign in |
 | `staff@demo.test` | <http://127.0.0.1:8000/account/saved> after the customer saved items | "No saved shops yet" and "No saved offers yet": the customer's items are invisible |
-| `customer@demo.test` | save a draft shop: in the console run `fetch('/favourites/shops/' + '<id of Tech Galaxy from scripts/show-links.php>', {method:'POST', headers:{'X-CSRF-TOKEN': document.querySelector('[name=_token]').value}}).then(r => r.status)` | `404`, nothing saved |
+| `customer@demo.test` | save a draft shop: in the console run `fetch('/favourites/shops/' + '<Shop id printed by setup step 5>', {method:'POST', headers:{'X-CSRF-TOKEN': document.querySelector('[name=_token]').value}}).then(r => r.status)` | `404`, nothing saved |
 | `customer@demo.test` | <http://127.0.0.1:8000/favourites/shops/not-a-uuid> with POST (same console trick) | `404` |
 
 ## If something looks wrong

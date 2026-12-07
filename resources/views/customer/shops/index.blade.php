@@ -2,7 +2,7 @@
     <div class="mx-auto max-w-6xl px-4 py-8">
         <h1 class="text-2xl font-semibold">{{ __('Shop directory') }}</h1>
 
-        <form method="GET" action="{{ route('shops.index', ['publicMall' => $mall->slug]) }}" class="mt-5 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-7" role="search">
+        <form method="GET" action="{{ route('shops.index', ['publicMall' => $mall->slug]) }}" class="mt-5 grid gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-card sm:grid-cols-2 lg:grid-cols-7" role="search">
             <div class="sm:col-span-2">
                 <label for="shop-q" class="text-xs font-medium text-slate-600">{{ __('Search shops') }}</label>
                 <input id="shop-q" name="q" type="search" value="{{ $filters['q'] ?? '' }}" maxlength="100" placeholder="{{ __('e.g. coffee, phone repair') }}"

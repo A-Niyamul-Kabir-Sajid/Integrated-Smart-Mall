@@ -19,16 +19,20 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $title ? $title.' · ' : '' }}{{ $mall?->name ?? __('Smart Mall') }}</title>
+    <link rel="icon" href="{{ asset('favicon.svg') }}?v=1" type="image/svg+xml">
+    <link rel="icon" href="{{ asset('favicon.ico') }}?v=1" sizes="any">
+    <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}?v=1">
+    <meta name="theme-color" content="#0b7f74">
     @fonts
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body @class(['min-h-dvh bg-surface font-sans text-ink antialiased', 'pb-[84px] lg:pb-0' => $mall])>
+<body @class(['min-h-dvh bg-surface font-sans text-ink antialiased', 'pb-[76px] lg:pb-0' => $mall])>
     <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-white focus:px-4 focus:py-3 focus:shadow-lg">
         {{ __('Skip to content') }}
     </a>
 
     <header class="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div class="mx-auto flex max-w-[1280px] items-center gap-x-7 gap-y-3 px-4 py-3.5 sm:px-10">
+        <div class="mx-auto flex max-w-[1280px] items-center gap-x-7 gap-y-3 px-4 py-2.5 sm:px-10 sm:py-3.5">
             <a href="{{ $mall ? route('malls.show', ['publicMall' => $mall->slug]) : route('home') }}" class="flex min-w-0 items-center gap-2.5">
                 <x-brand-mark size="lg" />
                 <span class="flex min-w-0 flex-col leading-tight">
@@ -142,7 +146,7 @@
             </div>
         </footer>
 
-        <nav class="fixed inset-x-0 bottom-0 z-40 grid h-[84px] grid-cols-5 border-t border-slate-200 bg-white px-2 pb-[max(16px,env(safe-area-inset-bottom))] pt-2 lg:hidden" aria-label="{{ __('Mobile navigation') }}">
+        <nav class="fixed inset-x-0 bottom-0 z-40 grid h-[76px] grid-cols-5 border-t border-slate-200 bg-white/95 px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-1.5 shadow-[0_-4px_20px_rgb(15_23_42/0.06)] backdrop-blur lg:hidden" aria-label="{{ __('Mobile navigation') }}">
             @foreach ($tabs as $tab)
                 <a href="{{ $tab['url'] }}" @if ($tab['active']) aria-current="page" @endif @class([
                     'flex flex-col items-center justify-center gap-1 rounded-xl text-[11px]',

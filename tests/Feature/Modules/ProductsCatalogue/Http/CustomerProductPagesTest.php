@@ -127,9 +127,73 @@ class CustomerProductPagesTest extends TestCase
     public function test_navigation_and_shop_pages_lead_to_products(): void
     {
         $this->get(route('shops.show', ['publicMall' => $this->mall->slug, 'publicShop' => 'fresh-mart']))
+            ->assertSee('Mineral Water')
+            ->assertSee('৳20')
+            ->assertSee('In stock')
             ->assertSee('href="'.route('products.index', ['publicMall' => $this->mall->slug, 'shop' => 'fresh-mart']).'"', false)
             ->assertSee('href="'.route('products.index', ['publicMall' => $this->mall->slug]).'"', false);
 
-        $this->get(route('products.index', ['publicMall' => $this->mall->slug, 'shop' => 'fresh-mart']))->assertSee('1 product found');
+        $this->get(route('products.index', ['publicMall' => $this->mall->slug, 'shop' => 'fresh-mart']))
+            ->assertOk()
+            ->assertSee('1 product found')
+            ->assertSee('Back to Fresh Mart')
+            ->assertSee('Shop: Fresh Mart')
+            ->assertSee('In stock');
+    }
+
+    public function test_shop_landing_page_previews_up_to_six_active_products_and_links_to_the_rest(): void
+    {
+        $fresh = Shop::query()->where('slug', 'fresh-mart')->firstOrFail();
+
+        foreach (range(1, 7) as $number) {
+            $product = Product::factory()->create(['name' => sprintf('Shelf Item %02d', $number)]);
+            $variant = ProductVariant::factory()->for($product)->create();
+            ShopProduct::factory()->for($fresh)->for($variant, 'variant')->create(['price_amount' => 100 + $number]);
+        }
+
+        $archivedProduct = Product::factory()->create(['name' => 'Archived Shelf Item']);
+        $archivedVariant = ProductVariant::factory()->for($archivedProduct)->create();
+        ShopProduct::factory()->for($fresh)->for($archivedVariant, 'variant')->create(['status' => 'archived']);
+
+        $this->get(route('shops.show', ['publicMall' => $this->mall->slug, 'publicShop' => 'fresh-mart']))
+            ->assertOk()
+            ->assertSee('Mineral Water')
+            ->assertSee('Showing 6 of 8 products')
+            ->assertSee('View all 8 products')
+            ->assertDontSee('Archived Shelf Item');
+    }
+
+    public function test_products_expose_direct_links_to_the_shop_that_sells_them(): void
+    {
+        $fresh = Shop::query()->where('slug', 'fresh-mart')->firstOrFail();
+        $notebook = Product::factory()->create(['name' => 'Single Shop Notebook']);
+        $variant = ProductVariant::factory()->for($notebook)->create(['label' => '120 pages']);
+        ShopProduct::factory()->for($fresh)->for($variant, 'variant')->create(['price_amount' => 90]);
+
+        $freshShopUrl = route('shops.show', ['publicMall' => $this->mall->slug, 'publicShop' => 'fresh-mart']);
+        $juiceShopUrl = route('shops.show', ['publicMall' => $this->mall->slug, 'publicShop' => 'juice-corner']);
+
+        // Mall-wide product index: single-shop card links straight to its shop; multi-shop card states shop count.
+        $this->get(route('products.index', ['publicMall' => $this->mall->slug]))
+            ->assertOk()
+            ->assertSee('Sold by Fresh Mart')
+            ->assertSee('href="'.$freshShopUrl.'"', false)
+            ->assertSee('Sold by 2 shops');
+
+        // Single-shop product detail page: prominent Visit shop + Show on map in hero as well as offers list.
+        $this->get($this->productUrl($notebook->getKey()))
+            ->assertOk()
+            ->assertSee('Visit shop')
+            ->assertSee('Show on map')
+            ->assertSee('href="'.$freshShopUrl.'"', false)
+            ->assertSee('to=unit%3AG-02', false);
+
+        // Multi-shop product detail page: offers list links directly to each shop.
+        $this->get($this->productUrl($this->water->getKey()))
+            ->assertOk()
+            ->assertSee('Available at 2 shops')
+            ->assertSee('Visit shop')
+            ->assertSee('href="'.$freshShopUrl.'"', false)
+            ->assertSee('href="'.$juiceShopUrl.'"', false);
     }
 }
