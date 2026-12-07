@@ -658,4 +658,19 @@ class MapEditTest extends TestCase
             ->where(fn ($query) => $query->where('from_node_id', $moved->map_node_id)->orWhere('to_node_id', $moved->map_node_id))->count());
         $this->assertNull(MapPath::query()->where('mall_map_id', $this->map->id)->value('problem'));
     }
+
+    public function test_moving_a_qr_code_keeps_the_size_it_was_printed_at(): void
+    {
+        $qr = $this->point(['kind' => 'checkpoint', 'name' => 'Small code', 'checkpoint_code' => 'G-C12', 'x' => 12.0, 'y' => -0.5, 'qr_yaw' => 90]);
+        $this->assertSame(0.18, $qr->qr['physical_width_m']);
+        $qr->forceFill(['qr' => ['physical_width_m' => 0.1] + $qr->qr])->save();
+
+        $moved = $this->edits()->updatePoint($qr, ['x' => 14.0, 'qr_yaw' => 270]);
+
+        $this->assertSame(0.1, $moved->qr['physical_width_m']);
+        $this->assertEqualsWithDelta(14.0, $moved->qr['x_m'], 0.001);
+        $this->assertSame(270.0, (float) $moved->qr['yaw_deg']);
+        $anchor = json_decode(DB::table('map_checkpoint_anchors')->where('checkpoint_code', 'G-C12')->value('qr'), true);
+        $this->assertSame(0.1, $anchor['physical_width_m']);
+    }
 }
