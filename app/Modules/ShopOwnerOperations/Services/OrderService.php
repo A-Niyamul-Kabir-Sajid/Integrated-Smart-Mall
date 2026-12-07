@@ -9,6 +9,7 @@ use App\Modules\MallShopDirectory\Contracts\DirectoryLookup;
 use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\ProductsCatalogue\Models\ShopProduct;
 use App\Modules\PurchaseVerification\Services\PurchaseService;
+use App\Modules\PurchaseVerification\Services\VerificationCredentialService;
 use App\Modules\SharedPlatform\Notifications\SystemNotice;
 use App\Modules\SharedPlatform\Services\AuditLogger;
 use App\Modules\ShopOwnerOperations\Enums\OrderKind;
@@ -31,8 +32,10 @@ use Illuminate\Support\Str;
  *
  * A signed-in customer asks one shop to hold goods; staff with the orders area accept,
  * prepare and hand them over; handing over records the sale (PurchaseVerification), takes
- * the goods out of stock and issues the receipt in one transaction. The order keeps its own
- * price snapshot, so the sale is exactly what the customer agreed to. No payment is processed.
+ * the goods out of stock, issues the receipt and issues a review key for every line in one
+ * transaction (D-035). The keys belong to the customer's account, where they can be copied
+ * or scanned. The order keeps its own price snapshot, so the sale is exactly what the
+ * customer agreed to. No payment is processed.
  */
 class OrderService
 {
@@ -57,6 +60,7 @@ class OrderService
         private ReceiptService $receipts,
         private MembershipService $memberships,
         private PromotionService $promotions,
+        private VerificationCredentialService $credentials,
         private AuditLogger $audit,
     ) {}
 
@@ -167,7 +171,8 @@ class OrderService
 
     /**
      * Hands the goods over: checks the pickup code, records the sale at the order's prices,
-     * takes the goods out of stock and issues the receipt, all or nothing.
+     * takes the goods out of stock, issues the receipt and the review keys, all or nothing.
+     * A tracked listing without enough stock refuses the handover.
      */
     public function complete(User $staff, ShopOrder $order, string $pickupCode): ShopOrder
     {
@@ -203,6 +208,7 @@ class OrderService
             }
 
             $this->receipts->issue($purchase, $staff);
+            $this->credentials->issueForPurchase($staff, $purchase);
 
             $from = $locked->status;
             $locked->update(['status' => OrderStatus::Completed, 'purchase_id' => $purchase->getKey(), 'completed_at' => now()]);
@@ -214,7 +220,7 @@ class OrderService
 
         $order->setRawAttributes($completed->getAttributes(), true);
         $customer = $order->customer;
-        $customer?->notify(new SystemNotice(__('Order collected'), __('Thank you! Your receipt for :number is in your account.', ['number' => $order->order_number]), route('orders.show', $order)));
+        $customer?->notify(new SystemNotice(__('Order collected'), __('Thank you! Your receipt and review keys for :number are in your account.', ['number' => $order->order_number]), route('account.purchases.show', $order->purchase_id)));
 
         return $order;
     }

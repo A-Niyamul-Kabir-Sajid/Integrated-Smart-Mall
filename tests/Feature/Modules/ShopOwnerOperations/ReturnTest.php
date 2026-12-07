@@ -65,7 +65,7 @@ class ReturnTest extends TestCase
                 ['shop_product_id' => $this->coffee->getKey(), 'quantity' => 3, 'line_discount_amount' => '30'],
                 ['shop_product_id' => $this->tea->getKey(), 'quantity' => 1],
             ],
-        ]);
+        ])->purchase;
         $this->returns = app(ReturnService::class);
     }
 
@@ -222,7 +222,7 @@ class ReturnTest extends TestCase
 
     public function test_staff_record_a_counter_return_for_a_walk_in_sale(): void
     {
-        $walkIn = app(SaleService::class)->record($this->cashier, $this->shop, ['items' => [['shop_product_id' => $this->coffee->getKey(), 'quantity' => 2]]]);
+        $walkIn = app(SaleService::class)->record($this->cashier, $this->shop, ['items' => [['shop_product_id' => $this->coffee->getKey(), 'quantity' => 2]]])->purchase;
         $line = $walkIn->items->first();
 
         $return = $this->returns->recordAtCounter($this->cashier, $walkIn, ['kind' => 'return', 'reason' => 'Customer changed their mind', 'items' => [['purchase_item_id' => $line->getKey(), 'quantity' => 1]]]);

@@ -101,7 +101,7 @@ All of it comes from accounts at `sim.demo.test`, so reports count it as simulat
 
 1. Sign out, sign in as `rv.bilal@sim.demo.test`, open `COLD_LARGE`.
 
-**Expect:** no badge; the text "The verified-purchase badge of this review was removed, so it cannot be verified again."; **no** "Bought it? Verify your purchase" box. (The sale SIM-RV-03 was refunded.)
+**Expect:** no badge; the text "The verified-purchase badge of this review was removed, so it cannot be verified again."; **no** "Bought it? Verify your purchase with your review verification key" box. (The sale SIM-RV-03 was refunded.)
 
 2. Open <http://127.0.0.1:8000/malls/niagara-city-mall/shops/style-avenue/reviews>.
 

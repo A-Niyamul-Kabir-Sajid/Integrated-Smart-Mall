@@ -4,7 +4,7 @@
 
 Trusted purchase evidence, credentials and redemption. Source folder: [app/Modules/PurchaseVerification](../../../app/Modules/PurchaseVerification/).
 
-Status: service layer implemented (EPIC-06): purchase records, credential lifecycle and redemption. See the [module README](../../../app/Modules/PurchaseVerification/README.md) for what exists and its limits; screens and routes come with EPIC-07 and EPIC-10.
+Status: service layer implemented (EPIC-06): purchase records, credential lifecycle and redemption. The screens live in ShopOwnerOperations (sales, order handovers, the buyer's purchases) and ReviewsModeration (review pages). Since D-035 every recorded sale issues one review verification key per line, with a copy button and a QR code; see the [module README](../../../app/Modules/PurchaseVerification/README.md) for what exists and its limits.
 
 ## Read before implementation
 

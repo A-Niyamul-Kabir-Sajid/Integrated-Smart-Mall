@@ -59,7 +59,10 @@
         @endif
 
         @if ($order->purchase)
-            <p class="mt-4"><a href="{{ route('account.purchases.show', $order->purchase) }}" class="font-medium text-brand-700 hover:underline">{{ __('Open your receipt') }}</a></p>
+            <p class="mt-4 rounded-xl border border-brand-200 bg-brand-50 p-4 text-sm">
+                <a href="{{ route('account.purchases.show', $order->purchase) }}" class="font-medium text-brand-700 hover:underline">{{ __('Open your receipt') }}</a>
+                <span class="text-slate-700">· {{ __('Your review verification keys are there: copy one or scan its QR code to review what you bought with a Verified purchase badge.') }}</span>
+            </p>
         @endif
 
         @if ($open)

@@ -386,7 +386,7 @@ class DemoContentSeeder extends Seeder
                 'items' => [['shop_product_id' => $listings[$index % $listings->count()]->getKey(), 'quantity' => 2]],
                 'buyer_contact' => self::SHOPPER_EMAIL,
                 'receipt_ref' => $reference,
-            ]);
+            ])->purchase;
 
             $item = $purchase->items()->firstOrFail();
             $return = $this->returns->request($shopper, $purchase, [

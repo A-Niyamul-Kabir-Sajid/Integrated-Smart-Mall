@@ -6,7 +6,7 @@
 **Time:** about 10 minutes
 
 
-> **Update (EPIC-10):** a counter-sales screen now exists. A cashier, manager or owner can record the sale and issue the review code at `CAFE_WS`/sales (see [22_orders_sales_and_receipts](22_orders_sales_and_receipts.md), step 4). The helper script below still works and is kept for quick setup.
+> **Update (EPIC-10, D-035):** a counter-sales screen now exists, and every recorded sale and order handover issues its review verification keys (the purchase codes of this file) automatically, with **Copy** and a QR code (see [22_orders_sales_and_receipts](22_orders_sales_and_receipts.md), step 4, and [60_review_verification_keys](60_review_verification_keys.md)). The helper script below still works and is kept for quick setup; it calls the services directly and prints the key as `Purchase code`.
 
 ## Why this file exists
 

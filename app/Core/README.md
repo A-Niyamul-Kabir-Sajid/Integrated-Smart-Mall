@@ -7,7 +7,7 @@ Generic technical code shared by several modules. Core knows nothing about malls
 | Folder | Contents | Example |
 |---|---|---|
 | `Exceptions/` | Exception types with framework-level rendering | `BusinessRuleViolation` |
-| `Services/` | Stateless, domain-free utilities | `PhoneNumberNormalizer` |
+| `Services/` | Stateless, domain-free utilities | `PhoneNumberNormalizer`, `QrCodeGenerator` (QR code as inline SVG) |
 | `Middleware/` | Reusable HTTP middleware with no domain rules | security headers, request IDs |
 | `Modules/` | Infrastructure that loads the modules | module service provider base class |
 | `Contracts/` | Interfaces for generic adapters, added with their first implementation | |

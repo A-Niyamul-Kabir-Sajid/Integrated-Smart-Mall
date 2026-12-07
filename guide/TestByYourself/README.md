@@ -30,7 +30,7 @@ Every account password is `password`. The app runs at <http://127.0.0.1:8000>.
 | [19_saved_parking_and_occupancy](19_saved_parking_and_occupancy.md) | Save your parking spot, directions back, simulated free spaces, parking zones | EPIC-09 |
 | [20_shop_onboarding_and_staff](20_shop_onboarding_and_staff.md) | Apply for a shop, mall approval or rejection, profile and hours, staff invitations and work functions, suspension | EPIC-10 |
 | [21_stock_and_inventory](21_stock_and_inventory.md) | Track stock per listing, history, low-stock alerts, extra product options | EPIC-10 |
-| [22_orders_sales_and_receipts](22_orders_sales_and_receipts.md) | Order and collect, accept and hand over, counter sales, review codes, receipts, voids | EPIC-10 |
+| [22_orders_sales_and_receipts](22_orders_sales_and_receipts.md) | Order and collect, accept and hand over, counter sales, review keys, receipts, voids | EPIC-10 |
 | [23_returns_and_exchanges](23_returns_and_exchanges.md) | Request, approve, complete returns and exchanges, restock, refunded sales | EPIC-10 |
 | [24_promotions_and_coupons](24_promotions_and_coupons.md) | Storewide offers, coupon codes, limits, discounts reaching the sale | EPIC-10 |
 | [25_customer_support](25_customer_support.md) | Customer writes to a shop, shop answers, close, isolation | EPIC-10 |
@@ -69,6 +69,7 @@ Every account password is `password`. The app runs at <http://127.0.0.1:8000>.
 | [57_visitor_map_glb_to_android_ar](57_visitor_map_glb_to_android_ar.md) | End-to-end visitor map workflow from a single raw multi-storey `.glb`: automatic per-floor 2D plans and 3D models with zero walkways, upgrading single-floor imports, authoring QR checkpoints, walkways and multi-floor connectors, 2D/3D route verification, USB `adb reverse` vs HTTPS mobile setup, and live Android Chrome WebXR AR alignment and recovery | EPIC-05, EPIC-15 |
 | [58_map_ads_and_signs](58_map_ads_and_signs.md) | Map ads and signs: a mall administrator adds advertisements and shop signs (kind, text, second line, picture, shown all the time, every day or once, hidden) on **Map ads & signs**; the queued sync lists them in the map service's 3D editor, where an administrator places them; later changes reach the placed sign without moving it; **Remove** takes it off every map; another mall, a view-only key and a removed one are refused | EPIC-15 |
 | [59_shop_limit_and_demo_content](59_shop_limit_and_demo_content.md) | At most 16 listed shops a mall (its map's shop spaces): approving a 17th is refused until a shop that left is archived; the demo data holds one of every kind of content (notices and events, map ads and signs, favourites, a shopping list, preferences, parking, promotions and coupons, stock, support, a staff invitation, orders in each state, returns, complaints with history) | EPIC-03, EPIC-12 |
+| [60_review_verification_keys](60_review_verification_keys.md) | Review verification keys issued with every order handover and counter sale (walk-in too), stock taken out with the sale, the buyer's keys in the account, Copy and QR code, the QR link filling the review form, a new key for a lost one, refusals | EPIC-06, 07, 10 |
 
 ## Helpers
 

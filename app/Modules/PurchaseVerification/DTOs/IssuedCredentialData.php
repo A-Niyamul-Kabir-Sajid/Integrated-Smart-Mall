@@ -6,11 +6,12 @@ use App\Modules\PurchaseVerification\Models\VerificationToken;
 use SensitiveParameter;
 
 /**
- * A freshly issued credential: the stored record and the raw secret.
+ * A freshly issued credential (review key): the stored record and the raw secret.
  *
- * The secret exists only in this object. Show it to the shop staff once (print or
- * QR) and drop it; it cannot be recovered later, only replaced by reissuing. The
- * secret is kept out of dumps and serialisation so it cannot slip into a log.
+ * Show the secret to the shop staff once (copy or QR) and drop it. Staff cannot
+ * recover it later, only replace it by reissuing; the sale's named buyer, if any, can
+ * open the encrypted copy kept for their account (D-035). The secret is kept out of
+ * dumps and serialisation so it cannot slip into a log.
  */
 final readonly class IssuedCredentialData
 {

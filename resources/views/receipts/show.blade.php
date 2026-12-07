@@ -45,6 +45,28 @@
             <p class="mt-4 text-xs text-slate-500">{{ __('Recorded by the shop. No payment was processed through this site.') }}</p>
         </article>
 
+        @if (! empty($reviewKeys))
+            <section class="mt-6" aria-labelledby="review-keys-heading">
+                <h2 id="review-keys-heading" class="text-lg font-semibold">{{ __('Review verification keys') }}</h2>
+                <p class="mt-1 text-sm text-slate-600">{{ __('Each product you bought has its own key. Use it once to show a Verified purchase badge on your review of that product.') }}</p>
+                <div class="mt-3 space-y-3">
+                    @foreach ($purchase->items as $item)
+                        @php($key = $reviewKeys[$item->getKey()] ?? null)
+                        @continue($key === null)
+                        @if ($key->secret !== null)
+                            <x-review-key :secret="$key->secret" :label="$item->product_label_snapshot" :mall-slug="$purchase->shop->mall->slug"
+                                :listing-id="$key->shopProductId" :reviewable="$key->listingActive" :expires-at="$key->expiresAt" />
+                        @else
+                            <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">
+                                <span class="font-medium">{{ $item->product_label_snapshot }}</span>
+                                <span class="text-slate-600">{{ $key->state->value === 'active' ? __('Ask the shop for a new key.') : $key->state->label() }}</span>
+                            </div>
+                        @endif
+                    @endforeach
+                </div>
+            </section>
+        @endif
+
         @isset($returnForm)
             @include('receipts._return-form', ['purchase' => $purchase, 'returnForm' => $returnForm])
         @endisset
