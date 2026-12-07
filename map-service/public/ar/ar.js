@@ -1,9 +1,15 @@
 /**
- * Direct live-camera + floating instructions AR navigation (ISM-65).
- * Opens the rear camera directly via getUserMedia and overlays step-by-step
- * floating turn instructions without requiring WebXR floor scanning.
+ * Google Maps Indoor Live View style 3D AR navigation (ISM-65).
+ * Opens the rear camera directly via getUserMedia and renders:
+ *  - 3D perspective glowing floor path + flowing animated chevrons along the
+ *    real mall route geometry (reactive to phone gyroscope/tilt)
+ *  - 3D floating turn/connector beacons, destination pin, and nearby shop/facility AR tags
+ *  - Live 2D corner mini-map radar showing current step position on the floor
+ *  - Floating turn-by-turn HUD with Prev / Steps / Next controls
  */
 import * as M from './ar-math.js';
+import { CodeScanner } from './code-scanner.js';
+import { XrSceneRenderer } from './xr-renderer.js';
 
 const config = JSON.parse(document.getElementById('ar-config').textContent);
 const $ = (id) => document.getElementById(id);
@@ -23,16 +29,16 @@ const ICONS = {
 
 const TEXT = {
     en: {
-        title: 'AR Navigation',
+        title: 'AR Live View',
         loading: 'Loading route…',
         toPlace: 'To {place}',
         tripSummary: '{metres} m · {minutes} min · {floors}',
         fromLabel: 'From',
         enableCamera: 'Enable camera',
-        noCamera: 'Camera is unavailable on this device. Follow the floating steps below.',
-        permissionDenied: 'Camera access was denied. Tap Enable camera or follow the floating steps below.',
-        cameraFailed: 'Camera could not start ({reason}). Follow the floating steps below.',
-        previewNote: 'Preview mode — camera disabled. Use Prev/Next or arrow keys.',
+        noCamera: 'Camera is unavailable on this device. Follow the 3D guide below.',
+        permissionDenied: 'Camera access was denied. Tap Enable camera or follow the 3D guide below.',
+        cameraFailed: 'Camera could not start ({reason}). Follow the 3D guide below.',
+        previewNote: 'AR preview mode — use Prev/Next or arrow keys.',
         noDestination: 'No destination was chosen. Go back to the map and choose where to go.',
         expired: 'This AR link has expired. Go back to the map and tap AR Navigation again.',
         noRoute: 'No route available: {reason}',
@@ -40,12 +46,51 @@ const TEXT = {
         stepMeta: '{metres} · {floor} · Step {current} of {total}',
         stepMetaNoDist: '{floor} · Step {current} of {total}',
         nextPrefix: 'Next: {instruction}',
-        arrivedTitle: 'Arrive at {place}',
         routeSteps: 'Route steps',
         prev: '‹ Prev',
         next: 'Next ›',
         steps: 'Steps',
         qrUpdated: 'Updated start to {code}',
+        qrNotOnMap: 'This QR code is not on this map.',
+        alignedMsg: 'Aligned to {code}.',
+        alignedCorridorMsg: 'Direction aligned to corridor.',
+        backToMap: 'Back to map',
+        touchAlign: 'Hold phone flat on QR',
+        quickAlign: 'Quick align ahead',
+        realign: 'Re-align',
+        doneExit: 'Done · Back to map',
+        stateStarting: 'Starting…',
+        stateAligning: 'Align QR',
+        stateLost: 'Tracking paused',
+        stateFloorChange: 'Floor change',
+        stateArrived: 'Arrived',
+        alignEyebrow: 'Step 1 · Physical alignment',
+        alignTitle: 'Point your camera at the checkpoint',
+        alignHintQr: 'Aim at a printed mall QR sign (such as {code}) to lock arrows and doorway signs to the real corridor.',
+        alignHintNoQr: 'No printed QR checkpoint is on this map yet. Point straight down the corridor and tap Quick align ahead.',
+        alignHoldStill: 'Found {code} — hold still ({count}/3)…',
+        touchAlignFlat: 'Hold the phone upright against the printed QR wall sign, then tap again.',
+        lostEyebrow: 'Tracking paused',
+        lostTitle: 'Tracking lost or camera covered',
+        lostHint: '3D overlays are paused while keeping destination {place}. Tap Re-align to continue.',
+        floorEyebrow: 'Floor transition',
+        floorTitle: 'Go to {floor}',
+        floorHint: 'Once you reach {floor}, scan a checkpoint QR there (or tap below) to switch floor arrows and signs.',
+        floorConfirmBtn: 'I am on {floor} · Align',
+        arrivedEyebrow: 'Destination reached',
+        arrivedTitle: 'Arrived at {place}',
+        arrivedHint: 'You have reached the linked entrance. Tap Done to release the camera.',
+        enableXr: '⚡ Live 6-DoF AR',
+        xrLive: '6-DoF LIVE',
+        xrFailed: '6-DoF AR unavailable ({reason}). Using camera + compass.',
+        offRouteLeft: '⚠ Off route — move left {metres} m back to path',
+        offRouteRight: '⚠ Off route — move right {metres} m back to path',
+        turnLeftCue: '← Turn left to follow route',
+        turnRightCue: 'Turn right to follow route →',
+        turnAroundCue: '↶ Turn around — route is behind you',
+        voiceOn: 'Voice guidance on',
+        voiceOff: 'Voice guidance off',
+        voiceUnsupported: 'Voice guidance is not supported in this browser.',
         closeTab: 'You can close this tab to return to the map.',
         floorWord: 'Floor',
         shop: 'Shop',
@@ -62,16 +107,16 @@ const TEXT = {
         },
     },
     bn: {
-        title: 'এআর নেভিগেশন',
+        title: 'এআর লাইভ ভিউ',
         loading: 'পথ লোড হচ্ছে…',
         toPlace: 'গন্তব্য: {place}',
         tripSummary: '{metres} মি · {minutes} মি. · {floors}',
         fromLabel: 'শুরু',
         enableCamera: 'ক্যামেরা চালু করুন',
-        noCamera: 'এই ডিভাইসে ক্যামেরা পাওয়া যায়নি। নিচের ভাসমান নির্দেশনা অনুসরণ করুন।',
+        noCamera: 'এই ডিভাইসে ক্যামেরা পাওয়া যায়নি। নিচের থ্রিডি নির্দেশনা অনুসরণ করুন।',
         permissionDenied: 'ক্যামেরার অনুমতি দেওয়া হয়নি। "ক্যামেরা চালু করুন" চাপুন অথবা নিচের নির্দেশনা দেখুন।',
-        cameraFailed: 'ক্যামেরা চালু হয়নি ({reason})। নিচের ভাসমান নির্দেশনা অনুসরণ করুন।',
-        previewNote: 'প্রিভিউ মোড — ক্যামেরা বন্ধ। তীর-চাবি বা আগের/পরের বাটন ব্যবহার করুন।',
+        cameraFailed: 'ক্যামেরা চালু হয়নি ({reason})। নিচের থ্রিডি নির্দেশনা অনুসরণ করুন।',
+        previewNote: 'এআর প্রিভিউ মোড — আগের/পরের বাটন ব্যবহার করুন।',
         noDestination: 'কোনো গন্তব্য বেছে নেওয়া হয়নি। ম্যাপে ফিরে গিয়ে গন্তব্য বেছে নিন।',
         expired: 'এই এআর পাতার মেয়াদ শেষ। ম্যাপে ফিরে গিয়ে আবার এআর খুলুন।',
         noRoute: 'পথ পাওয়া যায়নি: {reason}',
@@ -79,12 +124,51 @@ const TEXT = {
         stepMeta: '{metres} · {floor} · ধাপ {current}/{total}',
         stepMetaNoDist: '{floor} · ধাপ {current}/{total}',
         nextPrefix: 'পরবর্তী: {instruction}',
-        arrivedTitle: '{place}-এ পৌঁছেছেন',
         routeSteps: 'পথের ধাপসমূহ',
         prev: '‹ আগের',
         next: 'পরের ›',
         steps: 'ধাপ',
         qrUpdated: 'শুরুর স্থান {code}-এ হালনাগাদ হয়েছে',
+        qrNotOnMap: 'এই কিউআর কোডটি এই ম্যাপের নয়।',
+        alignedMsg: '{code}-এর সাথে মেলানো হয়েছে।',
+        alignedCorridorMsg: 'দিকনির্দেশনা করিডোরের সাথে মেলানো হয়েছে।',
+        backToMap: 'ম্যাপে ফিরুন',
+        touchAlign: 'ফোনটি কিউআর কোডে ধরুন',
+        quickAlign: 'সামনে দ্রুত মেলান',
+        realign: 'পুনরায় মেলান',
+        doneExit: 'সম্পন্ন · ম্যাপে ফিরুন',
+        stateStarting: 'চালু হচ্ছে…',
+        stateAligning: 'কিউআর মেলান',
+        stateLost: 'ট্র্যাকিং থেমেছে',
+        stateFloorChange: 'তলা পরিবর্তন',
+        stateArrived: 'পৌঁছেছেন',
+        alignEyebrow: 'ধাপ ১ · অবস্থান মেলানো',
+        alignTitle: 'ক্যামেরাটি চেকপয়েন্টের দিকে ধরুন',
+        alignHintQr: 'সঠিক করিডোর ও দোকানের সাইন দেখাতে প্রিন্ট করা কিউআর চিহ্নের ({code}) দিকে ধরুন।',
+        alignHintNoQr: 'এই ম্যাপে এখনো কোনো প্রিন্ট করা কিউআর নেই। করিডোর বরাবর ধরে "সামনে দ্রুত মেলান" চাপুন।',
+        alignHoldStill: '{code} পাওয়া গেছে — স্থির ধরুন ({count}/3)…',
+        touchAlignFlat: 'ফোনটি দেয়ালের কিউআর চিহ্নের উপর সোজা করে ধরে আবার চাপুন।',
+        lostEyebrow: 'ট্র্যাকিং থেমেছে',
+        lostTitle: 'ক্যামেরা ঢাকা পড়েছে বা ট্র্যাকিং হারিয়েছে',
+        lostHint: 'গন্তব্য ({place}) সংরক্ষিত আছে। আবার শুরু করতে "পুনরায় মেলান" চাপুন।',
+        floorEyebrow: 'তলা পরিবর্তন',
+        floorTitle: '{floor}-এ যান',
+        floorHint: '{floor}-এ পৌঁছে সেখানকার কিউআর স্ক্যান করুন অথবা নিচের বাটনে চাপুন।',
+        floorConfirmBtn: 'আমি {floor}-এ আছি · মেলান',
+        arrivedEyebrow: 'গন্তব্যে পৌঁছেছেন',
+        arrivedTitle: '{place}-এ পৌঁছেছেন',
+        arrivedHint: 'আপনি নির্ধারিত প্রবেশপথে পৌঁছে গেছেন। ক্যামেরা বন্ধ করতে "সম্পন্ন" চাপুন।',
+        enableXr: '⚡ লাইভ 6-DoF এআর',
+        xrLive: '6-DoF লাইভ',
+        xrFailed: '6-DoF এআর চালু করা যায়নি ({reason})। ক্যামেরা ও কম্পাস চালু আছে।',
+        offRouteLeft: '⚠ পথের বাইরে — বামে {metres} মি সরুন',
+        offRouteRight: '⚠ পথের বাইরে — ডানে {metres} মি সরুন',
+        turnLeftCue: '← পথ অনুসরণ করতে বামে ঘুরুন',
+        turnRightCue: 'পথ অনুসরণ করতে ডানে ঘুরুন →',
+        turnAroundCue: '↶ পেছনে ঘুরুন — পথ আপনার পেছনে',
+        voiceOn: 'ভয়েস নির্দেশনা চালু হয়েছে',
+        voiceOff: 'ভয়েস নির্দেশনা বন্ধ হয়েছে',
+        voiceUnsupported: 'এই ব্রাউজারে ভয়েস নির্দেশনা সমর্থিত নয়।',
         closeTab: 'ম্যাপে ফিরতে এই ট্যাবটি বন্ধ করতে পারেন।',
         floorWord: 'তলা',
         shop: 'দোকান',
@@ -109,16 +193,58 @@ const t = (key, values = {}) =>
 const state = {
     data: null,
     floors: new Map(),
+    nodes: new Map(),
     codesBySlug: new Map(),
+    annotations: [],
+    imageCache: new Map(),
+    visibleArAnnotations: [],
     destination: '',
     from: config.from || '',
     route: null,
+    lengths: null,
+    starts: null,
     steps: [],
     stepIndex: 0,
     stream: null,
     qrTimer: null,
     qrBusy: false,
     cameraActive: false,
+    voiceEnabled: false,
+    phase: 'starting', // starting | aligning | guiding | lost | floor_change | arrived | failed
+    confirmedFloor: null,
+    pendingFloor: null,
+    // Full 360-degree 3D camera basis from DeviceOrientationEvent (zero gimbal lock)
+    sensor: {
+        active: false,
+        rawBasis: null,
+        smoothBasis: null,
+        mallOffset: null,
+        lastMiniMapMs: 0,
+    },
+    walk: {
+        offsetM: 0,
+        lastStepMs: 0,
+    },
+    xr: {
+        supported: false,
+        session: null,
+        refSpace: null,
+        hitSource: null,
+        renderer: null,
+        scanner: null,
+        sightings: [],
+        sightingSlug: null,
+        lastCamMat: null,
+        lastGoodPoseMs: 0,
+        domNodes: new Map(),
+        goalChip: null,
+        frame: null,         // { angle, offset } mapping static mall coords -> XR world
+        alignedCode: null,   // Checkpoint code aligned to (e.g. G-L22) when aligned via QR
+        floorLocked: false,
+        liveMallPos: null,   // Latest 6-DoF { x, y, z } in mall coordinates
+        liveYaw: null,       // Latest 6-DoF horizontal facing in mall coordinates
+    },
+    rafId: null,
 };
 
 function translate() {
@@ -197,12 +323,123 @@ function showCameraPrompt(message, allowRetry = true) {
     $('camera-status').textContent = message;
     $('start-camera').hidden = !allowRetry;
     $('camera-prompt').hidden = false;
-    $('cam-badge').hidden = true;
+    setPhase('failed', { reason: message });
 }
 
 function hideCameraPrompt() {
     $('camera-prompt').hidden = true;
-    $('cam-badge').hidden = !state.cameraActive;
+    if (!state.xr.session && state.phase === 'starting') {
+        setPhase('guiding');
+    } else if (!state.xr.session && state.phase === 'failed') {
+        setPhase('guiding');
+    }
+}
+
+function destinationUnitCode() {
+    return typeof config.to === 'string' && config.to.startsWith('unit:') ? config.to.slice(5) : null;
+}
+
+function activeCheckpoint() {
+    if (typeof state.from === 'string' && state.from.startsWith('checkpoint:')) {
+        const found = state.codesBySlug.get(state.from.slice(11));
+        if (found) return found;
+    }
+    const floor = state.pendingFloor || state.confirmedFloor || activeFloorSlice()?.floor;
+    for (const code of state.codesBySlug.values()) {
+        if (!floor || code.floor_code === floor) return code;
+    }
+    return state.codesBySlug.values().next().value || null;
+}
+
+function setPhase(phase, extra = {}) {
+    state.phase = phase;
+    const badge = $('cam-badge');
+    const panel = $('align-panel');
+    const eyebrow = $('align-eyebrow');
+    const title = $('align-title');
+    const hint = $('align-hint');
+    const touchBtn = $('touch-align-btn');
+    const quickBtn = $('quick-align-btn');
+    const realignBtn = $('realign-btn');
+    const floorBtn = $('confirm-floor-btn');
+    const doneBtn = $('done-ar-btn');
+
+    if (badge) {
+        badge.classList.remove('is-warn', 'is-bad');
+        if (phase === 'starting') {
+            badge.hidden = false;
+            badge.textContent = t('stateStarting');
+            badge.classList.add('is-warn');
+        } else if (phase === 'aligning') {
+            badge.hidden = false;
+            badge.textContent = t('stateAligning');
+            badge.classList.add('is-warn');
+        } else if (phase === 'lost') {
+            badge.hidden = false;
+            badge.textContent = t('stateLost');
+            badge.classList.add('is-bad');
+        } else if (phase === 'floor_change') {
+            badge.hidden = false;
+            badge.textContent = t('stateFloorChange');
+            badge.classList.add('is-warn');
+        } else if (phase === 'arrived') {
+            badge.hidden = false;
+            badge.textContent = t('stateArrived');
+        } else if (phase === 'failed') {
+            badge.hidden = true;
+        } else {
+            badge.hidden = !state.cameraActive && !state.xr.session;
+            badge.textContent = state.xr.session ? t('xrLive') : 'LIVE';
+        }
+    }
+
+    if (!panel) return;
+    panel.classList.remove('is-warn', 'is-arrived');
+    if (touchBtn) touchBtn.hidden = true;
+    if (quickBtn) quickBtn.hidden = true;
+    if (realignBtn) realignBtn.hidden = true;
+    if (floorBtn) floorBtn.hidden = true;
+    if (doneBtn) doneBtn.hidden = true;
+
+    if (phase === 'aligning') {
+        const cp = activeCheckpoint();
+        const hasQr = state.codesBySlug.size > 0;
+        eyebrow.textContent = t('alignEyebrow');
+        title.textContent = t('alignTitle');
+        hint.textContent = extra.hint || (hasQr
+            ? t('alignHintQr', { code: cp?.checkpoint_code || 'QR' })
+            : t('alignHintNoQr'));
+        if (touchBtn) touchBtn.hidden = !hasQr;
+        if (quickBtn) quickBtn.hidden = false;
+        panel.hidden = false;
+    } else if (phase === 'lost') {
+        panel.classList.add('is-warn');
+        eyebrow.textContent = t('lostEyebrow');
+        title.textContent = t('lostTitle');
+        hint.textContent = t('lostHint', { place: state.destination || config.to || '' });
+        if (realignBtn) realignBtn.hidden = false;
+        panel.hidden = false;
+    } else if (phase === 'floor_change') {
+        const nextName = floorName(extra.nextFloor || state.pendingFloor || '');
+        panel.classList.add('is-warn');
+        eyebrow.textContent = t('floorEyebrow');
+        title.textContent = t('floorTitle', { floor: nextName });
+        hint.textContent = t('floorHint', { floor: nextName });
+        if (floorBtn) {
+            floorBtn.textContent = t('floorConfirmBtn', { floor: nextName });
+            floorBtn.hidden = false;
+        }
+        panel.hidden = false;
+    } else if (phase === 'arrived') {
+        panel.classList.add('is-arrived');
+        eyebrow.textContent = t('arrivedEyebrow');
+        title.textContent = t('arrivedTitle', { place: state.destination || '' });
+        hint.textContent = t('arrivedHint');
+        if (doneBtn) doneBtn.hidden = false;
+        panel.hidden = false;
+    } else {
+        panel.hidden = true;
+    }
 }
 
 async function startCamera() {
@@ -293,11 +530,1557 @@ function startQrWatch() {
                 }
             }
         } catch {
-            // Ignore transient frame decode errors.
+            // Ignore transient decode errors.
         } finally {
             state.qrBusy = false;
         }
     }, 850);
+}
+
+// ---- 3D AR perspective route & floating landmarks canvas -----------------------
+
+const arCanvas = $('ar-canvas');
+// willReadFrequently forces reliable CPU-backed Skia compositing inside Chrome Android WebXR dom-overlay
+// (avoids Chromium GPU SharedImageManager::ProduceSkia mailbox invalidation when entering immersive-ar).
+const arCtx = arCanvas ? arCanvas.getContext('2d', { willReadFrequently: true }) : null;
+
+function resizeArCanvas() {
+    if (!arCanvas) return;
+    const dpr = state.xr.session ? 1 : Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+    const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+    if (arCanvas.width !== w || arCanvas.height !== h) {
+        arCanvas.width = w;
+        arCanvas.height = h;
+    }
+}
+
+/**
+ * Current visitor position (x, y, floorZ), corridor heading (rad) on the active
+ * floor, and forward path polyline in exact mall coordinates.
+ */
+function activeFloorSlice() {
+    const route = state.route;
+    const step = state.steps[state.stepIndex];
+    if (!route?.path?.length || !step) return null;
+
+    const starts = state.starts || [];
+    const startInfo = starts[state.stepIndex];
+    let pathIndex = startInfo?.index ?? 0;
+    pathIndex = Math.max(0, Math.min(pathIndex, route.path.length - 1));
+
+    const currentPt = route.path[pathIndex];
+    const floor = step.floor_code || currentPt.floor_code;
+    const floorZ = Number(state.floors.get(floor)?.elevation_m ?? currentPt.position.z ?? 0);
+
+    // Advance smoothly along the corridor if real walking strides were detected
+    let liveStart = null;
+    if (state.walk.offsetM > 0 && state.lengths?.length) {
+        const along = (startInfo?.at ?? 0) + state.walk.offsetM;
+        const walkedPt = M.pointAt(route.path, state.lengths, along);
+        if (walkedPt && walkedPt.floor_code === floor) {
+            liveStart = { x: walkedPt.x, y: walkedPt.y, node_code: '' };
+            while (pathIndex + 1 < route.path.length && (state.lengths[pathIndex + 1] ?? Infinity) <= along) {
+                if (route.path[pathIndex + 1].floor_code !== floor) break;
+                pathIndex++;
+            }
+        }
+    }
+
+    // Collect the ENTIRE floor path so static chevrons & static destination pin stay world-anchored
+    const fullFloorPts = [];
+    for (const pt of route.path) {
+        if (pt.floor_code === floor) {
+            fullFloorPts.push({ x: pt.position.x, y: pt.position.y, node_code: pt.node_code });
+        }
+    }
+
+    // Collect forward points on the same floor from current position onward
+    const forwardPts = [];
+    if (liveStart) forwardPts.push(liveStart);
+    for (let i = liveStart ? pathIndex + 1 : pathIndex; i < route.path.length; i++) {
+        const pt = route.path[i];
+        if (pt.floor_code !== floor && forwardPts.length > 0) break;
+        if (pt.floor_code !== floor) continue;
+        forwardPts.push({ x: pt.position.x, y: pt.position.y, node_code: pt.node_code });
+    }
+
+    // Visitor position: real 6-DoF WebXR mall pose when active, otherwise route step + stride offset
+    let origin = state.xr.liveMallPos
+        ? { x: state.xr.liveMallPos.x, y: state.xr.liveMallPos.y }
+        : (forwardPts[0] ? { x: forwardPts[0].x, y: forwardPts[0].y } : { x: currentPt.position.x, y: currentPt.position.y });
+    let heading = 0;
+    const iconKey = M.stepIcon(step);
+
+    const refStart = forwardPts[0] || origin;
+    if (forwardPts.length >= 2) {
+        // Look ~3.5 m down the corridor so tiny doorway stubs never skew the walking direction
+        let target = forwardPts[forwardPts.length - 1];
+        for (let i = 1; i < forwardPts.length; i++) {
+            if (Math.hypot(forwardPts[i].x - refStart.x, forwardPts[i].y - refStart.y) >= 3.5) {
+                target = forwardPts[i];
+                break;
+            }
+        }
+        heading = Math.atan2(target.y - refStart.y, target.x - refStart.x);
+    } else if (pathIndex > 0 && route.path[pathIndex - 1].floor_code === floor) {
+        const prev = route.path[pathIndex - 1].position;
+        heading = Math.atan2(refStart.y - prev.y, refStart.x - prev.x);
+        if (!state.xr.liveMallPos) {
+            origin = { x: refStart.x - Math.cos(heading) * 3.5, y: refStart.y - Math.sin(heading) * 3.5 };
+            forwardPts.unshift({ x: origin.x, y: origin.y, node_code: '' });
+        }
+    } else {
+        forwardPts.push({ x: origin.x + 8, y: origin.y, node_code: '' });
+    }
+
+    const lastPt = route.path[route.path.length - 1];
+    const goalOnFloor = lastPt.floor_code === floor
+        ? { x: lastPt.position.x, y: lastPt.position.y, z: floorZ }
+        : (fullFloorPts.length ? { x: fullFloorPts[fullFloorPts.length - 1].x, y: fullFloorPts[fullFloorPts.length - 1].y, z: floorZ } : null);
+    const eye = { x: origin.x, y: origin.y, z: floorZ + 1.50 };
+
+    // Lateral off-route distance & side (signed: >0 = visitor is to the LEFT of path, so move RIGHT)
+    let offRouteDist = 0;
+    let offRouteSide = 0;
+    if (state.xr.liveMallPos && state.lengths?.length) {
+        const loc = M.locateOnRoute(route.path, state.lengths, floor, origin);
+        if (loc) {
+            offRouteDist = loc.distance;
+            const nearestPt = M.pointAt(route.path, state.lengths, loc.along);
+            const aheadPt = M.pointAt(route.path, state.lengths, Math.min(state.lengths[state.lengths.length - 1], loc.along + 1.5));
+            const pathDx = aheadPt.x - nearestPt.x;
+            const pathDy = aheadPt.y - nearestPt.y;
+            const toVisX = origin.x - nearestPt.x;
+            const toVisY = origin.y - nearestPt.y;
+            // 2D cross product: >0 means visitor is LEFT of forward path -> move RIGHT
+            offRouteSide = pathDx * toVisY - pathDy * toVisX;
+        }
+    }
+
+    return { floor, floorZ, origin, eye, heading, forwardPts, fullFloorPts, step, iconKey, goalOnFloor, offRouteDist, offRouteSide };
+}
+
+/**
+ * Current 3D camera basis in exact mall coordinates:
+ * - On phones with DeviceOrientationEvent: full 360-degree 3D rotation matrix
+ *   aligned to the corridor (zero gimbal lock, zero clamping).
+ * - On desktop preview / devices without orientation sensors: upright view looking
+ *   along the active corridor heading slightly tilted toward the floor.
+ */
+function activeCameraBasis(routeHeading) {
+    if (state.sensor.active && state.sensor.smoothBasis) {
+        if (state.sensor.mallOffset === null) {
+            state.sensor.mallOffset = M.wrapAngle(routeHeading - state.sensor.smoothBasis.yaw);
+        }
+        return M.rotateBasisZ(state.sensor.smoothBasis, state.sensor.mallOffset);
+    }
+    return M.headingBasis(routeHeading, -0.10);
+}
+
+function drawRoundedPill(ctx, x, y, width, height, radius) {
+    const r = Math.min(radius, width / 2, height / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + width, y, x + width, y + height, r);
+    ctx.arcTo(x + width, y + height, x, y + height, r);
+    ctx.arcTo(x, y + height, x, y, r);
+    ctx.arcTo(x, y, x + width, y, r);
+    ctx.closePath();
+}
+
+function renderArScene(timeMs, xrView = null) {
+    if (!arCtx || !arCanvas) return;
+    resizeArCanvas();
+    const w = arCanvas.width;
+    const h = arCanvas.height;
+    const dpr = state.xr.session ? 1 : Math.min(2, window.devicePixelRatio || 1);
+    const sec = timeMs / 1000;
+
+    arCtx.clearRect(0, 0, w, h);
+
+    const slice = activeFloorSlice();
+    if (!slice) return;
+
+    const { floor, floorZ, origin, eye, heading, forwardPts, fullFloorPts, step, iconKey, goalOnFloor, offRouteDist, offRouteSide } = slice;
+    const basis = xrView ? null : activeCameraBasis(heading);
+    const liveYaw = xrView && state.xr.liveYaw !== null ? state.xr.liveYaw : basis.yaw;
+    const project = xrView && state.xr.frame
+        ? (pt) => M.projectMallViaXr(pt, state.xr.frame, xrView.projectionMatrix, xrView.transform.inverse.matrix, w, h)
+        : (pt) => M.projectMallPoint(pt, eye, basis, w, h, 60);
+
+    // Clear "Where to move / Where NOT to move" live guidance banner
+    const turnCue = $('turn-cue');
+    const isOffRoute = offRouteDist > 1.75;
+    if (turnCue) {
+        const yawErr = M.wrapAngle(heading - liveYaw);
+        if (isOffRoute) {
+            turnCue.textContent = offRouteSide >= 0
+                ? t('offRouteRight', { metres: Math.max(1, Math.round(offRouteDist)) })
+                : t('offRouteLeft', { metres: Math.max(1, Math.round(offRouteDist)) });
+            turnCue.classList.add('is-warn');
+            turnCue.hidden = false;
+        } else if ((state.sensor.active || Boolean(xrView)) && Math.abs(yawErr) > 0.85) {
+            turnCue.textContent = Math.abs(yawErr) > 2.35
+                ? t('turnAroundCue')
+                : yawErr > 0 ? t('turnLeftCue') : t('turnRightCue');
+            turnCue.classList.remove('is-warn');
+            turnCue.hidden = false;
+        } else {
+            turnCue.hidden = true;
+            turnCue.classList.remove('is-warn');
+        }
+    }
+
+    // Build dense static floor path polyline (every 0.55 m) anchored to exact mall world coords
+    const pathSource = fullFloorPts.length >= 2 ? fullFloorPts : forwardPts;
+    const sampled = [];
+    let totalDist = 0;
+    for (let i = 0; i + 1 < pathSource.length; i++) {
+        const a = pathSource[i];
+        const b = pathSource[i + 1];
+        const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+        if (segLen < 0.05) continue;
+        const count = Math.max(1, Math.ceil(segLen / 0.55));
+        const segHeading = Math.atan2(b.y - a.y, b.x - a.x);
+        for (let k = 0; k < count; k++) {
+            const frac = k / count;
+            sampled.push({
+                x: a.x + (b.x - a.x) * frac,
+                y: a.y + (b.y - a.y) * frac,
+                dist: totalDist + segLen * frac,
+                segHeading,
+            });
+        }
+        totalDist += segLen;
+    }
+    const lastPathPt = pathSource[pathSource.length - 1];
+    if (lastPathPt) {
+        const prevH = sampled.length ? sampled[sampled.length - 1].segHeading : heading;
+        sampled.push({ x: lastPathPt.x, y: lastPathPt.y, dist: totalDist, segHeading: prevH });
+    }
+
+    // Find visitor's live distance along the static floor path so the wave flows strictly AHEAD of them
+    let visitorAlong = 0;
+    let bestSq = Infinity;
+    for (const pt of sampled) {
+        const sq = (pt.x - origin.x) ** 2 + (pt.y - origin.y) ** 2;
+        if (sq < bestSq) {
+            bestSq = sq;
+            visitorAlong = pt.dist;
+        }
+    }
+
+    // 1. Subtle atmospheric floor grid when camera is off (preview/denied) in true mall coordinates
+    if (!state.cameraActive && !xrView) {
+        arCtx.save();
+        arCtx.strokeStyle = 'rgba(56, 189, 248, 0.09)';
+        arCtx.lineWidth = Math.max(1, dpr);
+        const cf = Math.cos(heading), sf = Math.sin(heading);
+        const cr = sf, sr = -cf;
+        const gridPt = (along, across) => ({
+            x: origin.x + cf * along + cr * across,
+            y: origin.y + sf * along + sr * across,
+            z: floorZ,
+        });
+        for (let d = 2; d <= 24; d += 2) {
+            const l = project(gridPt(d, -8));
+            const r = project(gridPt(d, 8));
+            if (l.inFront && r.inFront) {
+                arCtx.beginPath();
+                arCtx.moveTo(l.x, l.y);
+                arCtx.lineTo(r.x, r.y);
+                arCtx.stroke();
+            }
+        }
+        for (let rx = -6; rx <= 6; rx += 2) {
+            const near = project(gridPt(1.5, rx));
+            const far = project(gridPt(24, rx));
+            if (near.inFront && far.inFront) {
+                arCtx.beginPath();
+                arCtx.moveTo(near.x, near.y);
+                arCtx.lineTo(far.x, far.y);
+                arCtx.stroke();
+            }
+        }
+        arCtx.restore();
+    }
+
+    // 2. Walkable 3D floor lane & boundary rails (cyan = walk inside, red/amber rail = do not cross)
+    const ribbonHalfW = 0.56;
+    const isConnector = step.type === 'connector';
+    const isArrive = step.type === 'arrive' || step.type === 'stop';
+    const primaryRgb = isOffRoute ? '248, 113, 113' : isConnector ? '192, 132, 252' : isArrive ? '52, 211, 153' : '56, 189, 248';
+    const accentRgb = isOffRoute ? '239, 68, 68' : isConnector ? '168, 85, 247' : isArrive ? '16, 185, 129' : '20, 184, 166';
+
+    const leftEdge = [];
+    const rightEdge = [];
+    for (const pt of sampled) {
+        if (pt.dist < visitorAlong - 0.5 || pt.dist > visitorAlong + 32) continue;
+        const rx = Math.sin(pt.segHeading);
+        const ry = -Math.cos(pt.segHeading);
+        const pL = project({ x: pt.x - rx * ribbonHalfW, y: pt.y - ry * ribbonHalfW, z: floorZ });
+        const pR = project({ x: pt.x + rx * ribbonHalfW, y: pt.y + ry * ribbonHalfW, z: floorZ });
+        if (pL.inFront && pR.inFront && pL.depth <= 34 && pR.depth <= 34) {
+            leftEdge.push(pL);
+            rightEdge.push(pR);
+        }
+    }
+
+    if (leftEdge.length >= 2) {
+        arCtx.save();
+        const grad = arCtx.createLinearGradient(0, h, 0, h * 0.42);
+        grad.addColorStop(0, `rgba(${primaryRgb}, 0.30)`);
+        grad.addColorStop(0.65, `rgba(${accentRgb}, 0.18)`);
+        grad.addColorStop(1, `rgba(${primaryRgb}, 0.04)`);
+        arCtx.fillStyle = grad;
+        arCtx.beginPath();
+        arCtx.moveTo(leftEdge[0].x, leftEdge[0].y);
+        for (let i = 1; i < leftEdge.length; i++) arCtx.lineTo(leftEdge[i].x, leftEdge[i].y);
+        for (let i = rightEdge.length - 1; i >= 0; i--) arCtx.lineTo(rightEdge[i].x, rightEdge[i].y);
+        arCtx.closePath();
+        arCtx.fill();
+
+        // Left & right corridor guide rails (highlight the wrong-side rail in red if drifting off-route)
+        arCtx.strokeStyle = isOffRoute && offRouteSide > 0 ? 'rgba(248, 113, 113, 0.92)' : `rgba(${primaryRgb}, 0.65)`;
+        arCtx.lineWidth = 2.4 * dpr;
+        arCtx.beginPath();
+        arCtx.moveTo(leftEdge[0].x, leftEdge[0].y);
+        for (let i = 1; i < leftEdge.length; i++) arCtx.lineTo(leftEdge[i].x, leftEdge[i].y);
+        arCtx.stroke();
+
+        arCtx.strokeStyle = isOffRoute && offRouteSide < 0 ? 'rgba(248, 113, 113, 0.92)' : `rgba(${primaryRgb}, 0.65)`;
+        arCtx.beginPath();
+        arCtx.moveTo(rightEdge[0].x, rightEdge[0].y);
+        for (let i = 1; i < rightEdge.length; i++) arCtx.lineTo(rightEdge[i].x, rightEdge[i].y);
+        arCtx.stroke();
+        arCtx.restore();
+    }
+
+    // 3. Static world-anchored floor chevrons with a smooth FORWARD luminous pulse wave
+    //    (anchored at fixed mall distances so chevrons never jump or moonwalk as you walk!)
+    const spacing = 1.45;
+    const waveCycleM = 14;
+    const pulseFront = (sec * 5.2) % waveCycleM; // travels forward at 5.2 m/s toward destination
+    const firstStaticD = Math.max(spacing, Math.ceil((visitorAlong + 0.8) / spacing) * spacing);
+    const lastStaticD = Math.min(totalDist - 0.8, visitorAlong + 26);
+
+    for (let d = firstStaticD; d <= lastStaticD; d += spacing) {
+        const pt = interpolateSampled(sampled, d);
+        if (!pt) continue;
+
+        const fx = Math.cos(pt.segHeading), fy = Math.sin(pt.segHeading);
+        const rx = fy, ry = -fx; // exact 90-deg CW right vector in mall +X/+Y frame
+        const cw = 0.48;
+        const cl = 0.42;
+        const ct = 0.16;
+        const z = floorZ + 0.04;
+
+        const mallVerts = [
+            { x: pt.x + fx * cl, y: pt.y + fy * cl, z },
+            { x: pt.x - fx * (cl * 0.4) + rx * cw, y: pt.y - fy * (cl * 0.4) + ry * cw, z },
+            { x: pt.x - fx * (cl * 0.4 + ct) + rx * (cw * 0.72), y: pt.y - fy * (cl * 0.4 + ct) + ry * (cw * 0.72), z },
+            { x: pt.x + fx * (cl - ct * 1.45), y: pt.y + fy * (cl - ct * 1.45), z },
+            { x: pt.x - fx * (cl * 0.4 + ct) - rx * (cw * 0.72), y: pt.y - fy * (cl * 0.4 + ct) - ry * (cw * 0.72), z },
+            { x: pt.x - fx * (cl * 0.4) - rx * cw, y: pt.y - fy * (cl * 0.4) - ry * cw, z },
+        ];
+
+        const projected = mallVerts.map(project);
+        if (projected.some((p) => !p.inFront || p.depth < 0.9 || p.depth > 28)) continue;
+
+        // Forward-traveling Gaussian luminous surge along static chevrons (feet -> destination)
+        const relAlong = (d - visitorAlong) % waveCycleM;
+        let deltaWave = relAlong - pulseFront;
+        if (deltaWave > waveCycleM / 2) deltaWave -= waveCycleM;
+        if (deltaWave < -waveCycleM / 2) deltaWave += waveCycleM;
+        const surge = Math.exp(-(deltaWave * deltaWave) / 4.2);
+
+        const avgDepth = projected[0].depth;
+        const nearFade = Math.min(1, Math.max(0.25, (avgDepth - 0.8) / 1.4));
+        const farFade = Math.max(0.16, Math.min(1, 1.15 - avgDepth / 26));
+        const alpha = (0.34 + 0.64 * surge) * nearFade * farFade;
+
+        arCtx.save();
+        arCtx.shadowColor = surge > 0.45 ? 'rgba(224, 242, 254, 0.95)' : `rgba(${primaryRgb}, 0.8)`;
+        arCtx.shadowBlur = (10 + 14 * surge) * dpr;
+        arCtx.fillStyle = surge > 0.65
+            ? `rgba(224, 242, 254, ${Math.min(0.98, alpha + 0.18).toFixed(3)})`
+            : `rgba(${primaryRgb}, ${alpha.toFixed(3)})`;
+        arCtx.beginPath();
+        arCtx.moveTo(projected[0].x, projected[0].y);
+        for (let i = 1; i < projected.length; i++) arCtx.lineTo(projected[i].x, projected[i].y);
+        arCtx.closePath();
+        arCtx.fill();
+
+        arCtx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.85).toFixed(3)})`;
+        arCtx.lineWidth = (1.3 + 0.9 * surge) * dpr;
+        arCtx.stroke();
+        arCtx.restore();
+    }
+
+    // 4. STATIC 3D Destination Beacon anchored permanently at the exact route ending point
+    //    (Reserved FIRST so no other shop sign, facility, or ad can ever cover the selected destination!)
+    const reservedBoxes = [];
+    if (goalOnFloor) {
+        const goalDist = Math.hypot(goalOnFloor.x - origin.x, goalOnFloor.y - origin.y);
+        const base = project({ x: goalOnFloor.x, y: goalOnFloor.y, z: floorZ });
+        const floatZ = floorZ + 1.65 + Math.sin(sec * 2.6) * 0.10;
+        const head = project({ x: goalOnFloor.x, y: goalOnFloor.y, z: floatZ });
+
+        if (base.inFront && head.inFront && base.depth >= 0.7 && base.depth <= 90) {
+            arCtx.save();
+            const endRgb = '16, 185, 129';
+            const pulse = 1 + 0.22 * Math.sin(sec * 3.4);
+            const rOuter = Math.max(12 * dpr, Math.min(54 * dpr, 0.65 * base.scale * pulse));
+
+            arCtx.strokeStyle = `rgba(${endRgb}, 0.92)`;
+            arCtx.lineWidth = 2.6 * dpr;
+            arCtx.beginPath();
+            arCtx.ellipse(base.x, base.y, rOuter, rOuter * 0.34, 0, 0, Math.PI * 2);
+            arCtx.stroke();
+
+            arCtx.fillStyle = `rgba(${endRgb}, 0.28)`;
+            arCtx.beginPath();
+            arCtx.ellipse(base.x, base.y, rOuter * 0.58, rOuter * 0.2, 0, 0, Math.PI * 2);
+            arCtx.fill();
+
+            const beamGrad = arCtx.createLinearGradient(base.x, base.y, head.x, head.y);
+            beamGrad.addColorStop(0, `rgba(${endRgb}, 0.85)`);
+            beamGrad.addColorStop(1, `rgba(${endRgb}, 0.14)`);
+            arCtx.strokeStyle = beamGrad;
+            arCtx.lineWidth = 3 * dpr;
+            arCtx.beginPath();
+            arCtx.moveTo(base.x, base.y);
+            arCtx.lineTo(head.x, head.y);
+            arCtx.stroke();
+
+            const pinR = Math.max(15 * dpr, Math.min(30 * dpr, 0.42 * head.scale));
+            arCtx.shadowColor = `rgba(${endRgb}, 0.92)`;
+            arCtx.shadowBlur = 18 * dpr;
+            arCtx.fillStyle = '#10b981';
+            arCtx.beginPath();
+            arCtx.arc(head.x, head.y, pinR, 0, Math.PI * 2);
+            arCtx.fill();
+            arCtx.strokeStyle = '#ffffff';
+            arCtx.lineWidth = 2.4 * dpr;
+            arCtx.stroke();
+
+            arCtx.shadowBlur = 0;
+            arCtx.fillStyle = '#ffffff';
+            arCtx.font = `800 ${Math.round(pinR * 1.05)}px system-ui, sans-serif`;
+            arCtx.textAlign = 'center';
+            arCtx.textBaseline = 'middle';
+            arCtx.fillText('◎', head.x, head.y + dpr * 0.5);
+
+            const chipText = `${state.destination} · ${Math.max(1, Math.round(goalDist))} m`;
+            arCtx.font = `750 ${Math.round(12 * dpr)}px system-ui, "Noto Sans", "Noto Sans Bengali", sans-serif`;
+            const tw = arCtx.measureText(chipText).width;
+            const pw = tw + 20 * dpr;
+            const ph = 26 * dpr;
+            const px = Math.max(12 * dpr, Math.min(w - pw - 12 * dpr, head.x - pw / 2));
+            const py = Math.max(h * 0.24, head.y - pinR - ph - 8 * dpr);
+            arCtx.fillStyle = 'rgba(6, 24, 20, 0.88)';
+            arCtx.strokeStyle = 'rgba(52, 211, 153, 0.9)';
+            arCtx.lineWidth = 1.6 * dpr;
+            drawRoundedPill(arCtx, px, py, pw, ph, 13 * dpr);
+            arCtx.fill();
+            arCtx.stroke();
+            arCtx.fillStyle = '#ecfdf5';
+            arCtx.fillText(chipText, px + pw / 2, py + ph / 2 + dpr * 0.5);
+            arCtx.restore();
+
+            // Reserve destination chip + pin area so no other sign ever covers the destination
+            reservedBoxes.push(
+                { x: px, y: py, w: pw, h: ph },
+                { x: head.x - pinR - 4 * dpr, y: head.y - pinR - 4 * dpr, w: (pinR + 4 * dpr) * 2, h: (pinR + 4 * dpr) * 2 }
+            );
+        }
+    }
+
+    // 5. Floating 3D Advertisements & Shop Signs restricted to active corridor segment (destination priority!)
+    const placedBoxes = renderArAnnotations(floor, floorZ, origin, project, w, h, dpr, sec, pathSource, visitorAlong, reservedBoxes);
+
+    // 6. Floating nearby mall shop & facility AR landmark pills (never cover destination or instructions)
+    renderNearbyArTags(floor, floorZ, origin, project, w, h, dpr, placedBoxes);
+
+    // 7. Keep 2D mini-map live position + live 360-degree heading cone synced (~20fps)
+    if (timeMs - state.sensor.lastMiniMapMs >= 50) {
+        state.sensor.lastMiniMapMs = timeMs;
+        renderMiniMap(slice, liveYaw);
+    }
+}
+
+function getCachedImage(url) {
+    if (!url) return null;
+    const existing = state.imageCache.get(url);
+    if (existing) return existing.loaded ? existing.img : null;
+    const img = new Image();
+    const entry = { img, loaded: false };
+    state.imageCache.set(url, entry);
+    img.onload = () => { entry.loaded = true; };
+    img.src = url;
+    return null;
+}
+
+function truncateText(ctx, text, maxWidth) {
+    if (!text) return '';
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    let out = text;
+    while (out.length > 1 && ctx.measureText(out + '…').width > maxWidth) {
+        out = out.slice(0, -1);
+    }
+    return out + '…';
+}
+
+function renderArAnnotations(floor, floorZ, origin, project, w, h, dpr, sec, corridorPts = [], visitorAlong = 0, reservedBoxes = []) {
+    const filtered = M.filterCorridorAnnotations(state.annotations, {
+        floor,
+        origin,
+        corridorPts,
+        visitorAlong,
+        destinationUnit: destinationUnitCode(),
+        destinationName: state.destination,
+        maxLateralM: 7.5,
+        maxForwardM: 32,
+    });
+    const items = [];
+    for (const entry of filtered) {
+        const { ann, dist } = entry;
+        const lift = Math.max(1.3, Math.min(2.6, Number(ann.lift_m ?? 1.5)));
+        const projHead = project({ x: ann.position.x, y: ann.position.y, z: floorZ + lift });
+        const projBase = project({ x: ann.position.x, y: ann.position.y, z: floorZ });
+        if (!projHead.inFront) continue;
+        const angleOff = Math.atan2(Math.abs(projHead.right), projHead.depth);
+        if ((state.sensor.active || Boolean(state.xr.session)) && angleOff > 1.28) continue;
+        items.push({ ann, dist, projHead, projBase });
+    }
+
+    const placedBoxes = [...reservedBoxes];
+    const renderedIds = [];
+    const safeTop = h * 0.28;
+    const safeBottom = h * 0.72;
+    const maxCardW = Math.min(w * 0.42, 182 * dpr);
+
+    for (let idx = 0; idx < items.length && renderedIds.length < 3; idx++) {
+        const { ann, dist, projHead, projBase } = items[idx];
+        const isAd = ann.kind === 'advertisement';
+        const img = getCachedImage(ann.image);
+        const bob = Math.sin(sec * 2.2 + idx * 1.4) * 4 * dpr;
+
+        const hasThumb = Boolean(img);
+        const pad = 8 * dpr;
+        const thumbSize = hasThumb ? 34 * dpr : 0;
+        const badgeText = isAd ? 'AD' : (ann.unit_code || 'SHOP');
+        const distText = `${Math.max(1, Math.round(dist))} m`;
+        const onScreen = projHead.inFront && projHead.x >= w * 0.08 && projHead.x <= w * 0.92;
+        const sideDir = onScreen ? '' : (projHead.right < 0 ? '← ' : ' →');
+        const metaLine = sideDir === '← ' ? `← ${distText}` : sideDir === ' →' ? `${distText} →` : distText;
+
+        arCtx.save();
+        arCtx.font = `750 ${Math.round(12 * dpr)}px system-ui, "Noto Sans", "Noto Sans Bengali", sans-serif`;
+        const titleW = arCtx.measureText(ann.text || '').width;
+        arCtx.font = `500 ${Math.round(10 * dpr)}px system-ui, "Noto Sans", "Noto Sans Bengali", sans-serif`;
+        const subText = ann.subtitle || ann.shop_name || '';
+        const subW = subText ? arCtx.measureText(subText).width : 0;
+
+        const textColW = Math.min(maxCardW - pad * 2 - (hasThumb ? thumbSize + 8 * dpr : 0), Math.max(82 * dpr, titleW, subW));
+        const cardW = pad * 2 + (hasThumb ? thumbSize + 8 * dpr : 0) + textColW;
+        const cardH = (subText ? 50 : 40) * dpr;
+
+        let cx;
+        let cy;
+        if (onScreen) {
+            cx = projHead.x;
+            cy = Math.max(safeTop + cardH / 2, Math.min(safeBottom - cardH / 2, projHead.y + bob));
+        } else {
+            const onRight = projHead.right >= 0;
+            cx = onRight ? w - cardW / 2 - 10 * dpr : cardW / 2 + 10 * dpr;
+            cy = safeTop + cardH / 2 + (idx % 2) * (cardH + 12 * dpr) + bob;
+        }
+
+        let px = Math.max(10 * dpr, Math.min(w - cardW - 10 * dpr, cx - cardW / 2));
+        let py = Math.max(safeTop, Math.min(safeBottom - cardH, cy - cardH / 2));
+
+        let fits = true;
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const hit = placedBoxes.some(
+                (b) => !(px + cardW + 8 * dpr < b.x || px > b.x + b.w + 8 * dpr || py + cardH + 8 * dpr < b.y || py > b.y + b.h + 8 * dpr)
+            );
+            if (!hit) break;
+            py += cardH + 10 * dpr;
+            if (py + cardH > safeBottom) {
+                fits = false;
+                break;
+            }
+        }
+        if (!fits) {
+            arCtx.restore();
+            continue;
+        }
+        placedBoxes.push({ x: px, y: py, w: cardW, h: cardH });
+        renderedIds.push(ann.id);
+
+        const accentHex = isAd ? '#fbbf24' : '#34d399';
+        const glowRgba = isAd ? 'rgba(251, 191, 36, 0.42)' : 'rgba(52, 211, 153, 0.38)';
+
+        // Draw glowing 3D anchor stem down to the exact physical mall floor point
+        if (projBase.inFront && onScreen && projBase.y > py + cardH && projBase.y < h * 0.88) {
+            const stemX = Math.max(px + 14 * dpr, Math.min(px + cardW - 14 * dpr, projBase.x));
+            const stemGrad = arCtx.createLinearGradient(stemX, py + cardH, projBase.x, projBase.y);
+            stemGrad.addColorStop(0, accentHex);
+            stemGrad.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
+            arCtx.strokeStyle = stemGrad;
+            arCtx.lineWidth = 2 * dpr;
+            arCtx.beginPath();
+            arCtx.moveTo(stemX, py + cardH);
+            arCtx.lineTo(projBase.x, projBase.y);
+            arCtx.stroke();
+
+            arCtx.fillStyle = accentHex;
+            arCtx.beginPath();
+            arCtx.arc(projBase.x, projBase.y, 4.5 * dpr, 0, Math.PI * 2);
+            arCtx.fill();
+        }
+
+        // Glassmorphic AR Billboard Card
+        arCtx.shadowColor = glowRgba;
+        arCtx.shadowBlur = 14 * dpr;
+        arCtx.fillStyle = isAd ? 'rgba(20, 18, 34, 0.86)' : 'rgba(9, 24, 34, 0.84)';
+        arCtx.strokeStyle = accentHex;
+        arCtx.lineWidth = 1.6 * dpr;
+        drawRoundedPill(arCtx, px, py, cardW, cardH, 12 * dpr);
+        arCtx.fill();
+        arCtx.stroke();
+        arCtx.shadowBlur = 0;
+
+        arCtx.fillStyle = ann.background && ann.background !== '#ffffff' ? ann.background : accentHex;
+        drawRoundedPill(arCtx, px + 3 * dpr, py + 7 * dpr, 3.5 * dpr, cardH - 14 * dpr, 2 * dpr);
+        arCtx.fill();
+
+        let textX = px + pad + 3 * dpr;
+        if (hasThumb) {
+            arCtx.save();
+            drawRoundedPill(arCtx, textX, py + (cardH - thumbSize) / 2, thumbSize, thumbSize, 8 * dpr);
+            arCtx.clip();
+            arCtx.drawImage(img, textX, py + (cardH - thumbSize) / 2, thumbSize, thumbSize);
+            arCtx.restore();
+            textX += thumbSize + 8 * dpr;
+        }
+
+        const badgeY = py + 7 * dpr;
+        arCtx.font = `800 ${Math.round(9 * dpr)}px system-ui, sans-serif`;
+        const bw = arCtx.measureText(badgeText).width + 10 * dpr;
+        const bh = 14 * dpr;
+        arCtx.fillStyle = accentHex;
+        drawRoundedPill(arCtx, textX, badgeY, bw, bh, 7 * dpr);
+        arCtx.fill();
+        arCtx.fillStyle = '#07111e';
+        arCtx.textAlign = 'center';
+        arCtx.textBaseline = 'middle';
+        arCtx.fillText(badgeText, textX + bw / 2, badgeY + bh / 2 + 0.5 * dpr);
+
+        arCtx.fillStyle = '#cbd5e1';
+        arCtx.font = `700 ${Math.round(9.5 * dpr)}px system-ui, sans-serif`;
+        arCtx.textAlign = 'left';
+        arCtx.fillText(metaLine, textX + bw + 6 * dpr, badgeY + bh / 2 + 0.5 * dpr);
+
+        arCtx.fillStyle = '#ffffff';
+        arCtx.font = `750 ${Math.round(12 * dpr)}px system-ui, "Noto Sans", "Noto Sans Bengali", sans-serif`;
+        arCtx.textBaseline = 'top';
+        arCtx.fillText(truncateText(arCtx, ann.text || '', textColW - 2 * dpr), textX, badgeY + bh + 3 * dpr);
+
+        if (subText) {
+            arCtx.fillStyle = isAd ? '#fde68a' : '#a7f3d0';
+            arCtx.font = `500 ${Math.round(10 * dpr)}px system-ui, "Noto Sans", "Noto Sans Bengali", sans-serif`;
+            arCtx.fillText(truncateText(arCtx, subText, textColW - 2 * dpr), textX, badgeY + bh + 17 * dpr);
+        }
+
+        arCtx.restore();
+    }
+
+    state.visibleArAnnotations = renderedIds;
+    return placedBoxes;
+}
+
+function interpolateSampled(sampled, dist) {
+    if (!sampled.length) return null;
+    for (let i = 0; i + 1 < sampled.length; i++) {
+        const a = sampled[i];
+        const b = sampled[i + 1];
+        if (dist >= a.dist && dist <= b.dist) {
+            const span = b.dist - a.dist;
+            const frac = span > 1e-6 ? (dist - a.dist) / span : 0;
+            return {
+                x: a.x + (b.x - a.x) * frac,
+                y: a.y + (b.y - a.y) * frac,
+                segHeading: a.segHeading,
+            };
+        }
+    }
+    return sampled[sampled.length - 1];
+}
+
+function renderNearbyArTags(floor, floorZ, origin, project, w, h, dpr, existingBoxes = []) {
+    const labels = state.data?.labels || {};
+    const candidates = [];
+    for (const node of state.data?.nodes || []) {
+        if (node.floor !== floor) continue;
+        const name = labels[node.code];
+        if (!name || name === state.destination) continue;
+        const dist = Math.hypot(node.x - origin.x, node.y - origin.y);
+        if (dist < 2.5 || dist > 26) continue;
+        const p = project({ x: node.x, y: node.y, z: floorZ + 1.8 });
+        if (!p.inFront || p.depth < 2.5 || p.depth > 26 || p.x < w * 0.08 || p.x > w * 0.92) continue;
+        candidates.push({ name, dist: Math.round(dist), p, type: node.type });
+    }
+    candidates.sort((a, b) => a.dist - b.dist);
+
+    const placedBoxes = [...existingBoxes];
+    let drawn = 0;
+    for (const item of candidates) {
+        if (drawn >= 2) break;
+        const p = item.p;
+        if (p.y < h * 0.30 || p.y > h * 0.68) continue;
+
+        const text = `${item.name} · ${item.dist} m`;
+        arCtx.save();
+        arCtx.font = `650 ${Math.round(11 * dpr)}px system-ui, "Noto Sans", "Noto Sans Bengali", sans-serif`;
+        const tw = arCtx.measureText(text).width;
+        const pw = tw + 18 * dpr;
+        const ph = 24 * dpr;
+        const px = Math.max(10 * dpr, Math.min(w - pw - 10 * dpr, p.x - pw / 2));
+        const py = p.y - ph / 2;
+
+        const overlaps = placedBoxes.some(
+            (b) => !(px + pw + 8 * dpr < b.x || px > b.x + b.w + 8 * dpr || py + ph + 6 * dpr < b.y || py > b.y + b.h + 6 * dpr)
+        );
+        if (overlaps) {
+            arCtx.restore();
+            continue;
+        }
+        placedBoxes.push({ x: px, y: py, w: pw, h: ph });
+
+        arCtx.fillStyle = 'rgba(9, 20, 34, 0.76)';
+        arCtx.strokeStyle = item.type === 'facility' ? 'rgba(251, 146, 60, 0.7)' : 'rgba(52, 211, 153, 0.7)';
+        arCtx.lineWidth = 1.25 * dpr;
+        drawRoundedPill(arCtx, px, py, pw, ph, 12 * dpr);
+        arCtx.fill();
+        arCtx.stroke();
+
+        arCtx.fillStyle = '#f1f5f9';
+        arCtx.textAlign = 'center';
+        arCtx.textBaseline = 'middle';
+        arCtx.fillText(text, px + pw / 2, py + ph / 2 + dpr * 0.5);
+        arCtx.restore();
+        drawn++;
+    }
+}
+
+// ---- live 2D corner mini-map radar ---------------------------------------------
+
+function renderMiniMap(sliceArg = null, liveYawArg = null) {
+    const canvas = $('minimap');
+    const wrap = $('minimap-wrap');
+    if (!canvas || !wrap) return;
+    const slice = sliceArg || activeFloorSlice();
+    if (!slice || !state.route?.path?.length) {
+        wrap.hidden = true;
+        return;
+    }
+
+    wrap.hidden = false;
+    $('minimap-floor').textContent = slice.floor;
+
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const floorPath = state.route.path.filter((p) => p.floor_code === slice.floor);
+    const pts = floorPath.map((p) => p.position);
+    if (!pts.length) return;
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const p of pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+    }
+    if (slice.origin) {
+        minX = Math.min(minX, slice.origin.x);
+        maxX = Math.max(maxX, slice.origin.x);
+        minY = Math.min(minY, slice.origin.y);
+        maxY = Math.max(maxY, slice.origin.y);
+    }
+    const pad = Math.max(4, Math.max(maxX - minX, maxY - minY) * 0.25);
+    minX -= pad; maxX += pad; minY -= pad; maxY += pad;
+    const span = Math.max(6, maxX - minX, maxY - minY);
+    const cxWorld = (minX + maxX) / 2;
+    const cyWorld = (minY + maxY) / 2;
+    const scale = (w * 0.78) / span;
+    const toPx = (x, y) => [w / 2 + (x - cxWorld) * scale, h / 2 - (y - cyWorld) * scale];
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    for (const [aCode, bCode, edgeFloor] of state.data?.edges || []) {
+        if (edgeFloor !== slice.floor) continue;
+        const a = state.nodes.get(aCode);
+        const b = state.nodes.get(bCode);
+        if (!a || !b) continue;
+        const [ax, ay] = toPx(a.x, a.y);
+        const [bx, by] = toPx(b.x, b.y);
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+    }
+
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 5;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    floorPath.forEach((p, idx) => {
+        const [px, py] = toPx(p.position.x, p.position.y);
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+
+    for (const ann of state.annotations) {
+        if (ann.floor_code !== slice.floor || !ann.position) continue;
+        const [ax, ay] = toPx(ann.position.x, ann.position.y);
+        ctx.fillStyle = ann.kind === 'advertisement' ? '#fbbf24' : '#34d399';
+        ctx.beginPath();
+        ctx.arc(ax, ay, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Static destination pin (emerald/rose target)
+    const endPt = floorPath[floorPath.length - 1].position;
+    const [ex, ey] = toPx(endPt.x, endPt.y);
+    ctx.fillStyle = '#10b981';
+    ctx.beginPath();
+    ctx.arc(ex, ey, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Live visitor dot + LIVE 360-degree facing cone (tracks real phone rotation!)
+    const coneYaw = liveYawArg !== null ? liveYawArg : slice.heading;
+    const [ux, uy] = toPx(slice.origin.x, slice.origin.y);
+    ctx.save();
+    ctx.translate(ux, uy);
+    ctx.rotate(-coneYaw);
+    const cone = ctx.createRadialGradient(0, 0, 2, 0, 0, 30);
+    cone.addColorStop(0, 'rgba(56, 189, 248, 0.72)');
+    cone.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = cone;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 30, -0.55, 0.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(ux, uy, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+}
+
+function startArLoop() {
+    if (state.rafId !== null) return;
+    const tick = (now) => {
+        if (!state.xr.session) {
+            renderArScene(now, null);
+        }
+        state.rafId = requestAnimationFrame(tick);
+    };
+    state.rafId = requestAnimationFrame(tick);
+}
+
+// ---- Chrome WebXR 6-DoF ARCore SLAM (zero paid SDK!) ---------------------------
+
+async function checkXrSupport() {
+    if (PREVIEW || typeof navigator === 'undefined' || !navigator.xr?.isSessionSupported) return;
+    try {
+        const ok = await navigator.xr.isSessionSupported('immersive-ar');
+        state.xr.supported = Boolean(ok);
+        const btn = $('xr-btn');
+        if (btn && ok) btn.hidden = false;
+    } catch {
+        state.xr.supported = false;
+    }
+}
+
+function updateLiveNavigationFromMallPos(mallPos) {
+    if (!state.route?.path?.length || !state.lengths?.length || !state.starts?.length) return;
+    const currentStep = state.steps[state.stepIndex];
+    const floor = currentStep?.floor_code || state.route.path[0].floor_code;
+    const loc = M.locateOnRoute(state.route.path, state.lengths, floor, mallPos);
+    if (!loc) return;
+
+    const totalLen = state.lengths[state.lengths.length - 1] || 0;
+    const remaining = Math.max(0, Math.round(totalLen - loc.along));
+    const nextInfo = M.nextStep(state.starts, loc.along);
+
+    // Dynamically advance step card when walking reaches a new step, floor transition, or arrival
+    if (remaining <= 2.0 && state.stepIndex < state.steps.length - 1) {
+        state.stepIndex = state.steps.length - 1;
+        renderStep();
+        if (state.xr.session) setPhase('arrived');
+        return;
+    }
+    if (nextInfo && nextInfo.number !== state.stepIndex && nextInfo.number > state.stepIndex) {
+        const nextStepObj = state.steps[nextInfo.number];
+        const afterNext = state.steps[nextInfo.number + 1];
+        if (state.xr.session && nextStepObj?.type === 'connector' && afterNext?.floor_code && afterNext.floor_code !== floor) {
+            state.stepIndex = nextInfo.number;
+            state.pendingFloor = afterNext.floor_code;
+            renderStep();
+            setPhase('floor_change', { nextFloor: afterNext.floor_code });
+            return;
+        }
+        state.stepIndex = nextInfo.number;
+        renderStep();
+        if (state.xr.session && (nextStepObj?.type === 'arrive' || nextStepObj?.type === 'stop')) {
+            setPhase('arrived');
+        }
+        return;
+    }
+
+    // Smoothly update remaining distance readout live as you walk
+    if (currentStep) {
+        const floorLabel = currentStep.floor_code ? floorName(currentStep.floor_code) : '';
+        $('meta').textContent = t('stepMeta', {
+            metres: `${remaining} m`,
+            floor: floorLabel,
+            current: state.stepIndex + 1,
+            total: state.steps.length,
+        });
+        if (totalLen > 0) {
+            const pct = Math.max(5, Math.min(100, Math.round((loc.along / totalLen) * 100)));
+            $('progress-fill').style.width = `${pct}%`;
+        }
+    }
+}
+
+function clearXrDomBillboards() {
+    const host = $('ar-billboards');
+    if (host) host.innerHTML = '';
+    state.xr.domNodes.clear();
+    state.xr.goalChip = null;
+}
+
+function buildSampledFloorPath(slice) {
+    const pathSource = slice.fullFloorPts.length >= 2 ? slice.fullFloorPts : slice.forwardPts;
+    const sampled = [];
+    let totalDist = 0;
+    for (let i = 0; i + 1 < pathSource.length; i++) {
+        const a = pathSource[i];
+        const b = pathSource[i + 1];
+        const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+        if (segLen < 0.05) continue;
+        const count = Math.max(1, Math.ceil(segLen / 0.55));
+        const segHeading = Math.atan2(b.y - a.y, b.x - a.x);
+        for (let k = 0; k < count; k++) {
+            const frac = k / count;
+            sampled.push({
+                x: a.x + (b.x - a.x) * frac,
+                y: a.y + (b.y - a.y) * frac,
+                dist: totalDist + segLen * frac,
+                segHeading,
+            });
+        }
+        totalDist += segLen;
+    }
+    const lastPathPt = pathSource[pathSource.length - 1];
+    if (lastPathPt) {
+        const prevH = sampled.length ? sampled[sampled.length - 1].segHeading : slice.heading;
+        sampled.push({ x: lastPathPt.x, y: lastPathPt.y, dist: totalDist, segHeading: prevH });
+    }
+    let visitorAlong = 0;
+    let bestSq = Infinity;
+    for (const pt of sampled) {
+        const sq = (pt.x - slice.origin.x) ** 2 + (pt.y - slice.origin.y) ** 2;
+        if (sq < bestSq) {
+            bestSq = sq;
+            visitorAlong = pt.dist;
+        }
+    }
+    return { sampled, totalDist, visitorAlong };
+}
+
+function syncXrDomBillboards(view, slice, floorAnns) {
+    const host = $('ar-billboards');
+    if (!host || !state.xr.frame) return;
+    const w = window.innerWidth || 400;
+    const h = window.innerHeight || 800;
+    const project = (pt) => M.projectMallViaXr(pt, state.xr.frame, view.projectionMatrix, view.transform.inverse.matrix, w, h);
+
+    const placed = [];
+
+    // 1. Static destination label chip ALWAYS has top priority (placed & reserved first!)
+    if (slice.goalOnFloor) {
+        if (!state.xr.goalChip) {
+            const chip = document.createElement('div');
+            chip.className = 'ar-goal-chip';
+            host.appendChild(chip);
+            state.xr.goalChip = chip;
+        }
+        const chip = state.xr.goalChip;
+        const p = project({ x: slice.goalOnFloor.x, y: slice.goalOnFloor.y, z: slice.floorZ + 2.35 });
+        if (p.inFront && p.depth >= 0.7 && p.depth <= 90 && p.x > -80 && p.x < w + 80) {
+            const goalDist = Math.max(1, Math.round(Math.hypot(slice.goalOnFloor.x - slice.origin.x, slice.goalOnFloor.y - slice.origin.y)));
+            chip.textContent = `◎ ${state.destination} · ${goalDist} m`;
+            const px = Math.max(12, Math.min(w - 190, p.x - 90));
+            const py = Math.max(h * 0.24, Math.min(h * 0.72, p.y - 14));
+            chip.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+            chip.hidden = false;
+            placed.push({ x: px, y: py, w: 185, h: 32 });
+        } else {
+            chip.hidden = true;
+        }
+    }
+
+    // 2. Native HTML billboards for corridor-filtered Advertisements & Shop Signs (destination priority!)
+    const activeIds = new Set();
+    let shownCount = 0;
+    for (const ann of floorAnns) {
+        if (shownCount >= 3) break;
+        const dist = Math.hypot(ann.position.x - slice.origin.x, ann.position.y - slice.origin.y);
+        const lift = Math.max(1.3, Math.min(2.6, Number(ann.lift_m ?? 1.5)));
+        const p = project({ x: ann.position.x, y: ann.position.y, z: slice.floorZ + lift + 0.25 });
+        const angleOff = Math.atan2(Math.abs(p.right), p.depth);
+        if (!p.inFront || angleOff > 1.22) continue;
+
+        let el = state.xr.domNodes.get(ann.id);
+        if (!el) {
+            el = document.createElement('div');
+            el.className = `ar-billboard${ann.kind === 'advertisement' ? ' is-ad' : ''}`;
+            if (ann.image) {
+                const img = document.createElement('img');
+                img.src = ann.image;
+                img.alt = '';
+                el.appendChild(img);
+            }
+            const body = document.createElement('div');
+            body.className = 'ar-bb-body';
+            const meta = document.createElement('div');
+            meta.className = 'ar-bb-meta';
+            const badge = document.createElement('span');
+            badge.className = 'ar-bb-badge';
+            badge.textContent = ann.kind === 'advertisement' ? 'AD' : (ann.unit_code || 'SHOP');
+            const distEl = document.createElement('span');
+            distEl.className = 'ar-bb-dist';
+            meta.append(badge, distEl);
+            const title = document.createElement('div');
+            title.className = 'ar-bb-title';
+            title.textContent = ann.text || '';
+            body.append(meta, title);
+            const subText = ann.subtitle || ann.shop_name || '';
+            if (subText) {
+                const sub = document.createElement('div');
+                sub.className = 'ar-bb-sub';
+                sub.textContent = subText;
+                body.appendChild(sub);
+            }
+            el.appendChild(body);
+            host.appendChild(el);
+            state.xr.domNodes.set(ann.id, el);
+        }
+
+        const cardW = 186;
+        const cardH = 54;
+        let px = Math.max(10, Math.min(w - cardW - 10, p.x - cardW / 2));
+        let py = Math.max(h * 0.28, Math.min(h * 0.70 - cardH, p.y - cardH / 2));
+        let fits = true;
+        for (let k = 0; k < 4; k++) {
+            const hit = placed.some((b) => !(px + cardW + 8 < b.x || px > b.x + b.w + 8 || py + cardH + 8 < b.y || py > b.y + b.h + 8));
+            if (!hit) break;
+            py += cardH + 10;
+            if (py + cardH > h * 0.72) {
+                fits = false;
+                break;
+            }
+        }
+        if (!fits) continue;
+        placed.push({ x: px, y: py, w: cardW, h: cardH });
+        const distSpan = el.querySelector('.ar-bb-dist');
+        if (distSpan) distSpan.textContent = `${Math.max(1, Math.round(dist))} m`;
+        el.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+        el.hidden = false;
+        activeIds.add(ann.id);
+        shownCount++;
+    }
+
+    for (const [id, el] of state.xr.domNodes.entries()) {
+        if (!activeIds.has(id)) el.hidden = true;
+    }
+    state.visibleArAnnotations = [...activeIds];
+}
+
+function handleXrCodes(codes, snapshot) {
+    if (!codes?.length) return false;
+    let sawForeign = false;
+    for (const item of codes) {
+        const slug = M.slugFromCode(item.text);
+        const code = slug ? state.codesBySlug.get(slug) : null;
+        if (!code || !code.qr) {
+            sawForeign = true;
+            continue;
+        }
+        const fit = M.estimateCodePose(item.corners, snapshot.projection, snapshot.transform, code.qr.width || 0.18);
+        if (!fit || fit.error > 0.045 || fit.distance < 0.2 || fit.distance > 4.5) continue;
+
+        if (state.xr.sightingSlug !== code.slug) {
+            state.xr.sightingSlug = code.slug;
+            state.xr.sightings = [];
+        }
+        state.xr.sightings.push({ centre: fit.centre, heading: fit.heading });
+        if (state.xr.sightings.length > 3) state.xr.sightings.shift();
+
+        const avg = M.averagePose(state.xr.sightings);
+        const enough = state.xr.sightings.length >= 3 || (state.xr.sightings.length >= 2 && avg.spreadDeg < 10);
+        if (!enough) {
+            if (state.phase === 'aligning') {
+                setPhase('aligning', {
+                    hint: t('alignHoldStill', { code: code.checkpoint_code, count: state.xr.sightings.length }),
+                });
+            }
+            return true;
+        }
+
+        // Physical alignment locked to surveyed QR checkpoint position & wall heading!
+        state.xr.frame = M.alignAt(avg.centre, avg.heading, code.qr);
+        state.xr.alignedCode = code.checkpoint_code;
+        state.xr.floorLocked = false;
+        state.xr.sightings = [];
+        state.confirmedFloor = code.floor_code;
+        state.pendingFloor = null;
+
+        const place = `checkpoint:${code.slug}`;
+        if (state.from !== place) {
+            state.from = place;
+            const select = $('from-select');
+            if (select && [...select.options].some((o) => o.value === place)) select.value = place;
+            loadRoute(place);
+        }
+        setPhase('guiding');
+        toast(t('alignedMsg', { code: code.checkpoint_code }));
+        return true;
+    }
+    if (sawForeign && state.phase === 'aligning') {
+        toast(t('qrNotOnMap'));
+    }
+    return false;
+}
+
+function touchAlignCheckpoint() {
+    const cp = activeCheckpoint();
+    if (!cp?.qr) {
+        quickAlignCorridor();
+        return;
+    }
+    if (state.xr.session && state.xr.lastCamMat) {
+        const m = state.xr.lastCamMat;
+        const eye = [m[12], m[13], m[14]];
+        const fwd = [-m[8], -m[9], -m[10]];
+        const aligned = M.alignByTouch(eye, fwd, cp.qr);
+        if (!aligned) {
+            toast(t('touchAlignFlat'));
+            return;
+        }
+        state.xr.frame = aligned;
+        state.xr.alignedCode = cp.checkpoint_code;
+        state.xr.floorLocked = false;
+        state.confirmedFloor = cp.floor_code;
+        state.pendingFloor = null;
+        setPhase('guiding');
+        toast(t('alignedMsg', { code: cp.checkpoint_code }));
+        return;
+    }
+    // Non-WebXR sensor fallback: align to checkpoint's known wall heading
+    if (state.sensor.smoothBasis) {
+        const faceRad = ((Number(cp.qr.yaw) || 0) * Math.PI) / 180 + Math.PI;
+        state.sensor.mallOffset = M.wrapAngle(faceRad - state.sensor.smoothBasis.yaw);
+    }
+    state.confirmedFloor = cp.floor_code;
+    state.pendingFloor = null;
+    setPhase('guiding');
+    toast(t('alignedMsg', { code: cp.checkpoint_code }));
+}
+
+function quickAlignCorridor() {
+    const slice = activeFloorSlice();
+    if (state.xr.session && state.xr.lastCamMat && slice) {
+        state.xr.frame = M.alignFromPose(
+            state.xr.lastCamMat,
+            { x: slice.origin.x, y: slice.origin.y, z: slice.floorZ },
+            slice.heading,
+            1.50
+        );
+        state.xr.alignedCode = null;
+        state.xr.floorLocked = false;
+        state.confirmedFloor = slice.floor;
+        state.pendingFloor = null;
+        setPhase('guiding');
+        toast(t('alignedCorridorMsg'));
+        return;
+    }
+    if (slice && state.sensor.smoothBasis) {
+        state.sensor.mallOffset = M.wrapAngle(slice.heading - state.sensor.smoothBasis.yaw);
+    }
+    if (slice) state.confirmedFloor = slice.floor;
+    state.pendingFloor = null;
+    setPhase('guiding');
+    toast(t('alignedCorridorMsg'));
+}
+
+function confirmFloorTransition() {
+    const targetFloor = state.pendingFloor;
+    state.xr.frame = null;
+    state.xr.alignedCode = null;
+    state.xr.sightings = [];
+    state.xr.floorLocked = false;
+    if (targetFloor) {
+        state.confirmedFloor = targetFloor;
+        const nextIdx = state.steps.findIndex((s, i) => i > state.stepIndex && s.floor_code === targetFloor);
+        if (nextIdx >= 0) {
+            state.stepIndex = nextIdx;
+            renderStep();
+        }
+    }
+    setPhase('aligning');
+}
+
+async function startXrSession() {
+    if (!navigator.xr) return;
+    if (state.xr.session) {
+        await stopXrSession();
+        return;
+    }
+    setPhase('starting');
+    try {
+        stopCamera(); // Release getUserMedia synchronously before ARCore takes camera
+        const overlayRoot = $('xr-overlay') || document.body;
+        const session = await navigator.xr.requestSession('immersive-ar', {
+            requiredFeatures: ['local-floor'],
+            optionalFeatures: ['hit-test', 'dom-overlay', 'camera-access'],
+            domOverlay: { root: overlayRoot },
+        });
+        const glCanvas = $('xr-webgl');
+        const gl = glCanvas.getContext('webgl2', { xrCompatible: true, alpha: true, antialias: true })
+            || glCanvas.getContext('webgl', { xrCompatible: true, alpha: true, antialias: true });
+        await gl.makeXRCompatible?.();
+        await session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl, { alpha: true }) });
+
+        const renderer = new XrSceneRenderer(gl);
+        const refSpace = await session.requestReferenceSpace('local-floor');
+        let hitSource = null;
+        try {
+            const viewerSpace = await session.requestReferenceSpace('viewer');
+            hitSource = await session.requestHitTestSource?.({ space: viewerSpace });
+        } catch {
+            hitSource = null;
+        }
+
+        let scanner = null;
+        try {
+            if (await CodeScanner.supported()) {
+                const glHost = { getContext: () => gl, getRenderTarget: () => null, resetState: () => {}, setRenderTarget: () => {} };
+                scanner = new CodeScanner(glHost, session, handleXrCodes);
+            }
+        } catch {
+            scanner = null;
+        }
+
+        state.xr.session = session;
+        state.xr.refSpace = refSpace;
+        state.xr.hitSource = hitSource;
+        state.xr.renderer = renderer;
+        state.xr.scanner = scanner;
+        state.xr.sightings = [];
+        state.xr.sightingSlug = null;
+        state.xr.lastCamMat = null;
+        state.xr.lastGoodPoseMs = performance.now();
+        state.xr.frame = null;
+        state.xr.alignedCode = null;
+        state.xr.floorLocked = false;
+        state.xr.liveMallPos = null;
+        state.xr.liveYaw = null;
+        clearXrDomBillboards();
+        document.documentElement.classList.add('is-xr');
+        document.body.classList.add('is-xr');
+
+        const btn = $('xr-btn');
+        if (btn) {
+            btn.classList.add('is-live');
+            btn.textContent = t('xrLive');
+        }
+        $('camera-prompt').hidden = true;
+        // Require explicit physical alignment at a checkpoint (or quick align if map has 0 QRs)
+        setPhase('aligning');
+
+        session.addEventListener('end', () => {
+            try { state.xr.scanner?.dispose(); } catch {}
+            try { state.xr.renderer?.dispose(); } catch {}
+            state.xr.session = null;
+            state.xr.refSpace = null;
+            state.xr.hitSource = null;
+            state.xr.renderer = null;
+            state.xr.scanner = null;
+            state.xr.sightings = [];
+            state.xr.lastCamMat = null;
+            state.xr.frame = null;
+            state.xr.alignedCode = null;
+            state.xr.liveMallPos = null;
+            state.xr.liveYaw = null;
+            clearXrDomBillboards();
+            document.documentElement.classList.remove('is-xr');
+            document.body.classList.remove('is-xr');
+            if (btn) {
+                btn.classList.remove('is-live');
+                btn.textContent = t('enableXr');
+            }
+            if (!PREVIEW && !document.hidden) {
+                setPhase('starting');
+                startCamera();
+            }
+        });
+
+        const onXrFrame = (time, xrFrame) => {
+            if (!state.xr.session) return;
+            session.requestAnimationFrame(onXrFrame);
+
+            const layer = session.renderState.baseLayer;
+            gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+            gl.viewport(0, 0, layer.framebufferWidth, layer.framebufferHeight);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+            const pose = xrFrame.getViewerPose(refSpace);
+            const hasGoodPose = Boolean(pose?.views?.length && pose.emulatedPosition !== true);
+
+            // Detect tracking loss / camera covered -> pause overlays while preserving destination!
+            if (!hasGoodPose) {
+                if (state.phase === 'guiding' && time - state.xr.lastGoodPoseMs > 1200) {
+                    clearXrDomBillboards();
+                    setPhase('lost');
+                }
+                return;
+            }
+            state.xr.lastGoodPoseMs = time;
+            const view = pose.views[0];
+            const camMat = view.transform.matrix;
+            state.xr.lastCamMat = Float64Array.from(camMat);
+
+            // Run live WebXR camera-access QR scanning while aligning or on floor transitions
+            if (state.xr.scanner && (state.phase === 'aligning' || state.phase === 'floor_change')) {
+                state.xr.scanner.capture(xrFrame, refSpace, time);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+                gl.viewport(0, 0, layer.framebufferWidth, layer.framebufferHeight);
+            }
+
+            // Do not draw 3D route/signs until alignment succeeded (or while paused/lost/floor-changing)
+            if (!state.xr.frame || state.phase === 'aligning' || state.phase === 'lost' || state.phase === 'floor_change') {
+                clearXrDomBillboards();
+                return;
+            }
+
+            // Silently snap floor height when ARCore detects the real floor plane
+            if (state.xr.hitSource && !state.xr.floorLocked) {
+                try {
+                    const hits = xrFrame.getHitTestResults(state.xr.hitSource);
+                    if (hits.length) {
+                        const hitPose = hits[0].getPose(refSpace);
+                        const hitY = hitPose?.transform?.position?.y;
+                        const eyeY = camMat[13];
+                        if (typeof hitY === 'number' && hitY < eyeY - 0.6 && hitY > eyeY - 2.3) {
+                            const floorZ = activeFloorSlice()?.floorZ ?? 0;
+                            state.xr.frame = M.onFloor(state.xr.frame, hitY, floorZ);
+                            state.xr.floorLocked = true;
+                        }
+                    }
+                } catch {}
+            }
+
+            const eye = [camMat[12], camMat[13], camMat[14]];
+            const fwd = [-camMat[8], 0, -camMat[10]];
+            state.xr.liveMallPos = M.toMall(state.xr.frame, eye);
+            state.xr.liveYaw = Math.hypot(fwd[0], fwd[2]) > 1e-4
+                ? M.wrapAngle(M.headingOf(fwd) - state.xr.frame.angle)
+                : null;
+            updateLiveNavigationFromMallPos(state.xr.liveMallPos);
+
+            const slice = activeFloorSlice();
+            if (!slice) return;
+
+            const turnCue = $('turn-cue');
+            const isOffRoute = slice.offRouteDist > 1.75;
+            if (turnCue) {
+                const liveYaw = state.xr.liveYaw ?? slice.heading;
+                const yawErr = M.wrapAngle(slice.heading - liveYaw);
+                if (isOffRoute) {
+                    turnCue.textContent = slice.offRouteSide >= 0
+                        ? t('offRouteRight', { metres: Math.max(1, Math.round(slice.offRouteDist)) })
+                        : t('offRouteLeft', { metres: Math.max(1, Math.round(slice.offRouteDist)) });
+                    turnCue.classList.add('is-warn');
+                    turnCue.hidden = false;
+                } else if (Math.abs(yawErr) > 0.85) {
+                    turnCue.textContent = Math.abs(yawErr) > 2.35
+                        ? t('turnAroundCue')
+                        : yawErr > 0 ? t('turnLeftCue') : t('turnRightCue');
+                    turnCue.classList.remove('is-warn');
+                    turnCue.hidden = false;
+                } else {
+                    turnCue.hidden = true;
+                    turnCue.classList.remove('is-warn');
+                }
+            }
+
+            const { sampled, totalDist, visitorAlong } = buildSampledFloorPath(slice);
+            const corridorPts = slice.fullFloorPts.length >= 2 ? slice.fullFloorPts : slice.forwardPts;
+            const corridorAnns = M.filterCorridorAnnotations(state.annotations, {
+                floor: slice.floor,
+                origin: slice.origin,
+                corridorPts,
+                visitorAlong,
+                destinationUnit: destinationUnitCode(),
+                destinationName: state.destination,
+                maxLateralM: 6.5,
+                maxForwardM: 30,
+            }).map((entry) => entry.ann);
+
+            // Render 3D floor lane, rails, anchored forward-pulsing chevrons, static emerald destination beacon
+            // & 3D annotation anchor stems directly in native 60fps GPU WebGL on XRWebGLLayer!
+            state.xr.renderer?.render(view, {
+                frame: state.xr.frame,
+                floorZ: slice.floorZ,
+                sampled,
+                totalDist,
+                visitorAlong,
+                goalOnFloor: slice.goalOnFloor,
+                annotations: corridorAnns,
+                isOffRoute,
+                offRouteSide: slice.offRouteSide,
+                isConnector: slice.step.type === 'connector',
+                isArrive: slice.step.type === 'arrive' || slice.step.type === 'stop',
+                sec: time / 1000,
+            });
+
+            // Position native HTML AD / SHOP billboards & static goal chip (destination priority!)
+            syncXrDomBillboards(view, slice, corridorAnns);
+
+            if (time - state.sensor.lastMiniMapMs >= 80) {
+                state.sensor.lastMiniMapMs = time;
+                renderMiniMap(slice, state.xr.liveYaw ?? slice.heading);
+            }
+        };
+        session.requestAnimationFrame(onXrFrame);
+    } catch (error) {
+        setPhase('failed', { reason: error?.message || error?.name || 'error' });
+        toast(t('xrFailed', { reason: error?.message || error?.name || 'error' }));
+        if (!PREVIEW && !document.hidden) startCamera();
+    }
+}
+
+async function stopXrSession() {
+    if (!state.xr.session) return;
+    try { await state.xr.session.end(); } catch {}
+}
+
+// ---- Full 360-degree 3D orientation + walking stride sensor fallback -----------
+
+function blendVec3(prev, next, alpha) {
+    const dot = prev[0] * next[0] + prev[1] * next[1] + prev[2] * next[2];
+    if (dot < 0.15) return next; // Never stall across antipodal / fast wide turns
+    const x = prev[0] + (next[0] - prev[0]) * alpha;
+    const y = prev[1] + (next[1] - prev[1]) * alpha;
+    const z = prev[2] + (next[2] - prev[2]) * alpha;
+    const len = Math.hypot(x, y, z) || 1;
+    return [x / len, y / len, z / len];
+}
+
+function handleOrientation(event) {
+    if (typeof event.alpha !== 'number' || typeof event.beta !== 'number' || typeof event.gamma !== 'number') return;
+    const screenAngle = Number(window.screen?.orientation?.angle ?? window.orientation ?? 0) || 0;
+    const raw = M.deviceCameraBasis(event.alpha, event.beta, event.gamma, screenAngle);
+    state.sensor.rawBasis = raw;
+    state.sensor.active = true;
+
+    if (!state.sensor.smoothBasis) {
+        state.sensor.smoothBasis = raw;
+    } else {
+        // Low-pass filter basis vectors to remove jitter while preserving crisp 1:1 360-deg turns
+        const right = blendVec3(state.sensor.smoothBasis.right, raw.right, 0.32);
+        const up = blendVec3(state.sensor.smoothBasis.up, raw.up, 0.32);
+        const forward = blendVec3(state.sensor.smoothBasis.forward, raw.forward, 0.32);
+        const yaw = Math.atan2(forward[1], forward[0]);
+        state.sensor.smoothBasis = { right, up, forward, yaw };
+    }
+}
+
+function bindOrientation() {
+    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) return;
+    let gotAbsolute = false;
+    window.addEventListener('deviceorientationabsolute', (event) => {
+        if (typeof event.alpha === 'number') {
+            gotAbsolute = true;
+            handleOrientation(event);
+        }
+    });
+    window.addEventListener('deviceorientation', (event) => {
+        if (!gotAbsolute) handleOrientation(event);
+    });
+}
+
+function bindMotion() {
+    if (typeof window === 'undefined' || !('DeviceMotionEvent' in window)) return;
+    window.addEventListener('devicemotion', (event) => {
+        // In WebXR 6-DoF mode, ARCore tracks exact metres directly; stride detector is fallback
+        if (state.xr.session || !state.cameraActive || !state.route?.path?.length) return;
+        const acc = event.acceleration;
+        const mag = acc && typeof acc.x === 'number'
+            ? Math.hypot(acc.x || 0, acc.y || 0, acc.z || 0)
+            : 0;
+        const now = performance.now();
+        if (mag > 2.2 && now - state.walk.lastStepMs > 460) {
+            state.walk.lastStepMs = now;
+            state.walk.offsetM += 0.72; // ~0.72 m average indoor walking stride
+            const slice = activeFloorSlice();
+            if (slice) updateLiveNavigationFromMallPos(slice.origin);
+        }
+    });
+}
+
+async function alignToRoute() {
+    try {
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+            await DeviceOrientationEvent.requestPermission();
+        }
+    } catch {}
+    if (state.xr.session) {
+        state.xr.frame = null;
+        state.xr.alignedCode = null;
+        state.xr.sightings = [];
+        state.xr.floorLocked = false;
+        clearXrDomBillboards();
+        setPhase('aligning');
+        return;
+    }
+    const slice = activeFloorSlice();
+    if (slice && state.sensor.smoothBasis) {
+        state.sensor.mallOffset = M.wrapAngle(slice.heading - state.sensor.smoothBasis.yaw);
+        renderArScene(performance.now());
+    }
+    toast(t('alignedCorridorMsg'));
 }
 
 // ---- start-point picker & route loading ----------------------------------------
@@ -385,6 +2168,7 @@ function renderStep() {
 
     const index = Math.max(0, Math.min(state.stepIndex, steps.length - 1));
     state.stepIndex = index;
+    state.walk.offsetM = 0;
     const step = steps[index];
     const next = steps[index + 1] ?? null;
     const iconKey = M.stepIcon(step);
@@ -420,6 +2204,44 @@ function renderStep() {
 
     for (const btn of $('steps-list').querySelectorAll('button')) {
         btn.classList.toggle('active', Number(btn.dataset.index) === index);
+    }
+
+    renderArScene(performance.now());
+    renderMiniMap();
+    if (state.voiceEnabled) speakStep(step);
+}
+
+function speakStep(step) {
+    if (!step || typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
+    try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(step.instruction);
+        utter.lang = config.lang === 'bn' ? 'bn-BD' : 'en-US';
+        utter.rate = 1.0;
+        window.speechSynthesis.speak(utter);
+    } catch {
+        // Ignore browser autoplay / speech errors silently
+    }
+}
+
+function toggleVoice() {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        toast(t('voiceUnsupported'));
+        return;
+    }
+    state.voiceEnabled = !state.voiceEnabled;
+    const btn = $('voice-toggle');
+    if (btn) {
+        btn.classList.toggle('is-on', state.voiceEnabled);
+        btn.setAttribute('aria-pressed', state.voiceEnabled ? 'true' : 'false');
+        btn.textContent = state.voiceEnabled ? '🔊' : '🔇';
+    }
+    if (state.voiceEnabled) {
+        toast(t('voiceOn'));
+        speakStep(state.steps[state.stepIndex]);
+    } else {
+        try { window.speechSynthesis.cancel(); } catch {}
+        toast(t('voiceOff'));
     }
 }
 
@@ -475,6 +2297,8 @@ function prevStep() {
 
 function showRouteError(message) {
     state.route = null;
+    state.lengths = null;
+    state.starts = null;
     state.steps = [];
     $('icon').textContent = '!';
     $('floating-arrow').classList.remove('is-connector', 'is-arrive');
@@ -490,6 +2314,7 @@ function showRouteError(message) {
     $('next-step').disabled = true;
     $('toggle-steps').disabled = true;
     $('steps-list').innerHTML = '';
+    $('minimap-wrap').hidden = true;
 }
 
 async function loadRoute(from) {
@@ -506,6 +2331,8 @@ async function loadRoute(from) {
             cost: config.cost,
         });
         state.route = route;
+        state.lengths = route.path?.length ? M.pathLengths(route.path) : [];
+        state.starts = route.path?.length ? M.stepStarts(route, state.lengths) : [];
         state.destination = route.to?.[route.to.length - 1]?.label ?? state.destination;
         $('destination').textContent = t('toPlace', { place: state.destination });
         const floors = (route.floors || []).map(floorName).join(' → ');
@@ -534,7 +2361,9 @@ async function loadMapAndRoute() {
         state.data = await call(config.dataUrl);
         state.data.labels = state.data.labels || {};
         state.data.signs = state.data.signs || {};
+        state.annotations = Array.isArray(state.data.annotations) ? state.data.annotations : [];
         (state.data.floors || []).forEach((floor) => state.floors.set(floor.floor_code, floor));
+        (state.data.nodes || []).forEach((node) => state.nodes.set(node.code, node));
         (state.data.qr_codes || []).forEach((code) => state.codesBySlug.set(code.slug, code));
         state.destination = placeLabel(config.to);
         $('destination').textContent = t('toPlace', { place: state.destination });
@@ -552,7 +2381,13 @@ async function loadMapAndRoute() {
 }
 
 function exitPage() {
+    stopXrSession();
     stopCamera();
+    try { window.speechSynthesis?.cancel(); } catch {}
+    if (state.rafId !== null) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = null;
+    }
     window.close();
     setTimeout(() => {
         if (window.history.length > 1) {
@@ -572,6 +2407,15 @@ function boot() {
     $('toggle-steps').disabled = true;
 
     $('exit').addEventListener('click', exitPage);
+    $('back-to-map')?.addEventListener('click', exitPage);
+    $('done-ar-btn')?.addEventListener('click', exitPage);
+    $('align-btn')?.addEventListener('click', alignToRoute);
+    $('realign-btn')?.addEventListener('click', alignToRoute);
+    $('touch-align-btn')?.addEventListener('click', touchAlignCheckpoint);
+    $('quick-align-btn')?.addEventListener('click', quickAlignCorridor);
+    $('confirm-floor-btn')?.addEventListener('click', confirmFloorTransition);
+    $('voice-toggle')?.addEventListener('click', toggleVoice);
+    $('xr-btn')?.addEventListener('click', startXrSession);
     $('start-camera').addEventListener('click', startCamera);
     $('prev-step').addEventListener('click', prevStep);
     $('next-step').addEventListener('click', nextStep);
@@ -589,7 +2433,24 @@ function boot() {
         if (event.key === 'ArrowRight') nextStep();
         else if (event.key === 'ArrowLeft') prevStep();
     });
-    window.addEventListener('pagehide', stopCamera);
+    window.addEventListener('resize', resizeArCanvas);
+    window.addEventListener('pagehide', () => {
+        stopXrSession();
+        stopCamera();
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            stopXrSession();
+            stopCamera();
+        } else if (!PREVIEW && !state.xr.session && !state.cameraActive) {
+            startCamera();
+        }
+    });
+
+    bindOrientation();
+    bindMotion();
+    checkXrSupport();
+    startArLoop();
 
     if (PREVIEW) {
         toast(t('previewNote'));
@@ -599,6 +2460,23 @@ function boot() {
     loadMapAndRoute();
 }
 
-window.ismAr = { state, nextStep, prevStep, selectStep, loadRoute, startCamera, stopCamera, maths: M };
+window.ismAr = {
+    state,
+    nextStep,
+    prevStep,
+    selectStep,
+    loadRoute,
+    startCamera,
+    stopCamera,
+    startXrSession,
+    stopXrSession,
+    alignToRoute,
+    setPhase,
+    handleXrCodes,
+    touchAlignCheckpoint,
+    quickAlignCorridor,
+    confirmFloorTransition,
+    maths: M,
+};
 
 boot();

@@ -6,6 +6,7 @@ use App\Models\ApiKey;
 use App\Models\Checkpoint;
 use App\Models\MallMap;
 use App\Models\User;
+use App\Services\AnnotationStore;
 use App\Services\ApiKeyIssuer;
 use App\Services\CheckpointRegistry;
 use App\Services\MapEditService;
@@ -111,6 +112,8 @@ class ArDirectionsTest extends TestCase
             ->assertHeader('Referrer-Policy', 'no-referrer')
             ->assertSee('<html lang="bn">', false)
             ->assertSee('<video id="camera"', false)
+            ->assertSee('<canvas id="ar-canvas"', false)
+            ->assertSee('id="minimap"', false)
             ->assertSee('id="hud"', false)
             ->assertSee('id="instruction-card"', false)
             ->assertSee('id="next-step"', false)
@@ -228,5 +231,73 @@ class ArDirectionsTest extends TestCase
         $this->withHeader('X-Embed-Token', $token)->getJson(route('embed.data', $this->map))
             ->assertJsonCount(1, 'data.qr_codes')
             ->assertJsonPath('data.qr_codes.0.checkpoint_code', '1-C01');
+    }
+
+    public function test_embed_data_includes_visible_placed_advertisements_and_shop_signs_for_ar_overlay(): void
+    {
+        $store = app(AnnotationStore::class);
+        $store->create($this->map, [
+            'kind' => 'advertisement',
+            'floor_code' => 'G',
+            'text' => 'Summer Sale 50% Off',
+            'subtitle' => 'Main Atrium',
+            'background' => '#1e293b',
+            'color' => '#ffffff',
+            'width_m' => 1.6,
+            'lift_m' => 1.5,
+            'mount' => 'floor',
+            'position' => ['x' => 4.5, 'y' => 1.2, 'z' => 0],
+            'yaw_deg' => 0,
+            'hidden' => false,
+        ]);
+        $store->create($this->map, [
+            'kind' => 'shop_sign',
+            'floor_code' => 'G',
+            'unit_code' => 'G-101',
+            'text' => 'Gadget Hub',
+            'subtitle' => 'Electronics & Audio',
+            'background' => '#0f766e',
+            'color' => '#ffffff',
+            'width_m' => 1.4,
+            'lift_m' => 2.2,
+            'mount' => 'wall',
+            'position' => ['x' => 6.0, 'y' => 0.8, 'z' => 0],
+            'yaw_deg' => 0,
+            'hidden' => false,
+        ]);
+        $store->create($this->map, [
+            'kind' => 'advertisement',
+            'floor_code' => 'G',
+            'text' => 'Hidden Draft Promo',
+            'subtitle' => 'Should not appear',
+            'background' => '#000000',
+            'color' => '#ffffff',
+            'width_m' => 1.2,
+            'lift_m' => 1.2,
+            'mount' => 'floor',
+            'position' => ['x' => 2.0, 'y' => 0.5, 'z' => 0],
+            'yaw_deg' => 0,
+            'hidden' => true,
+        ]);
+
+        $token = $this->embedToken();
+        $annotations = $this->withHeader('X-Embed-Token', $token)
+            ->getJson(route('embed.data', $this->map))
+            ->assertOk()
+            ->json('data.annotations');
+
+        $texts = array_column($annotations, 'text');
+        $this->assertContains('Summer Sale 50% Off', $texts);
+        $this->assertContains('Gadget Hub', $texts);
+        $this->assertNotContains('Hidden Draft Promo', $texts);
+
+        $ad = collect($annotations)->firstWhere('text', 'Summer Sale 50% Off');
+        $this->assertSame('advertisement', $ad['kind']);
+        $this->assertSame('G', $ad['floor_code']);
+        $this->assertEquals(4.5, $ad['position']['x']);
+
+        $sign = collect($annotations)->firstWhere('text', 'Gadget Hub');
+        $this->assertSame('shop_sign', $sign['kind']);
+        $this->assertSame('G-101', $sign['unit_code']);
     }
 }

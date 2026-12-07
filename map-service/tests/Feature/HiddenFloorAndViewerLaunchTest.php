@@ -57,6 +57,33 @@ class HiddenFloorAndViewerLaunchTest extends TestCase
 
     public function test_hidden_floor_is_excluded_from_embed_2d_3d_places_routes_and_ar(): void
     {
+        app(AnnotationStore::class)->create($this->map, [
+            'kind' => 'advertisement',
+            'floor_code' => 'G',
+            'text' => 'Ground Floor Banner',
+            'subtitle' => '',
+            'background' => '#111111',
+            'color' => '#ffffff',
+            'width_m' => 1.2,
+            'lift_m' => 1.2,
+            'mount' => 'floor',
+            'position' => ['x' => 2.0, 'y' => 1.0, 'z' => 0],
+            'yaw_deg' => 0,
+        ]);
+        app(AnnotationStore::class)->create($this->map, [
+            'kind' => 'advertisement',
+            'floor_code' => '1',
+            'text' => 'Hidden Floor Banner',
+            'subtitle' => '',
+            'background' => '#111111',
+            'color' => '#ffffff',
+            'width_m' => 1.2,
+            'lift_m' => 1.2,
+            'mount' => 'floor',
+            'position' => ['x' => 4.0, 'y' => 2.0, 'z' => 5],
+            'yaw_deg' => 0,
+        ]);
+
         $link = $this->withToken($this->readPlain)
             ->postJson('/api/v1/embed-links', [
                 'mall_ref' => 'demo-mall',
@@ -82,6 +109,8 @@ class HiddenFloorAndViewerLaunchTest extends TestCase
         $this->assertEmpty(array_filter($data['edges'], fn (array $edge): bool => $edge[2] === '1'));
         $this->assertEmpty(array_filter($data['places']['units'], fn (array $unit): bool => $unit['floor_code'] === '1'));
         $this->assertEmpty(array_filter($data['qr_codes'], fn (array $qr): bool => $qr['floor_code'] === '1'));
+        $this->assertEmpty(array_filter($data['annotations'], fn (array $ann): bool => $ann['floor_code'] === '1'));
+        $this->assertContains('Ground Floor Banner', array_column($data['annotations'], 'text'));
 
         // 2. Routing to hidden floor '1' (unit:1-205) is refused with reason floor_hidden
         $this->withHeader('X-Embed-Token', $token)
@@ -472,6 +501,8 @@ class HiddenFloorAndViewerLaunchTest extends TestCase
         $this->assertSame(['Mall ATM'], array_column($defaultData['places']['unplaced_facilities'], 'name'));
         $this->assertContains($otherUnit, array_column($defaultData['places']['units'], 'unit_code'));
         $this->assertArrayHasKey($otherUnit, $defaultData['signs']);
+        $this->assertContains('Unlinked Map Sign', array_column($defaultData['annotations'], 'text'));
+        $this->assertContains('Map Only Promo Ad', array_column($defaultData['annotations'], 'text'));
 
         // 2. Enable hide_unlinked_items in ISM Map Viewer
         $this->actingAs($admin)
@@ -497,6 +528,8 @@ class HiddenFloorAndViewerLaunchTest extends TestCase
         $this->assertSame(['prayer_room'], array_column($filteredData['places']['facility_types'], 'type'));
         $this->assertSame(['G-101'], array_column($filteredData['places']['units'], 'unit_code'));
         $this->assertArrayNotHasKey($otherUnit, $filteredData['signs']);
+        $this->assertNotContains('Unlinked Map Sign', array_column($filteredData['annotations'], 'text'));
+        $this->assertContains('Map Only Promo Ad', array_column($filteredData['annotations'], 'text'));
 
         // Public annotations endpoint hides the unlinked shop_sign, but NEVER auto-hides the advertisement!
         $annotations = $this->withToken($mallPlain)
