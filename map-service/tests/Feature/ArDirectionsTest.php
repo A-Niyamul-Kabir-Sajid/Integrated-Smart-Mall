@@ -110,8 +110,12 @@ class ArDirectionsTest extends TestCase
             ->assertHeader('Content-Security-Policy', self::POLICY)
             ->assertHeader('Referrer-Policy', 'no-referrer')
             ->assertSee('<html lang="bn">', false)
-            ->assertSee('Start AR')
+            ->assertSee('<video id="camera"', false)
+            ->assertSee('id="hud"', false)
+            ->assertSee('id="instruction-card"', false)
+            ->assertSee('id="next-step"', false)
             ->assertSee(asset('ar/ar.js'), false)
+            ->assertDontSee('Move the phone slowly over the floor')
             ->assertDontSee($this->plain);
         $this->assertStringContainsString('no-store', (string) $page->headers->get('Cache-Control'));
 

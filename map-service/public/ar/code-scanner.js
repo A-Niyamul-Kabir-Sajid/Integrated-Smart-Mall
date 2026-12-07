@@ -211,6 +211,20 @@ export class CodeScanner {
             }
         }
     }
+    dispose() {
+        const gl = this.gl;
+        if (this.program) gl.deleteProgram(this.program);
+        if (this.vertexArray) gl.deleteVertexArray(this.vertexArray);
+        if (this.sampler) gl.deleteSampler(this.sampler);
+        if (this.framebuffer) gl.deleteFramebuffer(this.framebuffer);
+        if (this.target) gl.deleteTexture(this.target);
+        this.program = null;
+        this.vertexArray = null;
+        this.sampler = null;
+        this.framebuffer = null;
+        this.target = null;
+        this.buffer = null;
+    }
 }
 
 /** The read-back pixels as a picture with its first row at the top (flip: the rows come bottom first). */
