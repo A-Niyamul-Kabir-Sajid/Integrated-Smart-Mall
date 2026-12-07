@@ -625,4 +625,37 @@ class MapEditTest extends TestCase
 
         $this->get(route('admin.maps.end-points', $this->map))->assertOk()->assertSee('Moved kiosk')->assertSee('2.20 m high')->assertSee('Save path');
     }
+
+    /**
+     * Each save rebuilds the graph. Points and paths are applied in memory
+     * and written together, so a save on a map with many points stays a few
+     * dozen queries (Neon answers each in about 0.2 s; a query per row took
+     * longer than PHP's 30 second limit and the move was lost).
+     */
+    public function test_moving_a_qr_code_on_a_busy_map_writes_the_graph_in_few_queries(): void
+    {
+        $edits = app(MapEditService::class);
+        for ($i = 0; $i < 40; $i++) {
+            $edits->createPoint($this->map, ['kind' => 'node', 'name' => "Bench {$i}", 'floor_code' => 'G', 'x' => 1 + ($i % 20) * 0.9, 'y' => $i < 20 ? 0.6 : -0.6]);
+        }
+        $edits->createPath($this->map, 'G', [[2, 5], [8, 5]]);
+        $qr = $edits->createPoint($this->map, ['kind' => 'checkpoint', 'name' => 'By the door', 'checkpoint_code' => 'G-C10', 'floor_code' => 'G', 'x' => 12.0, 'y' => -0.5, 'qr_height' => 1.4, 'qr_yaw' => 90]);
+
+        $queries = 0;
+        DB::listen(function () use (&$queries): void {
+            $queries++;
+        });
+        $moved = $edits->updatePoint($qr, ['x' => 14.0, 'y' => -0.5, 'qr_yaw' => 90]);
+
+        $this->assertLessThan(100, $queries, "Moving one QR code took {$queries} queries.");
+        $this->assertSame(14.0, $moved->x_m);
+        $this->assertNotNull($moved->map_node_id);
+        $this->assertSame(0, MapEndPoint::query()->where('mall_map_id', $this->map->id)->whereNull('map_node_id')->count());
+        $this->assertSame(1, DB::table('map_checkpoint_anchors')->where('mall_map_id', $this->map->id)->where('checkpoint_code', 'G-C10')->count());
+        $anchor = DB::table('map_nodes')->where('id', $moved->map_node_id)->first();
+        $this->assertSame('P-'.$moved->key, $anchor->node_code);
+        $this->assertSame(2, DB::table('map_edges')->where('map_end_point_id', $moved->id)->whereNull('parent_edge_id')
+            ->where(fn ($query) => $query->where('from_node_id', $moved->map_node_id)->orWhere('to_node_id', $moved->map_node_id))->count());
+        $this->assertNull(MapPath::query()->where('mall_map_id', $this->map->id)->value('problem'));
+    }
 }

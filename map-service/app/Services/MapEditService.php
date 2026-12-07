@@ -37,6 +37,14 @@ class MapEditService
     /** A path corner this close to a node or walkway joins it. */
     private const PATH_SNAP_M = 0.5;
 
+    /**
+     * The map's graph while points and paths are applied to it in memory
+     * (startWork() to finishWork()); null otherwise.
+     *
+     * @var array<string, mixed>|null
+     */
+    private ?array $work = null;
+
     private const CODE_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_.\-]*$/';
 
     public function __construct(private CheckpointRegistry $checkpoints, private GraphBuilder $graph) {}
@@ -69,7 +77,9 @@ class MapEditService
             ]);
             // Linked first: a shop's entrance keeps its main door when the graph is built.
             $this->linkShop($map, $point, $shop);
+            $this->startWork($map);
             $this->applyPoint($point, $map, $this->settings($map));
+            $this->finishWork();
             $this->syncCheckpoints($map);
 
             return $point->refresh();
@@ -254,7 +264,9 @@ class MapEditService
                 'sequence' => $this->nextSequence($map),
                 'edited_at' => now(),
             ]);
+            $this->startWork($map);
             $this->applyPath($path, $map, $this->settings($map));
+            $this->finishWork();
             if ($path->refresh()->problem !== null) {
                 throw new InvalidArgumentException($path->problem);
             }
@@ -970,13 +982,22 @@ class MapEditService
                     $edit instanceof MapPath => 1,
                     default => 2,
                 }, $edit->id));
+            // Points and paths are applied in memory and written together; a change
+            // to the graph reads and writes the tables, so what is pending goes first.
+            $this->work = null;
             foreach ($edits as $edit) {
-                match (true) {
-                    $edit instanceof MapEndPoint => $this->applyPoint($edit, $map, $settings),
-                    $edit instanceof MapPath => $this->applyPath($edit, $map, $settings),
-                    default => $this->applyGraphEdit($edit, $map, $settings),
-                };
+                if ($edit instanceof MapGraphEdit) {
+                    $this->finishWork();
+                    $this->applyGraphEdit($edit, $map, $settings);
+
+                    continue;
+                }
+                if ($this->work === null) {
+                    $this->startWork($map);
+                }
+                $edit instanceof MapEndPoint ? $this->applyPoint($edit, $map, $settings) : $this->applyPath($edit, $map, $settings);
             }
+            $this->finishWork();
 
             $this->restoreClosures($map, $closed);
             $this->syncCheckpoints($map);
@@ -1067,14 +1088,14 @@ class MapEditService
             default => null,
         };
         if ($problem !== null) {
-            $point->forceFill(['problem' => $problem, 'map_node_id' => null, 'link_m' => null])->save();
+            $this->saveLater($point->forceFill(['problem' => $problem, 'map_node_id' => null, 'link_m' => null]));
 
             return;
         }
 
         [$x, $y] = $point->nodePosition($settings['standoff']);
         $owner = ['mall_map_id' => $map->id, 'map_end_point_id' => $point->id];
-        $nodeId = DB::table('map_nodes')->insertGetId($owner + [
+        $nodeId = $this->addNode($owner + [
             'floor_code' => $point->floor_code,
             'node_code' => 'P-'.$point->key,
             'node_type' => MapEndPoint::NODE_TYPES[$point->kind],
@@ -1087,13 +1108,13 @@ class MapEditService
         $link = $this->joinToWalkway($map, $point->floor_code, $x, $y, (float) $elevation, $nodeId, $owner, 'P-'.$point->key.'-J', $settings);
 
         if ($point->kind === 'shop_entrance') {
-            DB::table('map_shop_entrances')->insert($owner + [
+            $this->addAnchor('map_shop_entrances', $owner + [
                 'unit_code' => $point->unit_code,
                 'map_node_id' => $nodeId,
                 'is_primary' => $point->is_primary && ($this->isLinkedToShop($map, $point) || ! $this->unitHasPrimary($map, (string) $point->unit_code, $point->id)),
             ]);
         } elseif ($point->kind === 'facility') {
-            DB::table('map_facility_anchors')->insert($owner + [
+            $this->addAnchor('map_facility_anchors', $owner + [
                 'facility_name' => $point->name,
                 'facility_type' => $point->facility_type,
                 'map_node_id' => $nodeId,
@@ -1104,15 +1125,16 @@ class MapEditService
             $qr['z_m'] = round($elevation + $height, 3);
             $qr['marker_height_m'] = $height;
             $point->forceFill(['qr' => $qr, 'z_m' => $elevation, 'height_m' => $height]);
-            DB::table('map_checkpoint_anchors')->insert($owner + [
+            $this->addAnchor('map_checkpoint_anchors', $owner + [
                 'checkpoint_code' => $point->checkpoint_code,
                 'label' => mb_substr($point->name, 0, 160),
                 'map_node_id' => $nodeId,
                 'qr' => json_encode($point->qr, JSON_THROW_ON_ERROR),
             ]);
+            $this->work['placed'][(string) $point->checkpoint_code][] = $point->id;
         }
 
-        $point->forceFill(['map_node_id' => $nodeId, 'link_m' => $link, 'problem' => null])->save();
+        $this->saveLater($point->forceFill(['map_node_id' => $nodeId, 'link_m' => $link, 'problem' => null]));
     }
 
     /**
@@ -1122,7 +1144,7 @@ class MapEditService
     {
         $elevation = $this->elevation($map, $path->floor_code);
         if ($elevation === null) {
-            $path->forceFill(['problem' => "This map has no floor {$path->floor_code}."])->save();
+            $this->saveLater($path->forceFill(['problem' => "This map has no floor {$path->floor_code}."]));
 
             return;
         }
@@ -1134,7 +1156,7 @@ class MapEditService
             $nodeIds[] = $this->cornerNode($map, $path, (float) $x, (float) $y, (float) $elevation, $owner, $codes[$index]);
         }
 
-        $positions = DB::table('map_nodes')->whereIn('id', array_unique($nodeIds))->get()->keyBy('id');
+        $positions = $this->work['nodes'];
         $added = 0;
         for ($i = 1; $i < count($nodeIds); $i++) {
             [$from, $to] = [$nodeIds[$i - 1], $nodeIds[$i]];
@@ -1143,22 +1165,21 @@ class MapEditService
             }
             $length = round(max(0.01, hypot($positions[$to]->x_m - $positions[$from]->x_m, $positions[$to]->y_m - $positions[$from]->y_m)), 3);
             foreach ($path->one_way ? [[$from, $to]] : [[$from, $to], [$to, $from]] as [$a, $b]) {
-                if (DB::table('map_edges')->where('mall_map_id', $map->id)->where('from_node_id', $a)->where('to_node_id', $b)->exists()) {
+                if (isset($this->work['joined'][$a.'-'.$b])) {
                     continue;
                 }
-                DB::table('map_edges')->insert($owner + [
+                $this->addEdge($owner + [
                     'from_node_id' => $a,
                     'to_node_id' => $b,
                     'length_m' => $length,
                     'expected_seconds' => round(max(0.01, $length / $settings['walk']), 2),
                     'is_accessible' => $path->is_accessible,
-                    'status' => 'open',
                 ]);
                 $added++;
             }
         }
 
-        $path->forceFill(['problem' => $added === 0 ? 'The path adds no walkway: its corners fall on places that are already joined.' : null])->save();
+        $this->saveLater($path->forceFill(['problem' => $added === 0 ? 'The path adds no walkway: its corners fall on places that are already joined.' : null]));
     }
 
     /**
@@ -1170,7 +1191,10 @@ class MapEditService
     private function cornerNode(MallMap $map, MapPath $path, float $x, float $y, float $elevation, array $owner, string $code): int
     {
         $nearest = null;
-        foreach (DB::table('map_nodes')->where('mall_map_id', $map->id)->where('floor_code', $path->floor_code)->get(['id', 'x_m', 'y_m']) as $node) {
+        foreach ($this->work['nodes'] as $node) {
+            if ($node->floor_code !== $path->floor_code) {
+                continue;
+            }
             $distance = hypot($node->x_m - $x, $node->y_m - $y);
             if ($distance <= self::PATH_SNAP_M && ($nearest === null || $distance < $nearest[1])) {
                 $nearest = [(int) $node->id, $distance];
@@ -1180,12 +1204,12 @@ class MapEditService
             return $nearest[0];
         }
 
-        $walkway = $this->nearestWalkway($map, $path->floor_code, $x, $y, excludePath: $path->id);
+        $walkway = $this->nearestWalkway($path->floor_code, $x, $y, excludePath: $path->id);
         if ($walkway !== null && $walkway['distance'] <= self::PATH_SNAP_M) {
             return $this->splitWalkway($walkway, $elevation, $owner, $code);
         }
 
-        return DB::table('map_nodes')->insertGetId($owner + [
+        return $this->addNode($owner + [
             'floor_code' => $path->floor_code,
             'node_code' => $code,
             'node_type' => 'junction',
@@ -1206,7 +1230,7 @@ class MapEditService
      */
     private function joinToWalkway(MallMap $map, string $floorCode, float $x, float $y, float $elevation, int $nodeId, array $owner, string $junctionCode, array $settings): ?float
     {
-        $walkway = $this->nearestWalkway($map, $floorCode, $x, $y, excludeNode: $nodeId);
+        $walkway = $this->nearestWalkway($floorCode, $x, $y, excludeNode: $nodeId);
         if ($walkway === null || $walkway['distance'] > $settings['link_max']) {
             return null;
         }
@@ -1221,13 +1245,12 @@ class MapEditService
 
         $length = round(max(0.01, $walkway['distance']), 3);
         foreach ([[$junctionId, $nodeId], [$nodeId, $junctionId]] as [$from, $to]) {
-            DB::table('map_edges')->insert($owner + [
+            $this->addEdge($owner + [
                 'from_node_id' => $from,
                 'to_node_id' => $to,
                 'length_m' => $length,
                 'expected_seconds' => round(max(0.01, $length / $settings['walk']), 2),
                 'is_accessible' => true,
-                'status' => 'open',
             ]);
         }
 
@@ -1243,19 +1266,24 @@ class MapEditService
      * the two reach each other along it instead of through its ends. Edges of
      * paths count.
      *
-     * @return array{distance: float, a: object, b: object, qx: float, qy: float, along_a: float, along_b: float, edges: list<object>, nodes: Collection<int, object>}|null
+     * @return array{distance: float, a: object, b: object, qx: float, qy: float, along_a: float, along_b: float, edges: list<object>, nodes: array<int, object>}|null
      */
-    private function nearestWalkway(MallMap $map, string $floorCode, float $x, float $y, ?int $excludeNode = null, ?int $excludePath = null): ?array
+    private function nearestWalkway(string $floorCode, float $x, float $y, ?int $excludeNode = null, ?int $excludePath = null): ?array
     {
-        $nodes = DB::table('map_nodes')->where('mall_map_id', $map->id)->where('floor_code', $floorCode)->get()->keyBy('id');
+        $nodes = array_filter($this->work['nodes'], fn (object $node): bool => $node->floor_code === $floorCode);
         $pairs = [];
-        $edges = DB::table('map_edges')->where('mall_map_id', $map->id)->whereNull('map_connector_id')
-            ->where(fn ($query) => $query->whereNull('map_end_point_id')->orWhereNotNull('parent_edge_id'))
-            ->when($excludePath !== null, fn ($query) => $query->where(fn ($q) => $q->whereNull('map_path_id')->orWhere('map_path_id', '!=', $excludePath)))
-            ->get();
-        $split = DB::table('map_edges')->where('mall_map_id', $map->id)->whereNotNull('map_end_point_id')->whereNotNull('parent_edge_id')
-            ->pluck('parent_edge_id')->flip();
-        foreach ($edges as $edge) {
+        $split = [];
+        foreach ($this->work['edges'] as $edge) {
+            if ($edge->map_end_point_id !== null && $edge->parent_edge_id !== null) {
+                $split[$edge->parent_edge_id] = true;
+            }
+        }
+        foreach ($this->work['edges'] as $edge) {
+            if ($edge->map_connector_id !== null
+                || ($edge->map_end_point_id !== null && $edge->parent_edge_id === null)
+                || ($excludePath !== null && $edge->map_path_id === $excludePath)) {
+                continue;
+            }
             if (isset($split[$edge->id]) || ! isset($nodes[$edge->from_node_id], $nodes[$edge->to_node_id]) || in_array($excludeNode, [$edge->from_node_id, $edge->to_node_id], true)) {
                 continue;
             }
@@ -1301,7 +1329,7 @@ class MapEditService
     private function splitWalkway(array $walkway, float $elevation, array $owner, string $code): int
     {
         $floorCode = $walkway['a']->floor_code;
-        $junctionId = DB::table('map_nodes')->insertGetId($owner + [
+        $junctionId = $this->addNode($owner + [
             'floor_code' => $floorCode,
             'node_code' => $code,
             'node_type' => 'junction',
@@ -1317,19 +1345,257 @@ class MapEditService
             $second = hypot($walkway['qx'] - $to->x_m, $walkway['qy'] - $to->y_m);
             foreach ([[$parent->from_node_id, $junctionId, $first], [$junctionId, $parent->to_node_id, $second]] as [$fromId, $toId, $straight]) {
                 $share = $straight / max($first + $second, 1e-6);
-                DB::table('map_edges')->insert($owner + [
+                $this->addEdge($owner + [
                     'from_node_id' => $fromId,
                     'to_node_id' => $toId,
                     'length_m' => round(max(0.01, $parent->length_m * $share), 3),
                     'expected_seconds' => round(max(0.01, $parent->expected_seconds * $share), 2),
                     'is_accessible' => (bool) $parent->is_accessible,
-                    'status' => 'open',
                     'parent_edge_id' => $parent->id,
                 ]);
             }
         }
 
         return $junctionId;
+    }
+
+    // ------------------------------------------------------------------
+    // The graph in memory while points and paths are applied
+    // ------------------------------------------------------------------
+
+    /**
+     * Read the map's graph into memory. Points and paths are then applied to
+     * it, and their nodes, edges and anchors are written together by
+     * finishWork(): one query per table instead of several per point, so an
+     * edit saves quickly on a database far away (each query to Neon takes a
+     * fifth of a second).
+     */
+    private function startWork(MallMap $map): void
+    {
+        $nodes = [];
+        foreach (DB::table('map_nodes')->where('mall_map_id', $map->id)->get(['id', 'floor_code', 'node_code', 'x_m', 'y_m']) as $node) {
+            $nodes[(int) $node->id] = (object) ['id' => (int) $node->id, 'floor_code' => $node->floor_code, 'node_code' => $node->node_code, 'x_m' => (float) $node->x_m, 'y_m' => (float) $node->y_m];
+        }
+        $this->work = [
+            'map' => $map->id,
+            'nodes' => $nodes,
+            'edges' => [],
+            'joined' => [],
+            'elevations' => DB::table('map_floors')->where('mall_map_id', $map->id)->pluck('elevation_m', 'floor_code')->map(fn (mixed $elevation): float => (float) $elevation)->all(),
+            'primaries' => $this->holders(DB::table('map_shop_entrances')->where('mall_map_id', $map->id)->where('is_primary', true)->get(['unit_code as name', 'map_end_point_id'])),
+            'facilities' => $this->holders(DB::table('map_facility_anchors')->where('mall_map_id', $map->id)->get(['facility_name as name', 'map_end_point_id'])),
+            'checkpoints' => $this->holders(DB::table('map_checkpoint_anchors')->where('mall_map_id', $map->id)->get(['checkpoint_code as name', 'map_end_point_id'])),
+            'placed' => $this->holders(MapEndPoint::query()->toBase()->where('mall_map_id', $map->id)->whereNotNull('checkpoint_code')->whereNotNull('map_node_id')->get(['checkpoint_code as name', 'id as map_end_point_id'])),
+            'shop_linked' => MapEntranceShop::query()->where('mall_map_id', $map->id)->pluck('node_code')->flip()->map(fn (): bool => true)->all(),
+            'new' => ['map_nodes' => [], 'map_edges' => [], 'map_shop_entrances' => [], 'map_facility_anchors' => [], 'map_checkpoint_anchors' => []],
+            'saves' => [],
+            'free_ids' => ['map_nodes' => [], 'map_edges' => []],
+            'last_id' => ['map_nodes' => 0, 'map_edges' => 0],
+        ];
+        foreach (DB::table('map_edges')->where('mall_map_id', $map->id)
+            ->get(['id', 'from_node_id', 'to_node_id', 'length_m', 'expected_seconds', 'is_accessible', 'map_connector_id', 'map_end_point_id', 'map_path_id', 'parent_edge_id']) as $edge) {
+            $this->keepEdge($edge);
+        }
+    }
+
+    /**
+     * Write what the applied points and paths added, and leave memory.
+     */
+    private function finishWork(): void
+    {
+        if ($this->work === null) {
+            return;
+        }
+        foreach ($this->work['new'] as $table => $rows) {
+            foreach (array_chunk($rows, 200) as $chunk) {
+                DB::table($table)->insert($chunk);
+            }
+        }
+        $together = [];
+        foreach ($this->work['saves'] as $model) {
+            $changed = array_keys($model->getDirty());
+            if ($changed === []) {
+                continue;
+            }
+            if (array_diff($changed, array_keys(self::SAVED_TOGETHER)) === []) {
+                $together[$model::class][] = $model;
+            } else {
+                $model->save();
+            }
+        }
+        foreach ($together as $models) {
+            foreach (array_chunk($models, 200) as $chunk) {
+                $this->saveTogether($chunk);
+            }
+        }
+        $this->work = null;
+    }
+
+    /**
+     * The columns finishWork() writes for many points or paths in one update,
+     * with the type each value is cast to.
+     */
+    private const SAVED_TOGETHER = ['map_node_id' => 'bigint', 'link_m' => 'double precision', 'problem' => 'varchar(250)'];
+
+    /**
+     * One update for the changed columns of points (or paths) of one table.
+     *
+     * @param  list<MapEndPoint|MapPath>  $models
+     */
+    private function saveTogether(array $models): void
+    {
+        $grammar = DB::getQueryGrammar();
+        $first = $models[0];
+        $key = $grammar->wrap($first->getKeyName());
+        $sets = [];
+        $bindings = [];
+        foreach (self::SAVED_TOGETHER as $column => $type) {
+            $cases = [];
+            foreach ($models as $model) {
+                $dirty = $model->getDirty();
+                if (array_key_exists($column, $dirty)) {
+                    $cases[] = "when ? then cast(? as {$type})";
+                    array_push($bindings, $model->getKey(), $dirty[$column]);
+                }
+            }
+            if ($cases !== []) {
+                $sets[] = $grammar->wrap($column)." = case {$key} ".implode(' ', $cases).' else '.$grammar->wrap($column).' end';
+            }
+        }
+        $now = $first->freshTimestamp();
+        if ($first->usesTimestamps()) {
+            $sets[] = $grammar->wrap($first->getUpdatedAtColumn()).' = ?';
+            $bindings[] = $first->fromDateTime($now);
+        }
+        $ids = array_map(fn (MapEndPoint|MapPath $model): mixed => $model->getKey(), $models);
+        DB::update('update '.$grammar->wrapTable($first->getTable()).' set '.implode(', ', $sets)." where {$key} in (".implode(', ', array_fill(0, count($ids), '?')).')', [...$bindings, ...$ids]);
+        foreach ($models as $model) {
+            if ($model->usesTimestamps()) {
+                $model->setUpdatedAt($now);
+            }
+            $model->syncOriginal();
+        }
+    }
+
+    /**
+     * Save a point or path when the work is written.
+     */
+    private function saveLater(MapEndPoint|MapPath $model): void
+    {
+        $this->work['saves'][spl_object_id($model)] = $model;
+    }
+
+    /**
+     * Add a node to the graph in memory; it is written by finishWork().
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function addNode(array $row): int
+    {
+        $id = $this->newId('map_nodes');
+        $this->work['new']['map_nodes'][] = ['id' => $id] + $row + ['map_end_point_id' => null, 'map_path_id' => null];
+        $this->work['nodes'][$id] = (object) ['id' => $id, 'floor_code' => $row['floor_code'], 'node_code' => $row['node_code'], 'x_m' => (float) $row['x_m'], 'y_m' => (float) $row['y_m']];
+
+        return $id;
+    }
+
+    /**
+     * Add an open edge to the graph in memory; it is written by finishWork().
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function addEdge(array $row): int
+    {
+        $row = ['id' => $this->newId('map_edges')] + $row + ['status' => 'open', 'parent_edge_id' => null, 'map_end_point_id' => null, 'map_path_id' => null];
+        $this->work['new']['map_edges'][] = $row;
+        $this->keepEdge((object) ($row + ['map_connector_id' => null]));
+
+        return $row['id'];
+    }
+
+    /**
+     * Keep an edge in memory, with its ids as integers.
+     */
+    private function keepEdge(object $edge): void
+    {
+        foreach (['id', 'from_node_id', 'to_node_id', 'map_connector_id', 'map_end_point_id', 'map_path_id', 'parent_edge_id'] as $column) {
+            $edge->{$column} = $edge->{$column} === null ? null : (int) $edge->{$column};
+        }
+        $this->work['edges'][$edge->id] = $edge;
+        $this->work['joined'][$edge->from_node_id.'-'.$edge->to_node_id] = true;
+    }
+
+    /**
+     * Add a shop entrance, facility or QR code anchor; it is written by finishWork().
+     *
+     * @param  array<string, mixed>  $row  mall_map_id and map_end_point_id first
+     */
+    private function addAnchor(string $table, array $row): void
+    {
+        $this->work['new'][$table][] = $row;
+        if ($table === 'map_shop_entrances' && $row['is_primary']) {
+            $this->work['primaries'][(string) $row['unit_code']][] = $row['map_end_point_id'];
+        } elseif ($table === 'map_facility_anchors') {
+            $this->work['facilities'][(string) $row['facility_name']][] = $row['map_end_point_id'];
+        } elseif ($table === 'map_checkpoint_anchors') {
+            $this->work['checkpoints'][(string) $row['checkpoint_code']][] = $row['map_end_point_id'];
+        }
+    }
+
+    /**
+     * The id the next new row of map_nodes or map_edges is written with,
+     * taken from the table's sequence on PostgreSQL (in blocks, so it costs
+     * few queries) and after the highest id elsewhere (SQLite lets one
+     * connection write at a time).
+     */
+    private function newId(string $table): int
+    {
+        if ($this->work['free_ids'][$table] === []) {
+            $count = max(64, count($this->work['new'][$table]));
+            if (DB::getDriverName() === 'pgsql') {
+                $this->work['free_ids'][$table] = array_map(fn (object $row): int => (int) $row->id,
+                    DB::select("select nextval(pg_get_serial_sequence(?, 'id')) as id from generate_series(1, ?)", [DB::getTablePrefix().$table, $count]));
+            } else {
+                $start = max((int) DB::table($table)->max('id'), $this->work['last_id'][$table]) + 1;
+                $this->work['free_ids'][$table] = range($start, $start + $count - 1);
+            }
+        }
+        $id = array_shift($this->work['free_ids'][$table]);
+        $this->work['last_id'][$table] = max($this->work['last_id'][$table], $id);
+
+        return $id;
+    }
+
+    /**
+     * The point ids (null for the package's own) holding each name.
+     *
+     * @param  Collection<int, object>  $rows  with name and map_end_point_id
+     * @return array<string, list<int|null>>
+     */
+    private function holders(Collection $rows): array
+    {
+        $holders = [];
+        foreach ($rows as $row) {
+            $holders[(string) $row->name][] = $row->map_end_point_id === null ? null : (int) $row->map_end_point_id;
+        }
+
+        return $holders;
+    }
+
+    /**
+     * Whether any holder is not the given point.
+     *
+     * @param  list<int|null>  $holders
+     */
+    private function heldByOther(array $holders, ?int $exceptPoint): bool
+    {
+        foreach ($holders as $holder) {
+            if ($exceptPoint === null || $holder !== $exceptPoint) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // ------------------------------------------------------------------
@@ -1407,6 +1673,9 @@ class MapEditService
 
     private function elevation(MallMap $map, string $floorCode): ?float
     {
+        if ($this->work !== null) {
+            return $this->work['elevations'][$floorCode] ?? null;
+        }
         $elevation = DB::table('map_floors')->where('mall_map_id', $map->id)->where('floor_code', $floorCode)->value('elevation_m');
 
         return $elevation === null ? null : (float) $elevation;
@@ -1458,11 +1727,19 @@ class MapEditService
      */
     private function isLinkedToShop(MallMap $map, MapEndPoint $point): bool
     {
+        if ($this->work !== null) {
+            return isset($this->work['shop_linked']['P-'.$point->key]);
+        }
+
         return MapEntranceShop::query()->where('mall_map_id', $map->id)->where('node_code', 'P-'.$point->key)->exists();
     }
 
     private function unitHasPrimary(MallMap $map, string $unitCode, ?int $exceptPoint = null): bool
     {
+        if ($this->work !== null) {
+            return $this->heldByOther($this->work['primaries'][$unitCode] ?? [], $exceptPoint);
+        }
+
         return DB::table('map_shop_entrances')->where('mall_map_id', $map->id)->where('unit_code', $unitCode)->where('is_primary', true)
             ->when($exceptPoint !== null, fn ($query) => $query->where(fn ($q) => $q->whereNull('map_end_point_id')->orWhere('map_end_point_id', '!=', $exceptPoint)))
             ->exists();
@@ -1470,6 +1747,10 @@ class MapEditService
 
     private function facilityExists(MallMap $map, string $name, ?int $exceptPoint = null): bool
     {
+        if ($this->work !== null) {
+            return $this->heldByOther($this->work['facilities'][$name] ?? [], $exceptPoint);
+        }
+
         return DB::table('map_facility_anchors')->where('mall_map_id', $map->id)->where('facility_name', $name)
             ->when($exceptPoint !== null, fn ($query) => $query->where(fn ($q) => $q->whereNull('map_end_point_id')->orWhere('map_end_point_id', '!=', $exceptPoint)))
             ->exists();
@@ -1477,6 +1758,11 @@ class MapEditService
 
     private function checkpointExists(MallMap $map, string $code, ?int $exceptPoint = null): bool
     {
+        if ($this->work !== null) {
+            return $this->heldByOther($this->work['checkpoints'][$code] ?? [], $exceptPoint)
+                || $this->heldByOther($this->work['placed'][$code] ?? [], $exceptPoint);
+        }
+
         return DB::table('map_checkpoint_anchors')->where('mall_map_id', $map->id)->where('checkpoint_code', $code)
             ->when($exceptPoint !== null, fn ($query) => $query->where(fn ($q) => $q->whereNull('map_end_point_id')->orWhere('map_end_point_id', '!=', $exceptPoint)))
             ->exists()

@@ -151,6 +151,10 @@ As the signed-in map administrator, open <http://127.0.0.1:8100/admin/maps> and 
 
 20. Click the sign and raise it in the **Selected** panel; wait for "Saved". **Expect:** the sign moves up; the door's green pin and its key stay where they were, and a route to the door is unchanged. Then open **Edit** on `Sign check door` in **Points**: the form has **no** "Also create a shop sign" box (only a new entrance can add one). **Cancel**.
 
+21. In **Points**, click **Edit** on the QR code `G-C11` from step 9, then **Move (click a wall)**, click another wall face a few metres along the corridor, and **Save changes**.
+
+**Expect:** the save finishes in a few seconds; the light blue square, its key and its address stay the same, and the square stands on the new wall. Reload the page: the QR code is still at the new place. Click the floor instead of a wall while moving: it is refused with the red message "Click a wall or pillar face for the QR code.", and the code stays where it was. If the map service uses a database far away (for example Neon), the save may take up to about ten seconds but must still succeed. It must never stop with a time-out while the QR code stays at the old place. Automatic coverage: `map-service/tests/Feature/MapEditTest.php` (`test_moving_a_qr_code_on_a_busy_map_writes_the_graph_in_few_queries`).
+
 ### 6. Node names and details
 
 1. In the 3D editor with no tool chosen (press Esc), click **Top**, and hold the mouse over the green dot of shop `G-101`'s main door. **Expect:** the bar at the bottom reads "Unit G-101 main door · E-G-101 · Shop entrance of unit G-101 (main door) · click for details" and the pointer becomes a hand.
@@ -228,6 +232,7 @@ With the signed-in map administrator, compare the **walkways** count on <http://
 - A red message says a click missed the scan: QR codes need a wall of the scan; for points, paths and moves choose one floor in **View**, then clicks beside the scan land on its level. Nodes and walkways are picked where they are drawn, scan or not.
 - A click on a node while a point, path or change form is open says "Save or cancel the form that is open": finish that form first.
 - "not applied" next to a change after importing a new version: that version no longer has the node codes the change names; open **Edit** on it and give the new codes (or undo it).
+- Saving a point or moving a QR code stops after about 30 seconds and nothing moves: check `map-service/storage/logs/laravel.log` for "Maximum execution time". Each save rebuilds the map graph, and it must take a few dozen database queries, not one per walkway.
 - "not applied" next to a later change right after you edited an earlier one: the later change named the old nodes or walkway; edit it too, or undo it.
 
 ## Result
