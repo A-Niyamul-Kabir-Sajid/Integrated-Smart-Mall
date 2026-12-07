@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\MallMap;
+use App\Models\MapConnector;
 use App\Models\MapEndPoint;
 use App\Models\MapEntranceShop;
 use App\Models\MapGraphEdit;
@@ -571,6 +572,27 @@ class MapEditService
         $fields['to_code'] = $code('to_code');
         if ($action === 'connect') {
             $fields['data'] = ['step_free' => (bool) ($data['step_free'] ?? true), 'one_way' => (bool) ($data['one_way'] ?? false)];
+        } elseif ($action === 'add_connector') {
+            $type = (string) ($data['connector_type'] ?? 'stairs');
+            if (! in_array($type, MapConnector::TYPES, true)) {
+                throw new InvalidArgumentException('Choose a connector type: stairs, elevator, or escalator.');
+            }
+            $direction = (string) ($data['direction'] ?? ($type === 'escalator' ? 'up' : 'both'));
+            if (! in_array($direction, ['both', 'up', 'down'], true)) {
+                throw new InvalidArgumentException('Choose a connector direction: both, up, or down.');
+            }
+            if ($type === 'escalator' && $direction === 'both') {
+                throw new InvalidArgumentException('An escalator runs one way only (up or down).');
+            }
+            $name = trim((string) ($data['connector_name'] ?? ''));
+            if (mb_strlen($name) > 80) {
+                throw new InvalidArgumentException('A connector name has at most 80 characters.');
+            }
+            $fields['data'] = [
+                'connector_type' => $type,
+                'direction' => $direction,
+                'connector_name' => $name !== '' ? $name : null,
+            ];
         } elseif ($action === 'edit_edge') {
             $changes = array_filter([
                 'step_free' => isset($data['step_free']) ? (bool) $data['step_free'] : null,
@@ -619,6 +641,7 @@ class MapEditService
             } else {
                 $problem = match ($edit->action) {
                     'connect' => $this->connectNodes($map, $from, $to, $edit->data ?? [], $settings),
+                    'add_connector' => $this->addConnector($map, $from, $to, $edit->data ?? []),
                     'edit_edge' => $this->changeWalkway($map, $from, $to, $edit->data ?? []),
                     'remove_edge' => $this->removeWalkway($map, $from, $to),
                     default => "Unknown change {$edit->action}.",
@@ -678,6 +701,91 @@ class MapEditService
         }
 
         return $added === 0 ? "{$from->node_code} and {$to->node_code} are already joined by a walkway." : null;
+    }
+
+    /**
+     * Join two landing nodes on different floors with an explicit stair, lift or escalator connector.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function addConnector(MallMap $map, object $from, object $to, array $data): ?string
+    {
+        if ($from->floor_code === $to->floor_code) {
+            return "A stair, lift or escalator connector must join landing nodes on two different floors ({$from->node_code} and {$to->node_code} are both on floor {$from->floor_code}).";
+        }
+        $type = (string) ($data['connector_type'] ?? 'stairs');
+        $direction = (string) ($data['direction'] ?? ($type === 'escalator' ? 'up' : 'both'));
+        if (! in_array($type, MapConnector::TYPES, true)) {
+            return "Unknown connector type {$type}.";
+        }
+        if (! in_array($direction, ['both', 'up', 'down'], true) || ($type === 'escalator' && $direction === 'both')) {
+            return 'An escalator runs one way only (up or down).';
+        }
+        if ($this->edgesBetween($map, (int) $from->id, (int) $to->id) !== []) {
+            return "{$from->node_code} and {$to->node_code} are already joined.";
+        }
+
+        $prefix = match ($type) {
+            'elevator' => 'Lift',
+            'escalator' => 'Escalator',
+            default => 'Stairs',
+        };
+        $name = trim((string) ($data['connector_name'] ?? ''));
+        if ($name === '') {
+            $name = mb_substr("{$prefix} {$from->node_code} – {$to->node_code}", 0, 80);
+        }
+        if (DB::table('map_connectors')->where('mall_map_id', $map->id)->where('name', $name)->exists()) {
+            return "A connector called “{$name}” is already on this map.";
+        }
+
+        $accessible = $type === 'elevator';
+        $connectorId = DB::table('map_connectors')->insertGetId([
+            'mall_map_id' => $map->id,
+            'name' => $name,
+            'connector_type' => $type,
+            'direction' => $direction,
+            'is_accessible' => $accessible,
+        ]);
+        foreach ([$from, $to] as $stop) {
+            DB::table('map_connector_stops')->insert([
+                'mall_map_id' => $map->id,
+                'map_connector_id' => $connectorId,
+                'map_node_id' => $stop->id,
+                'floor_code' => $stop->floor_code,
+            ]);
+        }
+
+        $lower = (float) $from->z_m <= (float) $to->z_m ? $from : $to;
+        $higher = $lower->id === $from->id ? $to : $from;
+        $dx = (float) $to->x_m - (float) $from->x_m;
+        $dy = (float) $to->y_m - (float) $from->y_m;
+        $dz = (float) $to->z_m - (float) $from->z_m;
+        $length = round(max(3.0, sqrt($dx * $dx + $dy * $dy + $dz * $dz)), 3);
+        $seconds = match ($type) {
+            'elevator' => round(15.0 + abs($dz) * 2.0, 2),
+            'escalator' => round(max(6.0, $length / 0.6), 2),
+            default => round(max(8.0, $length / 0.5), 2),
+        };
+
+        $pairs = match ($direction) {
+            'up' => [[$lower->id, $higher->id]],
+            'down' => [[$higher->id, $lower->id]],
+            default => [[$lower->id, $higher->id], [$higher->id, $lower->id]],
+        };
+        foreach ($pairs as [$a, $b]) {
+            DB::table('map_edges')->insert([
+                'mall_map_id' => $map->id,
+                'from_node_id' => $a,
+                'to_node_id' => $b,
+                'length_m' => $length,
+                'expected_seconds' => $seconds,
+                'is_accessible' => $accessible,
+                'status' => 'open',
+                'map_connector_id' => $connectorId,
+            ]);
+        }
+
+        return null;
     }
 
     /**
