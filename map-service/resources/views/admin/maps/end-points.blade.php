@@ -60,13 +60,29 @@
                 <option value="move_node">Move a node</option>
                 <option value="remove_node">Remove a node</option>
                 <option value="connect">Connect two nodes</option>
+                <option value="add_connector">Add stairs / lift between floors</option>
                 <option value="edit_edge">Change a walkway</option>
                 <option value="remove_edge">Remove a walkway</option>
             </select>
         </label>
         <label data-graph-field="move_node remove_node">Node <input type="text" name="node_code" list="node-codes" maxlength="80"></label>
-        <label data-graph-field="connect edit_edge remove_edge">From node <input type="text" name="from_code" list="node-codes" maxlength="80"></label>
-        <label data-graph-field="connect edit_edge remove_edge">To node <input type="text" name="to_code" list="node-codes" maxlength="80"></label>
+        <label data-graph-field="connect add_connector edit_edge remove_edge">From node <input type="text" name="from_code" list="node-codes" maxlength="80"></label>
+        <label data-graph-field="connect add_connector edit_edge remove_edge">To node <input type="text" name="to_code" list="node-codes" maxlength="80"></label>
+        <label data-graph-field="add_connector">Connector kind
+            <select name="connector_type">
+                <option value="stairs">Stairs (not step-free)</option>
+                <option value="elevator">Lift / elevator (step-free)</option>
+                <option value="escalator">Escalator (one-way, not step-free)</option>
+            </select>
+        </label>
+        <label data-graph-field="add_connector">Connector name (optional) <input type="text" name="connector_name" maxlength="80" placeholder="e.g. Central Stairs"></label>
+        <label data-graph-field="add_connector">Connector direction
+            <select name="direction">
+                <option value="both">Both ways (stairs / lift)</option>
+                <option value="up">Up only</option>
+                <option value="down">Down only</option>
+            </select>
+        </label>
         <label data-graph-field="move_node">New x (metres) <input type="number" name="x" step="0.01"></label>
         <label data-graph-field="move_node">New y (metres) <input type="number" name="y" step="0.01"></label>
         <label data-graph-field="edit_edge">Direction
@@ -122,6 +138,22 @@
                                         <label class="check"><input type="hidden" name="step_free" value="0"><input type="checkbox" name="step_free" value="1" @checked($data['step_free'] ?? true)> Step-free</label>
                                         <label class="check"><input type="hidden" name="one_way" value="0"><input type="checkbox" name="one_way" value="1" @checked($data['one_way'] ?? false)> One way (from → to)</label>
                                     </div>
+                                @elseif ($edit->action === 'add_connector')
+                                    <label>Connector kind
+                                        <select name="connector_type">
+                                            <option value="stairs" @selected(($data['connector_type'] ?? 'stairs') === 'stairs')>Stairs (not step-free)</option>
+                                            <option value="elevator" @selected(($data['connector_type'] ?? null) === 'elevator')>Lift / elevator (step-free)</option>
+                                            <option value="escalator" @selected(($data['connector_type'] ?? null) === 'escalator')>Escalator (one-way, not step-free)</option>
+                                        </select>
+                                    </label>
+                                    <label>Connector name (optional) <input type="text" name="connector_name" value="{{ $data['connector_name'] ?? '' }}" maxlength="80"></label>
+                                    <label>Direction
+                                        <select name="direction">
+                                            <option value="both" @selected(($data['direction'] ?? 'both') === 'both')>Both ways</option>
+                                            <option value="up" @selected(($data['direction'] ?? null) === 'up')>Up only</option>
+                                            <option value="down" @selected(($data['direction'] ?? null) === 'down')>Down only</option>
+                                        </select>
+                                    </label>
                                 @elseif ($edit->action === 'edit_edge')
                                     <label>Direction
                                         <select name="direction">

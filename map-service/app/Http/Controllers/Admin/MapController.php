@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Annotation;
+use App\Models\ApiKey;
 use App\Models\MallMap;
 use App\Services\AnnotationStore;
 use App\Services\GlbImporter;
 use App\Services\MapPublisher;
 use App\Services\PackagePresenter;
+use App\Services\ShopDirectory;
+use App\Services\ViewerSessionService;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -16,6 +19,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -36,6 +40,8 @@ class MapController extends Controller
         private PackagePresenter $presenter,
         private AnnotationStore $store,
         private MapPublisher $publisher,
+        private ShopDirectory $shops,
+        private ViewerSessionService $viewer,
     ) {}
 
     /**
@@ -60,6 +66,7 @@ class MapController extends Controller
             'mallRefs' => $all->pluck('mall_ref')->filter()->unique()->sort()->values(),
             'recipients' => $this->recipients(),
             'mallNames' => $this->mallNames(),
+            'defaultTimezone' => (string) config('mapservice.timezone'),
             'maxUploadMb' => intdiv(self::MAX_UPLOAD_KB, 1024),
         ]);
     }
@@ -92,7 +99,8 @@ class MapController extends Controller
 
     /**
      * Import a raw .glb scan chosen in the file picker as a draft map
-     * (ISM-193, D-030). Blender packages are imported with map:import.
+     * (ISM-193, D-030), with one floor per storey found in the scan.
+     * Blender packages are imported with map:import.
      */
     public function import(Request $request): RedirectResponse
     {
@@ -111,12 +119,106 @@ class MapController extends Controller
         ]);
 
         try {
-            $map = $this->glb->import($data['model'], trim($data['name']));
+            $result = $this->glb->import($data['model'], trim($data['name']));
         } catch (InvalidArgumentException $error) {
             return back()->withErrors(['model' => $error->getMessage()])->withInput();
         }
 
-        return redirect()->route('admin.maps.index')->with('status', "Imported “{$map->name}” as a draft. Open it in the 3D editor to draw its walkways.");
+        return redirect()->route('admin.maps.index')->with('status', $result->message());
+    }
+
+    /**
+     * Save a map's administrative settings (name, mall slug, time zone and
+     * shop editor) in one atomic request.
+     */
+    public function update(Request $request, MallMap $mallMap): RedirectResponse
+    {
+        $redirectUrl = $this->indexRedirectUrl($request);
+
+        $validator = Validator::make($request->all(), [
+            'name' => ['required', 'string', 'max:120', Rule::unique('mall_maps', 'name')->ignore($mallMap->id)],
+            'mall_ref' => ['nullable', 'string', 'max:100', 'regex:'.MapPublisher::MALL_REF_PATTERN],
+            'timezone' => ['nullable', 'string', 'timezone:all'],
+            'shop_editor_mall_id' => ['nullable', 'string', 'regex:/^'.ApiKey::ID_PATTERN.'$/'],
+        ], [
+            'name.unique' => 'Another map already has this name.',
+            'mall_ref.regex' => MapPublisher::MALL_REF_MESSAGE,
+            'shop_editor_mall_id.regex' => 'A mall id is 1 to 64 letters, digits, dots, colons, dashes or underscores, as the Smart Mall app gives it.',
+        ]);
+
+        if ($validator->fails()) {
+            return redirect($redirectUrl)
+                ->withErrors($validator)
+                ->withInput($request->except(['_token', '_method']) + ['_editing_map' => $mallMap->id]);
+        }
+
+        $data = $validator->validated();
+        $newName = trim((string) $data['name']);
+        $newMallRef = $data['mall_ref'] ?? null;
+        $newTimezone = $data['timezone'] ?? null;
+        $newShopEditor = $data['shop_editor_mall_id'] ?? null;
+
+        $changes = [];
+
+        DB::transaction(function () use ($request, $mallMap, $newName, $newMallRef, $newTimezone, $newShopEditor, &$changes): void {
+            /** @var MallMap $map */
+            $map = MallMap::query()->whereKey($mallMap->id)->lockForUpdate()->firstOrFail();
+
+            $oldName = $map->name;
+            $oldMallRef = $map->mall_ref;
+            $oldTimezone = $map->timezone;
+            $oldShopEditor = $map->shop_editor_mall_id;
+
+            if ($newName !== $oldName) {
+                $map->forceFill(['name' => $newName])->save();
+                $changes[] = "renamed from “{$oldName}”";
+            }
+
+            if ($newMallRef !== $oldMallRef) {
+                $replaced = $map->isPublished() && $newMallRef !== null
+                    ? MallMap::query()
+                        ->where('mall_ref', $newMallRef)
+                        ->where('status', 'published')
+                        ->whereKeyNot($map->id)
+                        ->pluck('name')
+                    : collect();
+
+                $this->publisher->assignMall($map, $newMallRef);
+                $mallChange = $newMallRef === null ? 'no mall assigned' : "mall {$newMallRef}";
+                if ($replaced->isNotEmpty()) {
+                    $mallChange .= ' ('.$replaced->map(fn (string $name): string => "“{$name}”")->implode(', ').' went back to draft)';
+                }
+                $changes[] = $mallChange;
+            }
+
+            if ($newTimezone !== $oldTimezone) {
+                MallMap::query()
+                    ->when($map->mall_ref !== null, fn ($query) => $query->where('mall_ref', $map->mall_ref), fn ($query) => $query->whereKey($map->id))
+                    ->update(['timezone' => $newTimezone]);
+                $map->forceFill(['timezone' => $newTimezone])->syncOriginalAttribute('timezone');
+                $shown = $newTimezone ?? config('mapservice.timezone').' (default)';
+                $changes[] = "time zone {$shown}";
+            }
+
+            $shopEditorSubmittedChanged = $request->has('original_shop_editor_mall_id')
+                ? $newShopEditor !== ($request->input('original_shop_editor_mall_id') ?: null)
+                : $newShopEditor !== $oldShopEditor;
+
+            if ($shopEditorSubmittedChanged && $newShopEditor !== $oldShopEditor) {
+                $this->shops->setEditor($map, $newShopEditor);
+                $changes[] = $newShopEditor === null
+                    ? 'shop editor cleared (next mall to attach takes it)'
+                    : "shop editor set to {$newShopEditor} (shops and entrances kept)";
+            }
+        });
+
+        $mallMap->refresh();
+
+        $message = $changes === []
+            ? "No changes were made to “{$mallMap->name}”."
+            : "Saved settings for “{$mallMap->name}”: ".implode('; ', $changes).'.';
+
+        return redirect($redirectUrl)->with('status', $message);
     }
 
     /**
@@ -134,14 +236,56 @@ class MapController extends Controller
         return back()->with('status', "“{$old}” is now called “{$mallMap->name}”.");
     }
 
-    public function show(MallMap $mallMap): RedirectResponse
+    public function show(Request $request, MallMap $mallMap): RedirectResponse
     {
+        $this->viewer->forgetGrant($request, $mallMap->id);
+
         return redirect('/viewer/index.html?map='.$mallMap->id);
     }
 
-    public function package(MallMap $mallMap): JsonResponse
+    public function package(Request $request, MallMap $mallMap): JsonResponse
     {
-        return response()->json($this->presenter->package($mallMap));
+        $package = $this->presenter->package($mallMap);
+        $package['hide_unlinked_items'] = (bool) $mallMap->hide_unlinked_items;
+        $grant = $request->attributes->get('viewer_grant');
+        if (is_array($grant) && ($grant['key'] ?? null) instanceof ApiKey) {
+            $package['viewer_mode'] = 'scoped';
+            $package['viewer_permissions'] = $this->viewer->permissionsFor($grant['key']);
+            if (is_string($grant['return_url'] ?? null) && $grant['return_url'] !== '') {
+                $package['viewer_return_url'] = $grant['return_url'];
+            }
+        } else {
+            $package['viewer_mode'] = 'admin';
+            $package['viewer_permissions'] = [
+                'annotations' => true,
+                'displays' => true,
+                'shops' => true,
+                'facilities' => true,
+                'graph' => true,
+            ];
+        }
+
+        return response()->json($package);
+    }
+
+    /**
+     * Toggle whether map-only facilities, unlinked shop signs, and unlinked
+     * shop entrances (items not in Smart Mall) are hidden from visitors.
+     * Advertisements are never auto-hidden by this setting.
+     */
+    public function visitorVisibility(Request $request, MallMap $mallMap): JsonResponse
+    {
+        $data = $request->validate([
+            'hide_unlinked_items' => ['required', 'boolean'],
+        ]);
+
+        $mallMap->forceFill([
+            'hide_unlinked_items' => (bool) $data['hide_unlinked_items'],
+        ])->save();
+
+        return response()->json([
+            'hide_unlinked_items' => (bool) $mallMap->hide_unlinked_items,
+        ]);
     }
 
     public function annotations(MallMap $mallMap): JsonResponse
@@ -165,19 +309,20 @@ class MapController extends Controller
 
     public function status(Request $request, MallMap $mallMap): RedirectResponse
     {
+        $redirectUrl = $this->indexRedirectUrl($request);
         $data = $request->validate(['status' => ['required', Rule::in(['draft', 'published'])]]);
         if ($data['status'] === 'draft') {
             $this->publisher->unpublish($mallMap);
 
-            return back()->with('status', "“{$mallMap->name}” is hidden from the API.");
+            return redirect($redirectUrl)->with('status', "“{$mallMap->name}” is hidden from the API.");
         }
 
         $replaced = $mallMap->mall_ref === null ? collect() : MallMap::query()
             ->where('mall_ref', $mallMap->mall_ref)->where('status', 'published')->whereKeyNot($mallMap->id)->pluck('name');
         $this->publisher->publish($mallMap);
 
-        return back()->with('status', $mallMap->mall_ref === null
-            ? "“{$mallMap->name}” is now visible through the API. It belongs to no mall, so the Smart Mall app cannot find it: use Set mall."
+        return redirect($redirectUrl)->with('status', $mallMap->mall_ref === null
+            ? "“{$mallMap->name}” is now visible through the API. It belongs to no mall, so the Smart Mall app cannot find it: open Edit to set its mall slug."
             : "“{$mallMap->name}” is now the published map of mall {$mallMap->mall_ref}."
                 .($replaced->isEmpty() ? '' : ' '.$replaced->map(fn (string $name): string => "“{$name}”")->implode(', ').' went back to draft.'));
     }
@@ -215,12 +360,29 @@ class MapController extends Controller
             : "Opening hours of mall {$mallMap->mall_ref} are read in {$shown}.");
     }
 
-    public function destroy(MallMap $mallMap): RedirectResponse
+    public function destroy(Request $request, MallMap $mallMap): RedirectResponse
     {
         Storage::disk('local')->deleteDirectory($mallMap->storage_dir);
         $mallMap->delete();
 
-        return redirect()->route('admin.maps.index')->with('status', "Deleted “{$mallMap->name}”.");
+        return redirect($this->indexRedirectUrl($request))->with('status', "Deleted “{$mallMap->name}”.");
+    }
+
+    private function indexRedirectUrl(Request $request): string
+    {
+        $search = $request->has('q')
+            ? trim((string) $request->input('q', ''))
+            : $this->refererSearch($request);
+
+        return route('admin.maps.index', $search !== '' ? ['q' => $search] : []);
+    }
+
+    private function refererSearch(Request $request): string
+    {
+        $query = [];
+        parse_str((string) parse_url((string) $request->headers->get('referer', ''), PHP_URL_QUERY), $query);
+
+        return is_string($query['q'] ?? null) ? trim($query['q']) : '';
     }
 
     /**
@@ -282,7 +444,7 @@ class MapController extends Controller
             'map_id' => $mallMap->id,
             'revision' => $mallMap->annotation_revision,
             'timezone' => $mallMap->timezone ?: config('mapservice.timezone'),
-            'annotations' => $mallMap->annotations()->with(['mallMap', 'display'])->get()
+            'annotations' => $mallMap->annotations()->with(['mallMap', 'display', 'shop'])->get()
                 ->map(fn (Annotation $annotation): array => $this->presenter->annotation($annotation))->values(),
         ];
     }
