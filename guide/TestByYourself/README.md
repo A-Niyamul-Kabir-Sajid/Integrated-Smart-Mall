@@ -30,7 +30,7 @@ Every account password is `password`. The app runs at <http://127.0.0.1:8000>.
 | [19_saved_parking_and_occupancy](19_saved_parking_and_occupancy.md) | Save your parking spot, directions back, simulated free spaces, parking zones | EPIC-09 |
 | [20_shop_onboarding_and_staff](20_shop_onboarding_and_staff.md) | Apply for a shop, mall approval or rejection, profile and hours, staff invitations and work functions, suspension | EPIC-10 |
 | [21_stock_and_inventory](21_stock_and_inventory.md) | Track stock per listing, history, low-stock alerts, extra product options | EPIC-10 |
-| [22_orders_sales_and_receipts](22_orders_sales_and_receipts.md) | Order and collect, accept and hand over, counter sales, review codes, receipts, voids | EPIC-10 |
+| [22_orders_sales_and_receipts](22_orders_sales_and_receipts.md) | Order and collect, accept and hand over, counter sales, review keys, receipts, voids | EPIC-10 |
 | [23_returns_and_exchanges](23_returns_and_exchanges.md) | Request, approve, complete returns and exchanges, restock, refunded sales | EPIC-10 |
 | [24_promotions_and_coupons](24_promotions_and_coupons.md) | Storewide offers, coupon codes, limits, discounts reaching the sale | EPIC-10 |
 | [25_customer_support](25_customer_support.md) | Customer writes to a shop, shop answers, close, isolation | EPIC-10 |
@@ -58,6 +58,7 @@ Every account password is `password`. The app runs at <http://127.0.0.1:8000>.
 | [47_ui_refresh](47_ui_refresh.md) | Smart Mall UI refresh: logo, fonts, customer header and phone tab bar, mall home, map page, shop workspace and mall admin shells on every staff page, role-filtered menus, product search, Bangla labels | UI refresh |
 | [48_map_service_look](48_map_service_look.md) | Map service look: the light indoor theme of the sign-in page, admin pages with the sidebar, raw scans, the API docs, the 3D editor (outlined walkways, white label tags) and the visitor's embedded map; phone widths and tool placement; the cyberpunk theme gone; printing stays plain | EPIC-15 |
 | [49_review_demo_data](49_review_demo_data.md) | Every review state on seeded data: verified and revoked badges, replies, open and dismissed reports, hidden and restored reviews, withdrawal, the edit window, the rating trend behind the dashboards | EPIC-07, EPIC-12, EPIC-16 |
+| [50_review_verification_keys](50_review_verification_keys.md) | Review verification keys issued with every order handover and counter sale (walk-in too), stock taken out with the sale, the buyer's keys in the account, Copy and QR code, the QR link filling the review form, a new key for a lost one, refusals | EPIC-06, 07, 10 |
 
 ## Helpers
 
