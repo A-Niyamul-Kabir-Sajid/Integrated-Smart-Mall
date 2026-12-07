@@ -3,6 +3,7 @@
 namespace App\Modules\ProductsCatalogue\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\MallShopDirectory\Contracts\DirectoryLookup;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\ProductsCatalogue\Contracts\CatalogueLookup;
 use App\Modules\ProductsCatalogue\Models\Product;
@@ -21,7 +22,7 @@ class ProductController extends Controller
 {
     public const MAX_COMPARED = 4;
 
-    public function index(Request $request, Mall $publicMall, CatalogueLookup $catalogue): View
+    public function index(Request $request, Mall $publicMall, CatalogueLookup $catalogue, DirectoryLookup $directory): View
     {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
@@ -34,6 +35,9 @@ class ProductController extends Controller
         ]);
 
         $products = $catalogue->searchProducts($publicMall, [...$filters, 'available_only' => $request->boolean('available_only')]);
+        $activeShop = filled($filters['shop'] ?? null)
+            ? $directory->listedShops($publicMall->getKey())->firstWhere('slug', $filters['shop'])
+            : null;
 
         if (filled($filters['q'] ?? null) && (int) $request->query('page', 1) <= 1) {
             VisitorActivity::report(new VisitorActivity(ActivityType::ProductSearch, $publicMall->getKey(), term: $filters['q'], resultCount: $products->total(), category: $filters['category'] ?? null));
@@ -43,6 +47,7 @@ class ProductController extends Controller
             'mall' => $publicMall,
             'products' => $products,
             'filters' => $filters,
+            'activeShop' => $activeShop,
             'categories' => ProductCategory::query()->orderBy('name')->get(),
         ]);
     }

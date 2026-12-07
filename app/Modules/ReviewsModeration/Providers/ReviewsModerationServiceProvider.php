@@ -9,6 +9,7 @@ use App\Modules\PurchaseVerification\Events\PurchaseStatusChanged;
 use App\Modules\ReviewsModeration\Contracts\ReviewSummaryLookup;
 use App\Modules\ReviewsModeration\Listeners\RevokeVerificationWhenPurchaseEnds;
 use App\Modules\ReviewsModeration\Services\RatingSummaryService;
+use App\Modules\ReviewsModeration\Services\ReviewQueryService;
 use App\Modules\SharedPlatform\Enums\Ability;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -60,9 +61,15 @@ class ReviewsModerationServiceProvider extends ModuleServiceProvider
         $this->showRatingsOnDirectoryAndCataloguePages();
     }
 
+    public const SHOP_REVIEWS_INITIAL = 5;
+
+    public const SHOP_REVIEWS_STEP = 5;
+
+    public const SHOP_REVIEWS_MAX = 50;
+
     /**
-     * Pushes rating summaries into the shop and product pages of other modules, so those
-     * modules need no knowledge of reviews: their views just render the data when it is present.
+     * Pushes rating summaries and recent shop reviews into the shop and product pages of other
+     * modules, so those modules need no knowledge of reviews: their views just render the data when it is present.
      */
     private function showRatingsOnDirectoryAndCataloguePages(): void
     {
@@ -70,7 +77,13 @@ class ReviewsModerationServiceProvider extends ModuleServiceProvider
             $shop = $view->getData()['shop'] ?? null;
 
             if ($shop !== null) {
-                $view->with('ratingSummary', app(ReviewSummaryLookup::class)->forShop($shop->getKey()));
+                $shown = max(self::SHOP_REVIEWS_INITIAL, min(self::SHOP_REVIEWS_MAX, request()->integer('reviews', self::SHOP_REVIEWS_INITIAL)));
+
+                $view->with('ratingSummary', app(ReviewSummaryLookup::class)->forShop($shop->getKey()))
+                    ->with('shopReviews', app(ReviewQueryService::class)->publicForShop($shop, perPage: $shown))
+                    ->with('shopReviewsShown', $shown)
+                    ->with('shopReviewsStep', self::SHOP_REVIEWS_STEP)
+                    ->with('shopReviewsMax', self::SHOP_REVIEWS_MAX);
             }
         });
 

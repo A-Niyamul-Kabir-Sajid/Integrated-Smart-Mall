@@ -113,9 +113,9 @@ $map = "<MAP_ID>"
 
 Map service account: `admin@map.test`, password `password`, at <http://127.0.0.1:8100/login>.
 
-1. Sign in to the map service, open <http://127.0.0.1:8100/admin/maps>. On "Facility check map" write `<MALL_ID>` in the field before **Set shop editor** and click it.
+1. Sign in to the map service, open <http://127.0.0.1:8100/admin/maps>. Click **Edit** on "Facility check map", write `<MALL_ID>` in **Shop editor mall ID**, and click **Save changes**.
 
-**Expect:** "Mall <MALL_ID> now edits the shops of “Facility check map”; …". This mall now edits the map's directory: shops and facilities.
+**Expect:** "Saved settings for “Facility check map”: shop editor set to <MALL_ID> (shops and entrances kept).". This mall now edits the map's directory: shops and facilities.
 
 2. Window 1: `php artisan maps:register niagara-city-mall --only=facilities`.
 

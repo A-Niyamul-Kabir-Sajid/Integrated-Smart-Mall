@@ -21,7 +21,7 @@
         @endif
         @error('reason_code') <p class="mt-4 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">{{ $message }}</p> @enderror
 
-        <section class="mt-6 rounded-xl border border-slate-200 bg-white p-6" aria-label="{{ __('Rating summary') }}">
+        <section class="mt-6 rounded-2xl border border-slate-200/90 bg-white p-6 shadow-card" aria-label="{{ __('Rating summary') }}">
             <x-rating-summary :summary="$summary" />
             @unless ($isListing)
                 <p class="mt-4 text-xs text-slate-500">{{ __('This score is for the shop. Product reviews are rated separately on each product.') }}</p>
@@ -61,7 +61,7 @@
             @endguest
         </section>
 
-        <section class="mt-8" aria-labelledby="reviews-heading">
+        <section class="mt-8 border-t border-slate-200/90 pt-7" aria-labelledby="reviews-heading">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <h2 id="reviews-heading" class="text-lg font-semibold">{{ __('What customers say') }}</h2>
                 @if ($isListing)

@@ -26,9 +26,9 @@
     --color-saffron-900: #3d2600;
     --color-ink: #0f172a;
     --color-muted: #64748b;
-    --color-surface: #f8fafc;
+    --color-surface: #eef2f6;
     --radius-card: 1.25rem;
-    --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06), 0 1px 3px rgb(15 23 42 / 0.08);
+    --shadow-card: 0 1px 2px rgb(15 23 42 / 0.07), 0 6px 16px -4px rgb(15 23 42 / 0.08);
     --shadow-lift: 0 12px 32px -12px rgb(13 63 60 / 0.25);
 }
 

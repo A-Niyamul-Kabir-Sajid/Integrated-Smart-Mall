@@ -12,7 +12,7 @@ Every screen of the mockup ("Smart Mall UI Refresh" canvas, exported in the `ui/
 ## Setup
 
 1. Start Docker Desktop and run `docker compose up -d` in the project folder (PostgreSQL on 127.0.0.1:5432).
-2. Run `php artisan migrate:fresh --seed`. **It deletes all local data** and creates the demo mall "Niagara City Mall" with 14 shops and these accounts, all with the password `password`:
+2. Run `php artisan migrate:fresh --seed`. **It deletes all local data** and creates the demo mall "Niagara City Mall" with 16 shops and these accounts, all with the password `password`:
 
 | Account | Role |
 |---|---|
@@ -48,9 +48,9 @@ Every screen of the mockup ("Smart Mall UI Refresh" canvas, exported in the `ui/
 1. Open <http://127.0.0.1:8000/malls/niagara-city-mall>.
 
 **Expect, top to bottom:**
-- A dark teal hero with "Welcome to Niagara City Mall", the address chip "Demo Road 32, Sonadanga, Khulna", a search box with a **Shops / Products** switch, a green chip "N of 13 shops open now" and "Ask the assistant".
+- A dark teal hero with "Welcome to Niagara City Mall", the address chip "Demo Road 32, Sonadanga, Khulna", a search box with a **Shops / Products** switch, a green chip "N of 16 shops open now" and "Ask the assistant".
 - On the right, a "Ground Floor" preview: the ground-floor shops (Cafe Brew G-01 to Phone Fix G-07) as tiles in two rows, one open shop in saffron, a white **Checkpoint** dot with a dotted route to it, and **Start directions** under it.
-- Four white cards overlapping the hero: Find a shop ("13 shops on 2 floors"), Compare prices, Map and directions, Facilities.
+- Four white cards overlapping the hero: Find a shop ("16 shops on 2 floors"), Compare prices, Map and directions, Facilities.
 - Browse by category: seven tiles, each with its own icon (cup, shirt, phone, cart, drop, book, briefcase) and its shop count.
 - Open now: up to four shop cards with a heart button, "Floor · unit" and a green "Open until HH:MM" (Pharma Care says "Open 24 hours").
 - Floors on the right: First Floor "6 shops", Ground Floor "7 shops", Basement Parking "2 zones · 140 spaces", then a saffron **Save my parking spot** card.
@@ -132,9 +132,9 @@ The page shows **Overview**, "Active", "Your role: Owner", **New product** and *
 
 **Expect:** the Catalogue opens with only the Espresso listing and "1 listing matches “espresso”", plus **Clear search**. Searching `DEMO-0013` (a SKU) finds the same listing; searching `%` finds nothing.
 
-4. Click the bell.
+4. Click the bell in the top bar.
 
-**Expect:** you return to the overview, scrolled to Needs attention.
+**Expect:** a notification dropdown box opens below the bell (without leaving the page) showing any pending items needing attention with counts, any recent notices, and a **View all on overview** link that opens the overview scrolled to Needs attention. Clicking outside the box or pressing Escape closes it. Covered by `AdminShellTest.php`.
 
 ### 6. Shop workspace as the cashier
 
@@ -146,7 +146,7 @@ The page shows **Overview**, "Active", "Your role: Owner", **New product** and *
 
 1. Sign out, sign in as `mall.admin@demo.test` and open the **Admin home** URL.
 
-**Expect:** a dark teal side menu with "Mall admin", a saffron "NC" card for Niagara City Mall, and the groups Tenants, Operations, Customer care, Insights, Assistant and Settings. There is **no Categories** entry. Complaints shows the number of open complaints. The page shows "Niagara City Mall", **Overview**, an "Active" badge and **New shop**; five Needs attention cards (amber when the count is above 0); Tenants & floors with Active 12, Waiting for approval 1, Suspended 1, Archived 0; Shops by floor with First Floor "6 shops", Ground Floor "7 shops" and Basement Parking "2 parking zones · 140 spaces"; five Quick links; and **Recent changes** with the latest audit entries.
+**Expect:** a dark teal side menu with "Mall admin", a saffron "NC" card for Niagara City Mall, and the groups Tenants, Operations, Customer care, Insights, Assistant and Settings. There is **no Categories** entry. Complaints shows the number of open complaints. The page shows "Niagara City Mall", **Overview**, an "Active" badge and **New shop**; five Needs attention cards, all amber because each has something waiting (Shop applications 4, Maintenance requests 5, Complaints, Open work orders 6, Reported reviews 2); Tenants & floors with Active 12, Waiting for approval 5, Suspended 1, Archived 1 (the four shops that applied, and one turned down); Shops by floor with First Floor "6 shops", Ground Floor "7 shops" and Basement Parking "2 parking zones · 140 spaces"; five Quick links; and **Recent changes** with the latest audit entries.
 
 2. Open the **Admin floors** URL.
 
@@ -156,7 +156,11 @@ The page shows **Overview**, "Active", "Your role: Owner", **New product** and *
 
 **Expect:** the Shops page opens with Cafe Brew.
 
-4. Switch to a 390 px phone width.
+4. Click the notification bell in the top bar (for example on the Floors or Map ads & signs page).
+
+**Expect:** a notification dropdown opens below the bell listing pending admin queues (Shop applications, Maintenance requests, Complaints) with their live counts, any recent notices, and a **View all on overview** link. Clicking a queue opens that screen directly; clicking outside or pressing Escape closes the dropdown. Covered by `AdminShellTest.php`.
+
+5. Switch to a 390 px phone width.
 
 **Expect:** the side menu is replaced by a teal bar with **Menu**; tapping it opens the same groups; tapping it again closes them.
 
