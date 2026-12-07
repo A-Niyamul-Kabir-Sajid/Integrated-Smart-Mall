@@ -116,9 +116,13 @@ Nothing beyond the seed.
 
 **Expect:** `I couldn’t find that in the mall information I have. You can stop by Information Desk (Ground Floor, Main entrance) to ask the team.` with directions and no source list.
 
-2. Ask `What films are showing at the cinema tonight?`, `Will it rain tomorrow?` and `Does the mall have an ice skating rink?`.
+2. Ask `Is there a bowling alley?`, `Will it rain tomorrow?` and `Does the mall have an ice skating rink?`.
 
 **Expect:** the assistant says it could not find the answer and shows directions to the information desk. For the rink question, there should be no product cards or drink suggestions. Covered by `CustomerAssistantTest.php`.
+
+3. Ask `What day is today`, `What time is it?`, `What is 15% off 2000?`, `Which mall is this?` and `How are you?` at <http://127.0.0.1:8000/malls/niagara-city-mall/assistant>.
+
+**Expect:** each generic question is answered directly without sending the visitor to the Information Desk: today's weekday and date in the mall's timezone, current local clock time, `15% off 2,000 is 1,700 (you save 300).`, Niagara City Mall's name/location, and a polite conversational reply. Weather forecasts (`Will it rain tomorrow?`) and unknown mall facilities (`Is there a bowling alley?`) must still be refused as unknown and routed to the Information Desk. Covered by `AssistantServiceTest.php`.
 
 ### 6. Bangla (G)
 
@@ -142,7 +146,11 @@ Nothing beyond the seed.
 
 **Expect:** the public FAQ for Wi-Fi shows `NCM-Guest`, and the parking FAQ shows `BDT 30` for the first two hours for cars. Both have a source and neither is reported as unknown. Covered by `CustomerAssistantTest.php`.
 
-6. Switch back to **English**.
+6. Ask `আজ কি বার?` and `এখন কয়টা বাজে?`.
+
+**Expect:** today's weekday and date in Bangla, and the current mall clock time in Bangla digits (`Asia/Dhaka`). Covered by `AssistantServiceTest.php`.
+
+7. Switch back to **English**.
 
 ### 7. Personal details and refused requests (C)
 
@@ -200,9 +208,9 @@ Only if you have your own key from Google AI Studio. **Never paste a key into th
 
 **Expect:** parking and Wi-Fi answers are in Bangla and each cites its FAQ. A provider failure can give the English source text with the `Quoted from the sources` label.
 
-5. Ask `Can I land a helicopter on the roof?`.
+5. Ask `Can I land a helicopter on the roof?` and `What is the capital of Bangladesh?`.
 
-**Expect:** the assistant says it cannot find the answer and offers the information desk. There is no invented landing information.
+**Expect:** for the helicopter question, the assistant says it cannot find the answer and offers the information desk (no invented landing information). For the general non-mall question (`What is the capital of Bangladesh?`), Gemini answers concisely (`Dhaka`) without attaching mall sources. Covered by `AssistantServiceTest.php`.
 
 6. With Gemini still enabled, ask `Where can I get a cold drink?`, `Which shops are open now?` and `Where is the nearest ATM?`.
 

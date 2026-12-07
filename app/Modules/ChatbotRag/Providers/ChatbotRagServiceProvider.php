@@ -9,11 +9,13 @@ use App\Modules\ChatbotRag\Console\PurgeAssistantData;
 use App\Modules\ChatbotRag\Console\SyncKnowledge;
 use App\Modules\ChatbotRag\Contracts\AnswerGenerator;
 use App\Modules\ChatbotRag\Contracts\ChunkSearch;
+use App\Modules\ChatbotRag\Contracts\GeneralAnswerGenerator;
 use App\Modules\ChatbotRag\Contracts\PublicOfferSource;
 use App\Modules\ChatbotRag\Listeners\RefreshShopKnowledge;
 use App\Modules\ChatbotRag\Models\KnowledgeDocument;
 use App\Modules\ChatbotRag\Services\Generation\FallbackAnswerGenerator;
 use App\Modules\ChatbotRag\Services\Generation\GeneratedAnswerValidator;
+use App\Modules\ChatbotRag\Services\Generation\NullGeneralAnswerGenerator;
 use App\Modules\ChatbotRag\Services\Generation\TemplateAnswerGenerator;
 use App\Modules\ChatbotRag\Services\Knowledge\NoPublicOffers;
 use App\Modules\ChatbotRag\Services\Retrieval\PortableChunkSearch;
@@ -69,6 +71,15 @@ class ChatbotRagServiceProvider extends ModuleServiceProvider
                 $app->make(TemplateAnswerGenerator::class),
                 $app->make(GeneratedAnswerValidator::class),
             );
+        });
+
+        $this->app->bind(GeneralAnswerGenerator::class, function (Application $app): GeneralAnswerGenerator {
+            $driver = (string) config('assistant.driver', 'auto');
+            $useModel = $driver === 'gemini' || ($driver === 'auto' && filled(config('services.gemini.key')));
+
+            return $useModel
+                ? $app->make(GeminiAnswerGenerator::class)
+                : $app->make(NullGeneralAnswerGenerator::class);
         });
     }
 

@@ -5,10 +5,12 @@ namespace App\Modules\ChatbotRag\Console;
 use App\Modules\AccountsAccess\Enums\RoleCode;
 use App\Modules\AccountsAccess\Models\User;
 use App\Modules\ChatbotRag\Contracts\AnswerGenerator;
+use App\Modules\ChatbotRag\Contracts\GeneralAnswerGenerator;
 use App\Modules\ChatbotRag\Services\Evaluation\DemoEvaluationSet;
 use App\Modules\ChatbotRag\Services\Evaluation\EvaluationRunner;
 use App\Modules\ChatbotRag\Services\Generation\FallbackAnswerGenerator;
 use App\Modules\ChatbotRag\Services\Generation\GeneratedAnswerValidator;
+use App\Modules\ChatbotRag\Services\Generation\NullGeneralAnswerGenerator;
 use App\Modules\ChatbotRag\Services\Generation\TemplateAnswerGenerator;
 use App\Modules\MallShopDirectory\Models\Mall;
 use Illuminate\Console\Command;
@@ -38,6 +40,7 @@ class EvaluateAssistant extends Command
         $app->bind(AnswerGenerator::class, fn (Application $app): AnswerGenerator => new FallbackAnswerGenerator(
             null, $app->make(TemplateAnswerGenerator::class), $app->make(GeneratedAnswerValidator::class),
         ));
+        $app->bind(GeneralAnswerGenerator::class, NullGeneralAnswerGenerator::class);
 
         $administrator = User::query()->whereHas('mallMemberships', fn ($memberships) => $memberships->active()
             ->where('mall_id', $mall->getKey())
