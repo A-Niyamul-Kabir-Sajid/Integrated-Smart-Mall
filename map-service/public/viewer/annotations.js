@@ -105,7 +105,7 @@ export function filterSigns(annotations, { kind = 'all', floor = '', query = '',
         if (floor && annotation.floor_code !== floor) {
             return false;
         }
-        const text = [annotation.text, annotation.subtitle, annotation.unit_code, annotation.node_code, annotation.id,
+        const text = [annotation.text, annotation.subtitle, annotation.shop_name, annotation.unit_code, annotation.node_code, annotation.id,
             `floor ${annotation.floor_code ?? ''}`, KINDS[annotation.kind]?.label, hidden ? 'hidden' : null].filter(Boolean).join(' ').toLowerCase();
         return words.every((word) => text.includes(word));
     });
@@ -153,6 +153,8 @@ export function createAnnotation(kind, position, options = {}) {
         id: nextId(options.existing ?? []),
         kind,
         floor_code: options.floor_code ?? null,
+        shop_id: null,
+        shop_name: null,
         unit_code: null,
         node_code: null,
         text: options.text ?? (kind === 'shop_sign' ? 'Shop name' : 'Advertisement'),
@@ -211,6 +213,9 @@ export function validateAnnotation(annotation) {
     }
     if (!Number.isFinite(annotation.yaw_deg) || annotation.yaw_deg < 0 || annotation.yaw_deg >= 360) {
         errors.push(`${label}: yaw must be in [0, 360)`);
+    }
+    if (annotation.shop_id != null && (typeof annotation.shop_id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(annotation.shop_id))) {
+        errors.push(`${label}: shop_id must be empty or a valid shop identifier`);
     }
     if (annotation.unit_code !== null && (typeof annotation.unit_code !== 'string' || annotation.unit_code.length > 40)) {
         errors.push(`${label}: unit code must be empty or up to 40 characters`);
@@ -333,7 +338,7 @@ function round(value, digits = 4) {
 function content(item) {
     if (!item) return null;
     const image = item.image && !item.image.startsWith('data:') ? item.image.split('?')[0] : item.image;
-    return JSON.stringify([item.kind, item.floor_code, item.unit_code || null, item.node_code || null, item.text, item.subtitle || '',
+    return JSON.stringify([item.kind, item.floor_code, item.shop_id || null, item.unit_code || null, item.node_code || null, item.text, item.subtitle || '',
         item.background.toLowerCase(), item.color.toLowerCase(), image, item.width_m, item.lift_m, item.mount,
         item.position.x, item.position.y, item.position.z, item.yaw_deg]);
 }

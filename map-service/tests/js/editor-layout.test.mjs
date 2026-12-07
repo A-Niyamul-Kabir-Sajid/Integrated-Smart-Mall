@@ -110,3 +110,84 @@ test('tool instructions clear the camera controls and Add point is reachable on 
         if (dirname(work) === tmpdir()) rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
     }
 });
+
+test('shop sign picker supports keyboard selection, provisional input reveal/validation and empty or failed directory states', { skip: !browser && 'Set CHROME_BIN' }, () => {
+    const viewerHtml = readFileSync(new URL('../../public/viewer/index.html', import.meta.url), 'utf8');
+    const listsSource = readFileSync(new URL('../../public/viewer/map-lists.js', import.meta.url), 'utf8');
+    const listsUrl = 'data:text/javascript;base64,' + Buffer.from(listsSource).toString('base64');
+    const work = mkdtempSync(join(tmpdir(), 'ism-shop-picker-'));
+    try {
+        const page = join(work, 'picker.html');
+        const stripped = viewerHtml
+            .replace(/<script type="(?:module|importmap)"[^>]*>[\s\S]*?<\/script>/gi, '')
+            .replace(/<script src="\.\/sidebar\.js[^"]*"><\/script>/gi, '');
+        writeFileSync(page, stripped.replace('</body>', `<output id="test-out"></output><script type="module">
+            import * as L from '${listsUrl}';
+            const $ = (id) => document.getElementById(id);
+            $('editor').hidden = false;
+            const directory = [
+                { shop_id: 'cafe-1', name: 'Café Example', codes: ['G-101'] },
+                { shop_id: 'book-1', name: 'Bookshop Example', codes: ['G-102', 'F1-204'] },
+            ];
+            const sign = { id: 'ann-0001', kind: 'shop_sign', shop_id: null, shop_name: null, unit_code: null, text: 'Keep Title', subtitle: 'Keep Sub', node_code: 'G-N0002' };
+            let forceNew = false;
+            const render = (loadState = 'loaded', dir = directory, editorMallId = 'mall-a', error = '') => {
+                const res = L.signShopChoices(dir, { annotation: sign, forceNew });
+                $('f-shop-select').replaceChildren(...res.options.map((o) => new Option(o.label, o.value)));
+                $('f-shop-select').value = res.value;
+                $('f-new-unit-block').hidden = res.value !== L.SIGN_SHOP_NEW;
+                const notes = L.signShopNotes({ hasService: true, loadState, error, editorMallId, directoryCount: dir.length, annotation: sign, selectedValue: res.value });
+                $('f-shop-note').textContent = notes.directoryNote;
+                $('f-shop-note').hidden = !notes.directoryNote;
+            };
+            render();
+            const labels = [...$('f-shop-select').options].map((o) => o.textContent);
+            // Keyboard choose "+ New (not in mall yet)" -> reveals and focuses provisional input.
+            $('f-shop-select').focus();
+            $('f-shop-select').value = L.SIGN_SHOP_NEW;
+            forceNew = true;
+            render();
+            $('f-new-unit').focus();
+            const newFocused = document.activeElement === $('f-new-unit') && !$('f-new-unit-block').hidden;
+            // Invalid provisional code shows problem; valid normalises.
+            const invalidMsg = L.unitCodeProblem('bad code!');
+            const validNorm = L.normaliseUnitCode(' f1-205 ');
+            sign.unit_code = validNorm;
+            // Switch to multi-unit directory choice and verify unrelated fields untouched.
+            forceNew = false;
+            const parsed = L.parseSignShopValue(L.signShopOptionValue('book-1', 'F1-204'));
+            sign.shop_id = parsed.shop_id;
+            sign.unit_code = parsed.unit_code;
+            render();
+            const hiddenAfterDir = $('f-new-unit-block').hidden;
+            // Failed lookup keeps existing selection and keeps "+ New" available.
+            render('error', [], null, 'HTTP 503');
+            const failedHasNew = [...$('f-shop-select').options].some((o) => o.value === L.SIGN_SHOP_NEW);
+            const failedPreserved = sign.shop_id === 'book-1' && sign.unit_code === 'F1-204' && $('f-shop-select').value === L.SIGN_SHOP_UNAVAILABLE;
+            const failedNote = $('f-shop-note').textContent;
+            $('test-out').textContent = JSON.stringify({
+                labels, newFocused, invalidMsg: Boolean(invalidMsg), validNorm, hiddenAfterDir,
+                failedHasNew, failedPreserved, failedNoteHasError: failedNote.includes('HTTP 503'),
+                preservedFields: [sign.text, sign.subtitle, sign.node_code],
+            });
+        </script></body>`));
+        const run = spawnSync(browser, ['--headless', '--disable-gpu', '--no-first-run', '--disable-extensions',
+            '--allow-file-access-from-files', '--user-data-dir=' + join(work, 'profile'), '--dump-dom', pathToFileURL(page).href],
+        { windowsHide: true, encoding: 'utf8', timeout: 30000 });
+        assert.equal(run.status, 0, run.error?.message || run.stderr);
+        const out = JSON.parse(run.stdout.match(/<output id="test-out">([^<]+)<\/output>/)[1]);
+        assert.deepEqual(out, {
+            labels: ['No shop linked', 'Bookshop Example — G-102', 'Bookshop Example — F1-204', 'Café Example — G-101', '+ New (not in mall yet)'],
+            newFocused: true,
+            invalidMsg: true,
+            validNorm: 'F1-205',
+            hiddenAfterDir: true,
+            failedHasNew: true,
+            failedPreserved: true,
+            failedNoteHasError: true,
+            preservedFields: ['Keep Title', 'Keep Sub', 'G-N0002'],
+        });
+    } finally {
+        if (dirname(work) === tmpdir()) rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+    }
+});
