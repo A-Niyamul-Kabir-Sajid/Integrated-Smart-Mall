@@ -1,7 +1,7 @@
 # 45 Map editor: points, QR codes, paths and the navigation graph
 
 **Covers:** EPIC-11 / EPIC-05, Jira ISM-114 and ISM-115, the separate app `map-service/` and the Smart Mall app's Map page (decisions D-022 and D-025)
-**Automated tests:** `map-service/tests/Feature/MapEditTest.php`, `map-service/tests/Feature/GraphEditTest.php` (16), `map-service/tests/Feature/NodeNameTest.php` (7), `map-service/tests/Feature/AdminTest.php` (the Maps page counts and publish warning), `map-service/tests/js/graph-tools.test.mjs` (7: picking, labels, walkways, counts), `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php` (`point:` destination)
+**Automated tests:** `map-service/tests/Feature/MapEditTest.php`, `map-service/tests/js/annotations.test.mjs` (the shop sign a new shop entrance can bring), `map-service/tests/Feature/GraphEditTest.php` (16), `map-service/tests/Feature/NodeNameTest.php` (7), `map-service/tests/Feature/AdminTest.php` (the Maps page counts and publish warning), `map-service/tests/js/graph-tools.test.mjs` (7: picking, labels, walkways, counts), `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php` (`point:` destination)
 **Needs:** nothing else; this file is self-contained
 **Time:** about 60 minutes
 
@@ -141,6 +141,15 @@ As the signed-in map administrator, open <http://127.0.0.1:8100/admin/maps> and 
 15. Click **Recently edited**. **Expect:** only what you added or changed in steps 1–11: the added points, the drawn path, the graph changes, the node you moved in step 3 and any node you named, newest edit first. `E-G-101` is not listed (nobody edited it). Click **Previously edited**: "Nothing edited before the last 24 hours." in each list (unless the map has older edits).
 16. Click **All** and type `prayer` in the search box. **Expect:** Points shows only `Prayer room G` (and any node named with "prayer"), with the count "(1 of N)"; Drawn paths and Graph changes say "Nothing matches “prayer”.". Type `PRAYER   room g`: the same result (case and extra spaces are ignored, every word must match). Type `unit:G-101`: the door `E-G-101` is listed. Type the key of the move from step 3: only that graph change is listed. Type `escalator`: lists without a match say "Nothing matches “escalator”." Clear the box: everything comes back and the counts lose "of".
 17. With the box empty, click **Previously edited**, then **All**. **Expect:** only one button is highlighted at a time and the 3D map does not change; the filter only hides rows in the lists.
+18. Press Esc, click **＋ Point** and click the floor of the corridor in front of shop `G-201` (east end, near `G-N0016`). Choose **Shop entrance**, Name `Sign check door`, leave the shop **Unassigned** (this test mall has no shops attached).
+
+**Expect:** under **Main door** a box **Also create a shop sign**, unticked, and no height field. Tick it: **Sign height above door (m)** appears with `2.4`, and a green board floats over the preview pin at that height. Type `3`: the board rises. Choose **Facility**: the box, the field and the board go; choose **Shop entrance** again: they come back.
+
+19. With the box ticked and `3` in the height, click **Save point**.
+
+**Expect:** the new key is shown, and a shop sign reading "Sign check door" hangs over the door 3 m above the floor. It is listed under "Signs and advertisements", and the save status ends in "Saved". Reload the page: the door and the sign are both still there.
+
+20. Click the sign and raise it in the **Selected** panel; wait for "Saved". **Expect:** the sign moves up; the door's green pin and its key stay where they were, and a route to the door is unchanged. Then open **Edit** on `Sign check door` in **Points**: the form has **no** "Also create a shop sign" box (only a new entrance can add one). **Cancel**.
 
 ### 6. Node names and details
 

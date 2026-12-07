@@ -88,10 +88,24 @@
                 @endforeach
             </fieldset>
 
-            <label class="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="hidden" value="1" @checked(old('hidden', $display->hidden)) class="size-4 accent-brand-600">
-                {{ __('Hide it from visitors (it keeps its place on the map)') }}
-            </label>
+            @php($isHidden = (bool) old('hidden', $display->hidden))
+            <div @class([
+                'rounded-xl border p-3.5',
+                'border-amber-300 bg-amber-50/80' => $isHidden,
+                'border-slate-200 bg-slate-50/70' => ! $isHidden,
+            ])>
+                <label class="flex cursor-pointer items-start gap-2.5 text-sm">
+                    <input type="checkbox" name="hidden" value="1" @checked($isHidden) class="mt-0.5 size-4 accent-brand-600">
+                    <span>
+                        <span class="font-medium text-slate-900">{{ __('Hide it from visitors (it keeps its place on the map)') }}</span>
+                        @if ($isHidden)
+                            <span class="mt-0.5 block text-xs text-amber-900">{{ __('Currently hidden: visitors will not see this ad or sign until you uncheck this box, even inside its scheduled hours.') }}</span>
+                        @else
+                            <span class="mt-0.5 block text-xs text-slate-500">{{ __('Check this to temporarily hide it without removing its placement on the 3D map.') }}</span>
+                        @endif
+                    </span>
+                </label>
+            </div>
 
             <button type="submit" class="rounded-lg bg-brand-600 px-5 py-2.5 font-medium text-white hover:bg-brand-700">{{ $isNew ? __('Add ad or sign') : __('Save ad or sign') }}</button>
         </form>

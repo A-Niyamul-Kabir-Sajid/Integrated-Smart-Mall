@@ -275,3 +275,114 @@ test('CodeScanner.dispose releases WebGL resources cleanly and foreign QR codes 
     const mapCodes = new Map([['k3j9x2m1q8wa', { checkpoint_code: 'G-C01' }]]);
     assert.equal(mapCodes.get(M.slugFromCode('https://other-mall.example/malls/other/map/qr/foreign999999')), undefined);
 });
+
+test('3D deviceCameraBasis has zero gimbal lock upright and rotates full 360 degrees accurately', () => {
+    // Upright portrait facing North (+Y): alpha=0, beta=90, gamma=0
+    const north = M.deviceCameraBasis(0, 90, 0);
+    closeVec(north.right, [1, 0, 0], 1e-9, 'north right=East');
+    closeVec(north.up, [0, 0, 1], 1e-9, 'north up=Up');
+    closeVec(north.forward, [0, 1, 0], 1e-9, 'north forward=North');
+    close(north.yaw, Math.PI / 2, 1e-9, 'north yaw');
+
+    // Turning 90 deg right (clockwise from above -> alpha=270): faces East (+X), right is South (-Y)
+    const east = M.deviceCameraBasis(270, 90, 0);
+    closeVec(east.forward, [1, 0, 0], 1e-9, 'east forward=East');
+    closeVec(east.right, [0, -1, 0], 1e-9, 'east right=South');
+
+    // Tilted upward past vertical (beta=100): smooth forward.z > 0 with zero jump
+    const upTilt = M.deviceCameraBasis(0, 100, 0);
+    assert.ok(upTilt.forward[1] > 0.95 && upTilt.forward[2] > 0.15, 'tilting past vertical looks slightly upward');
+
+    // Pinhole mall projection: left point projects to x < w/2, right to x > w/2, behind has inFront=false
+    const basis = M.headingBasis(0, -0.1);
+    const eye = { x: 0, y: 0, z: 1.5 };
+    const ahead = M.projectMallPoint({ x: 8, y: 0, z: 0 }, eye, basis, 400, 800, 60);
+    const left = M.projectMallPoint({ x: 8, y: 3, z: 1.5 }, eye, basis, 400, 800, 60);
+    const right = M.projectMallPoint({ x: 8, y: -3, z: 1.5 }, eye, basis, 400, 800, 60);
+    const behind = M.projectMallPoint({ x: -5, y: 0, z: 0 }, eye, basis, 400, 800, 60);
+    assert.equal(ahead.inFront, true);
+    close(ahead.x, 200, 1e-6, 'ahead centered');
+    assert.ok(left.inFront && left.x < 200 && left.right < 0, 'left is on left side of screen');
+    assert.ok(right.inFront && right.x > 200 && right.right > 0, 'right is on right side of screen');
+    assert.equal(behind.inFront, false);
+});
+
+test('alignFromPose + projectMallViaXr keeps destination static in physical space while visitor walks', () => {
+    const proj = projection(60, 0.5);
+    const startCam = cameraMatrix(0, 0, [0, 1.5, 0]); // facing -Z in XR (heading +90 deg)
+    const mallStart = { x: 2, y: 3, z: 0 };
+    const mallGoal = { x: 12, y: 3, z: 0 }; // 10 m straight ahead along mall +X (routeHeading = 0)
+
+    const frame = M.alignFromPose(startCam, mallStart, 0, 1.5);
+    const pAtStart = M.projectMallViaXr(mallGoal, frame, proj, M.invertRigid(startCam), 400, 800);
+    assert.equal(pAtStart.inFront, true);
+    close(pAtStart.depth, 10, 1e-6, 'goal starts 10 m ahead');
+
+    // Visitor physically walks 4 m forward (-Z in XR) -> static goal is now 6 m ahead and larger on screen!
+    const walkedCam = cameraMatrix(0, 0, [0, 1.5, -4]);
+    const pAfterWalk = M.projectMallViaXr(mallGoal, frame, proj, M.invertRigid(walkedCam), 400, 800);
+    assert.equal(pAfterWalk.inFront, true);
+    close(pAfterWalk.depth, 6, 1e-6, 'static goal is 6 m ahead after walking 4 m');
+    assert.ok(pAfterWalk.scale > pAtStart.scale, 'static goal grows naturally closer');
+
+    // Visitor's live mall coordinate moved from x=2 to x=6
+    const liveMall = M.toMall(frame, [walkedCam[12], walkedCam[13], walkedCam[14]]);
+    close(liveMall.x, 6, 1e-6, 'live mall X advanced 4 m');
+    close(liveMall.y, 3, 1e-6, 'live mall Y stayed on corridor');
+});
+
+test('aligning at G-L22 from opposite starting orientations lands the virtual doorway sign on the exact same physical doorway', () => {
+    const gL22 = { x: 0, y: 0, z: 1.4, yaw: 90 }; // Wall QR facing North (+Y in mall)
+    const doorwaySign = { x: 10, y: 2.5, z: 2.4 }; // Shop doorway 10 m down the corridor
+
+    // Physical building frame in real world: QR hangs at real world [3, 1.4, -2] facing XR heading +40 deg
+    const physicalTruth = { angle: (40 - 90) * DEG, offset: [3, 0, -2] };
+    const qrPhysicalPos = M.toXr(physicalTruth, gL22);
+    const qrPhysicalHeading = M.wrapAngle(gL22.yaw * DEG + physicalTruth.angle);
+
+    // Run 1: Visitor opens AR facing along corridor (XR session frame rotated +0 deg from physical building)
+    const frameRun1 = M.alignAt(qrPhysicalPos, qrPhysicalHeading, gL22);
+    const signInRun1 = M.toXr(frameRun1, doorwaySign);
+
+    // Run 2: Visitor opens AR facing the OPPOSITE wall (XR session rotated 180 deg relative to building!)
+    const rot180 = (v) => M.rotateY(v, Math.PI);
+    const qrPosRun2 = rot180(qrPhysicalPos);
+    const qrHeadingRun2 = M.wrapAngle(qrPhysicalHeading + Math.PI);
+    const frameRun2 = M.alignAt(qrPosRun2, qrHeadingRun2, gL22);
+    // Rotate Run 2's virtual sign back into the shared physical building frame -> MUST match Run 1 identically!
+    const signInRun2Physical = rot180(M.toXr(frameRun2, doorwaySign));
+
+    closeVec(signInRun2Physical, signInRun1, 1e-9, 'virtual sign lands on the exact same physical doorway');
+});
+
+test('filterCorridorAnnotations filters by floor, corridor segment, behind-visitor, and gives destination top priority', () => {
+    const corridor = [
+        { x: 0, y: 0 },
+        { x: 20, y: 0 },
+    ];
+    const annotations = [
+        { id: 'ad-near', kind: 'advertisement', floor_code: 'G', text: 'Promo', position: { x: 6, y: 1.5 } },
+        { id: 'sign-other', kind: 'shop_sign', floor_code: 'G', unit_code: 'G-02', text: 'Cafe', position: { x: 8, y: -1.5 } },
+        { id: 'sign-dest', kind: 'shop_sign', floor_code: 'G', unit_code: 'G-08', text: 'Style Avenue', position: { x: 25, y: 0 } },
+        { id: 'sign-behind-wall', kind: 'shop_sign', floor_code: 'G', unit_code: 'G-99', text: 'Hidden Room', position: { x: 10, y: 12 } },
+        { id: 'ad-behind-user', kind: 'advertisement', floor_code: 'G', text: 'Passed Ad', position: { x: 1, y: 0.5 } },
+        { id: 'sign-other-floor', kind: 'shop_sign', floor_code: 'F1', unit_code: 'F1-01', text: 'Upstairs', position: { x: 10, y: 0 } },
+    ];
+
+    const visible = M.filterCorridorAnnotations(annotations, {
+        floor: 'G',
+        origin: { x: 5, y: 0 },
+        corridorPts: corridor,
+        visitorAlong: 5,
+        destinationUnit: 'G-08',
+        destinationName: 'Style Avenue',
+        maxLateralM: 6.5,
+        maxForwardM: 30,
+    });
+
+    assert.deepEqual(
+        visible.map((v) => v.ann.id),
+        ['sign-dest', 'sign-other', 'ad-near'],
+        'destination first, then corridor shop sign, then corridor ad; other-floor, off-corridor, and behind-user excluded'
+    );
+});

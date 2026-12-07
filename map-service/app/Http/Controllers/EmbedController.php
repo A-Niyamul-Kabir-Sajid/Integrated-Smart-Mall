@@ -155,6 +155,35 @@ class EmbedController extends Controller
             fn (array $floor): bool => $isFloorVisible((string) $floor['floor_code']),
         ));
 
+        // Visible placed shop signs and advertisements for the AR spatial overlay (respecting hidden floors, schedule & hide_unlinked_items).
+        $annotations = $mallMap->annotations()
+            ->with(['mallMap', 'display', 'shop'])
+            ->get()
+            ->filter(fn (Annotation $annotation): bool => $isFloorVisible((string) $annotation->floor_code)
+                && (! $hideUnlinked || $annotation->kind !== 'shop_sign' || $annotation->map_shop_id !== null || $annotation->map_display_id !== null)
+                && $this->availability->state($mallMap, $annotation->hidden, $annotation->when_closed, $annotation->schedule)['visible'])
+            ->map(function (Annotation $annotation): array {
+                $presented = $this->presenter->annotation($annotation);
+
+                return [
+                    'id' => $presented['id'],
+                    'kind' => $presented['kind'],
+                    'ad_scope' => $presented['ad_scope'],
+                    'floor_code' => $presented['floor_code'],
+                    'unit_code' => $presented['unit_code'],
+                    'text' => $presented['text'],
+                    'subtitle' => $presented['subtitle'],
+                    'shop_name' => $presented['shop_name'],
+                    'background' => $presented['background'],
+                    'color' => $presented['color'],
+                    'image' => $presented['image'],
+                    'lift_m' => $presented['lift_m'],
+                    'position' => $presented['position'],
+                ];
+            })
+            ->values()
+            ->all();
+
         return response()->json(['data' => [
             'map' => ['id' => $mallMap->id, 'name' => $mallMap->name, 'mall_ref' => $mallMap->mall_ref],
             'floors' => array_map(fn (array $floor): array => [
@@ -170,6 +199,7 @@ class EmbedController extends Controller
             'edges' => array_values($edges),
             'places' => $this->presenter->places($mallMap, $hiddenFloors, hideUnlinked: $hideUnlinked, includeUnplacedMallItems: true),
             'qr_codes' => $this->presenter->qrCodes($mallMap, $hiddenFloors),
+            'annotations' => $annotations,
             'signs' => (object) $signs->all(),
             'labels' => (object) $labels,
             'closed' => array_values(array_intersect($closed, array_keys($labels))),

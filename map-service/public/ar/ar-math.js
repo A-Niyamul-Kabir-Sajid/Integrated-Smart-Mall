@@ -461,3 +461,221 @@ export function nearestNode(nodes, floor, point) {
     }
     return best;
 }
+
+/**
+ * Exact 3D rear-camera basis { right, up, forward, yaw } in world ENU (+X East,
+ * +Y North, +Z Up) from W3C DeviceOrientationEvent (alpha, beta, gamma in degrees),
+ * with zero gimbal-lock when held upright in portrait or tilted up/down.
+ */
+export function deviceCameraBasis(alphaDeg, betaDeg, gammaDeg, screenAngleDeg = 0) {
+    const a = (Number(alphaDeg) || 0) * DEG;
+    const b = (Number(betaDeg) || 0) * DEG;
+    const g = (Number(gammaDeg) || 0) * DEG;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const cb = Math.cos(b), sb = Math.sin(b);
+    const cg = Math.cos(g), sg = Math.sin(g);
+
+    // W3C Z-X'-Y'' rotation matrix R = Rz(a) * Rx(b) * Ry(g):
+    // Col 1 = device +X (right), Col 2 = device +Y (up), -Col 3 = rear camera (-Z)
+    let right = [ca * cg - sa * sb * sg, sa * cg + ca * sb * sg, -cb * sg];
+    let up = [-sa * cb, ca * cb, sb];
+    const forward = [
+        -(ca * sg + sa * sb * cg),
+        -(sa * sg - ca * sb * cg),
+        -(cb * cg),
+    ];
+
+    // Compensate landscape/rotated screen orientation around camera forward axis
+    const scr = ((Number(screenAngleDeg) || 0) % 360) * DEG;
+    if (Math.abs(scr) > 1e-6) {
+        const cs = Math.cos(scr), ss = Math.sin(scr);
+        const r2 = [
+            right[0] * cs - up[0] * ss,
+            right[1] * cs - up[1] * ss,
+            right[2] * cs - up[2] * ss,
+        ];
+        const u2 = [
+            right[0] * ss + up[0] * cs,
+            right[1] * ss + up[1] * cs,
+            right[2] * ss + up[2] * cs,
+        ];
+        right = r2;
+        up = u2;
+    }
+
+    const horizLen = Math.hypot(forward[0], forward[1]);
+    const yaw = horizLen > 1e-4 ? Math.atan2(forward[1], forward[0]) : Math.atan2(up[1], up[0]);
+    return { right, up, forward, yaw };
+}
+
+/** Rotate a 3D camera basis around world +Z (aligns phone ENU frame to mall X/Y frame). */
+export function rotateBasisZ(basis, angleRad) {
+    const c = Math.cos(angleRad);
+    const s = Math.sin(angleRad);
+    const rot = (v) => [v[0] * c - v[1] * s, v[0] * s + v[1] * c, v[2]];
+    const right = rot(basis.right);
+    const up = rot(basis.up);
+    const forward = rot(basis.forward);
+    const yaw = Math.atan2(forward[1], forward[0]);
+    return { right, up, forward, yaw };
+}
+
+/** Upright camera basis in mall coordinates looking along headingRad (CCW from +X) pitched by pitchRad. */
+export function headingBasis(headingRad, pitchRad = -0.10) {
+    const c = Math.cos(headingRad), s = Math.sin(headingRad);
+    const cp = Math.cos(pitchRad), sp = Math.sin(pitchRad);
+    return {
+        right: [s, -c, 0],
+        up: [-c * sp, -s * sp, cp],
+        forward: [c * cp, s * cp, sp],
+        yaw: headingRad,
+    };
+}
+
+/**
+ * Project a 3D mall point { x, y, z } through a real pinhole camera at `eye`
+ * with orthonormal basis { right, up, forward } and vertical FOV `vFovDeg`.
+ */
+export function projectMallPoint(point, eye, basis, width, height, vFovDeg = 60) {
+    const dx = point.x - eye.x;
+    const dy = point.y - eye.y;
+    const dz = (point.z ?? 0) - eye.z;
+    const right = dx * basis.right[0] + dy * basis.right[1] + dz * basis.right[2];
+    const up = dx * basis.up[0] + dy * basis.up[1] + dz * basis.up[2];
+    const depth = dx * basis.forward[0] + dy * basis.forward[1] + dz * basis.forward[2];
+    if (depth <= 0.25) {
+        return { inFront: false, right, up, depth, x: 0, y: 0, scale: 0 };
+    }
+    const focal = height / (2 * Math.tan((vFovDeg * DEG) / 2));
+    return {
+        inFront: true,
+        right,
+        up,
+        depth,
+        x: width * 0.5 + (right / depth) * focal,
+        y: height * 0.5 - (up / depth) * focal,
+        scale: focal / depth,
+    };
+}
+
+/**
+ * Align the static mall coordinate frame to a live WebXR 6-DoF camera pose
+ * with zero QR code: puts `mallOrigin` directly on the floor under the visitor
+ * and maps `routeHeading` (mall CCW from +X) to the camera's current horizontal gaze.
+ */
+export function alignFromPose(cameraToWorld, mallOrigin, routeHeading, eyeHeightM = 1.50) {
+    const eye = [cameraToWorld[12], cameraToWorld[13], cameraToWorld[14]];
+    const fwd = [-cameraToWorld[8], 0, -cameraToWorld[10]];
+    const xrHeading = Math.hypot(fwd[0], fwd[2]) > 1e-4 ? headingOf(fwd) : 0;
+    const angle = wrapAngle(xrHeading - routeHeading);
+    const floorY = eye[1] - eyeHeightM;
+    const rotated = rotateY([mallOrigin.x, mallOrigin.z ?? 0, -mallOrigin.y], angle);
+    return {
+        angle,
+        offset: [eye[0] - rotated[0], floorY - rotated[1], eye[2] - rotated[2]],
+    };
+}
+
+/**
+ * Project a static 3D mall point { x, y, z } through a real WebXR 6-DoF view
+ * (`projection`, `worldToCamera`) into screen pixels matching `projectMallPoint`.
+ */
+export function projectMallViaXr(point, frame, projection, worldToCamera, width, height) {
+    const xrPt = toXr(frame, point);
+    const c = transformPoint(worldToCamera, xrPt);
+    const depth = -c[2];
+    if (depth <= 0.25) {
+        return { inFront: false, right: c[0], up: c[1], depth, x: 0, y: 0, scale: 0 };
+    }
+    const ndcX = (projection[0] * c[0] + projection[8] * c[2]) / depth;
+    const ndcY = (projection[5] * c[1] + projection[9] * c[2]) / depth;
+    return {
+        inFront: true,
+        right: c[0],
+        up: c[1],
+        depth,
+        x: (ndcX * 0.5 + 0.5) * width,
+        y: (0.5 - ndcY * 0.5) * height,
+        scale: (projection[5] * height * 0.5) / depth,
+    };
+}
+
+/**
+ * Shortest distance from a 2D mall point to a floor corridor polyline, plus
+ * distance along the polyline where the nearest point lies. Used to restrict
+ * AR signs/ads to the visitor's active corridor segment (prevents bleeding through walls).
+ */
+export function distanceToCorridor(corridorPts, point) {
+    if (!corridorPts?.length) return { lateral: Infinity, along: 0 };
+    if (corridorPts.length === 1) {
+        return { lateral: Math.hypot(point.x - corridorPts[0].x, point.y - corridorPts[0].y), along: 0 };
+    }
+    let bestLateral = Infinity;
+    let bestAlong = 0;
+    let accum = 0;
+    for (let i = 0; i + 1 < corridorPts.length; i++) {
+        const a = corridorPts[i];
+        const b = corridorPts[i + 1];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const lenSq = dx * dx + dy * dy;
+        const segLen = Math.sqrt(lenSq);
+        const t = lenSq < 1e-12 ? 0 : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lenSq));
+        const px = a.x + t * dx;
+        const py = a.y + t * dy;
+        const lateral = Math.hypot(point.x - px, point.y - py);
+        if (lateral < bestLateral) {
+            bestLateral = lateral;
+            bestAlong = accum + t * segLen;
+        }
+        accum += segLen;
+    }
+    return { lateral: bestLateral, along: bestAlong };
+}
+
+/**
+ * Filter annotations (shop signs & ads) for AR display:
+ * - Must be on the active confirmed floor
+ * - Must not be behind the visitor (uses projected right/depth)
+ * - Restricted to the active corridor segment (within maxLateralM of corridor and
+ *   ahead within maxForwardM, so signs behind corner walls don't bleed through)
+ * - Priority: destination-matching signs first, then shop signs, then ads (nearest first).
+ */
+export function filterCorridorAnnotations(annotations, {
+    floor,
+    origin,
+    corridorPts,
+    visitorAlong = 0,
+    destinationUnit = null,
+    destinationName = '',
+    maxLateralM = 6.5,
+    maxForwardM = 30,
+} = {}) {
+    const destNorm = String(destinationName || '').trim().toLowerCase();
+    const out = [];
+    for (const ann of annotations || []) {
+        if (ann.floor_code !== floor || !ann.position) continue;
+        const dist = Math.hypot(ann.position.x - origin.x, ann.position.y - origin.y);
+        const isDest = Boolean(
+            (destinationUnit && ann.unit_code && ann.unit_code === destinationUnit)
+            || (destNorm && ann.kind === 'shop_sign' && String(ann.text || '').trim().toLowerCase() === destNorm)
+        );
+        const corr = corridorPts?.length ? distanceToCorridor(corridorPts, ann.position) : { lateral: 0, along: dist };
+        if (!isDest) {
+            if (dist > maxForwardM) continue;
+            if (corr.lateral > maxLateralM) continue;
+            // Exclude annotations far behind the visitor along the corridor
+            if (corridorPts?.length >= 2 && corr.along < visitorAlong - 2.5) continue;
+        }
+        out.push({
+            ann,
+            dist,
+            lateral: corr.lateral,
+            along: corr.along,
+            isDest,
+            priority: isDest ? 0 : ann.kind === 'shop_sign' ? 1 : 2,
+        });
+    }
+    out.sort((a, b) => a.priority - b.priority || a.dist - b.dist);
+    return out;
+}

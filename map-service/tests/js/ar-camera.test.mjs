@@ -46,6 +46,8 @@ async function visitAr(exercise, options = {}) {
     const arJs = await readFile(new URL('public/ar/ar.js', root));
     const arCss = await readFile(new URL('public/ar/ar.css', root));
     const arMath = await readFile(new URL('public/ar/ar-math.js', root));
+    const codeScanner = await readFile(new URL('public/ar/code-scanner.js', root));
+    const xrRenderer = await readFile(new URL('public/ar/xr-renderer.js', root));
     const annotationsJs = await readFile(new URL('public/viewer/annotations.js', root));
     const scheduleJs = await readFile(new URL('public/viewer/schedule.js', root));
 
@@ -61,6 +63,53 @@ async function visitAr(exercise, options = {}) {
         ],
         edges: [['G-ENT', 'G-EXIT', 'G', 'open']],
         qr_codes: [],
+        annotations: [
+            {
+                id: 'ann-ad-g',
+                kind: 'advertisement',
+                ad_scope: 'mall',
+                floor_code: 'G',
+                unit_code: null,
+                text: 'Flash Weekend Deal',
+                subtitle: 'Up to 50% Off',
+                shop_name: null,
+                background: '#f59e0b',
+                color: '#ffffff',
+                image: null,
+                lift_m: 1.5,
+                position: { x: 6, y: 1.5, z: 0 },
+            },
+            {
+                id: 'ann-sign-g',
+                kind: 'shop_sign',
+                ad_scope: null,
+                floor_code: 'G',
+                unit_code: 'G-05',
+                text: 'Scent-26k',
+                subtitle: 'Luxury Perfumes',
+                shop_name: 'Scent-26k',
+                background: '#059669',
+                color: '#ffffff',
+                image: null,
+                lift_m: 2.2,
+                position: { x: 8, y: -1.2, z: 0 },
+            },
+            {
+                id: 'ann-ad-f1',
+                kind: 'advertisement',
+                ad_scope: 'mall',
+                floor_code: 'F1',
+                unit_code: null,
+                text: 'First Floor Ad',
+                subtitle: 'Not on ground floor',
+                shop_name: null,
+                background: '#1e293b',
+                color: '#ffffff',
+                image: null,
+                lift_m: 1.5,
+                position: { x: 5, y: 0, z: 3.3 },
+            },
+        ],
         signs: {},
         labels: {},
         places: {
@@ -92,6 +141,10 @@ async function visitAr(exercise, options = {}) {
                         { type: 'walk', instruction: 'Walk 12 m toward North Exit.', floor_code: 'G', length_m: 12 },
                         { type: 'arrive', instruction: 'Arrive at Nearest exit.', floor_code: 'G', length_m: 0 },
                     ],
+                    path: [
+                        { floor_code: 'G', node_code: 'G-EXIT', position: { x: 10, y: 0, z: 0 } },
+                        { floor_code: 'G', node_code: 'G-NEXIT', position: { x: 22, y: 0, z: 0 } },
+                    ],
                 }
                 : {
                     from: { label: 'Main Entrance' },
@@ -99,10 +152,15 @@ async function visitAr(exercise, options = {}) {
                     floors: ['G', 'F1'],
                     total: { length_m: 24, seconds: 20, minutes: 1 },
                     steps: [
-                        { type: 'start', instruction: 'Start at Main Entrance.', floor_code: 'G', length_m: 0 },
-                        { type: 'walk', instruction: 'Walk 14 m straight ahead.', floor_code: 'G', length_m: 14 },
-                        { type: 'walk', instruction: 'Turn right and walk 10 m.', floor_code: 'G', length_m: 10 },
-                        { type: 'arrive', instruction: 'Arrive at Nearest exit.', floor_code: 'G', length_m: 0 },
+                        { type: 'start', instruction: 'Start at Main Entrance.', floor_code: 'G', length_m: 0, path_index: 0 },
+                        { type: 'walk', instruction: 'Walk 14 m straight ahead.', floor_code: 'G', length_m: 14, path_index: 0 },
+                        { type: 'walk', instruction: 'Turn right and walk 10 m.', floor_code: 'G', length_m: 10, path_index: 1 },
+                        { type: 'arrive', instruction: 'Arrive at Nearest exit.', floor_code: 'G', length_m: 0, path_index: 2 },
+                    ],
+                    path: [
+                        { floor_code: 'G', node_code: 'G-ENT', position: { x: 0, y: 0, z: 0 } },
+                        { floor_code: 'G', node_code: 'G-MID', position: { x: 14, y: 0, z: 0 } },
+                        { floor_code: 'G', node_code: 'G-EXIT', position: { x: 14, y: 10, z: 0 } },
                     ],
                 };
             res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -115,6 +173,8 @@ async function visitAr(exercise, options = {}) {
             '/ar.js': ['text/javascript', arJs],
             '/ar.css': ['text/css', arCss],
             '/ar-math.js': ['text/javascript', arMath],
+            '/code-scanner.js': ['text/javascript', codeScanner],
+            '/xr-renderer.js': ['text/javascript', xrRenderer],
             '/viewer/annotations.js': ['text/javascript', annotationsJs],
             '/viewer/schedule.js': ['text/javascript', scheduleJs],
         };
@@ -150,6 +210,15 @@ async function visitAr(exercise, options = {}) {
 
 const mockCameraScript = `
     window.__gumCalls = 0;
+    window.__spoken = [];
+    window.SpeechSynthesisUtterance = function (text) { this.text = text; this.lang = ''; this.rate = 1; };
+    Object.defineProperty(window, 'speechSynthesis', {
+        configurable: true,
+        value: {
+            cancel() {},
+            speak(u) { window.__spoken.push(u.text); },
+        },
+    });
     const fakeStream = () => ({ getTracks: () => [{ stop() {} }] });
     HTMLVideoElement.prototype.play = async () => {};
     Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
@@ -161,6 +230,12 @@ const mockCameraScript = `
         configurable: true,
         value: {
             getUserMedia: async () => { window.__gumCalls++; return fakeStream(); },
+        },
+    });
+    Object.defineProperty(navigator, 'xr', {
+        configurable: true,
+        value: {
+            isSessionSupported: async (mode) => mode === 'immersive-ar',
         },
     });
 `;
@@ -176,6 +251,23 @@ test('AR page immediately opens the camera and shows floating step-by-step instr
         const initialCount = get('step-count').textContent;
         const camPromptHidden = get('camera-prompt').hidden;
         const fromVal = get('from-select').value;
+        const arCanvasReady = get('ar-canvas').width > 0 && get('ar-canvas').height > 0;
+        const minimapVisible = !get('minimap-wrap').hidden && get('minimap').width > 0;
+        const xrBtnVisible = !get('xr-btn').hidden;
+        const visibleArAnnotations = [...(window.ismAr?.state?.visibleArAnnotations || [])].sort();
+
+        // Simulate 360-degree phone rotation away from corridor -> turn cue appears
+        window.dispatchEvent(Object.assign(new Event('deviceorientation'), { alpha: 0, beta: 90, gamma: 0 }));
+        await window.ismAr.alignToRoute();
+        window.dispatchEvent(Object.assign(new Event('deviceorientation'), { alpha: 180, beta: 90, gamma: 0 }));
+        window.ismAr.selectStep(1);
+        const turnCueWhenFacingAway = !get('turn-cue').hidden;
+        // Re-align back to corridor -> turn cue clears
+        await window.ismAr.alignToRoute();
+        const turnCueAfterAlign = !get('turn-cue').hidden;
+
+        get('voice-toggle').click();
+        const voicePressed = get('voice-toggle').getAttribute('aria-pressed') === 'true';
 
         get('next-step').click();
         const afterNextSay = get('say').textContent;
@@ -197,6 +289,14 @@ test('AR page immediately opens the camera and shows floating step-by-step instr
             hasVideoSrc: Boolean(get('camera').srcObject),
             camPromptHidden,
             fromVal,
+            arCanvasReady,
+            minimapVisible,
+            xrBtnVisible,
+            turnCueWhenFacingAway,
+            turnCueAfterAlign,
+            visibleArAnnotations,
+            voicePressed,
+            spokenCount: window.__spoken.length,
             initialSay,
             initialIcon,
             initialCount,
@@ -214,6 +314,14 @@ test('AR page immediately opens the camera and shows floating step-by-step instr
         hasVideoSrc: true,
         camPromptHidden: true,
         fromVal: 'point:ent1',
+        arCanvasReady: true,
+        minimapVisible: true,
+        xrBtnVisible: true,
+        turnCueWhenFacingAway: true,
+        turnCueAfterAlign: false,
+        visibleArAnnotations: ['ann-ad-g', 'ann-sign-g'],
+        voicePressed: true,
+        spokenCount: 4,
         initialSay: 'Walk 14 m straight ahead.',
         initialIcon: '↑',
         initialCount: '2/4',
@@ -259,4 +367,115 @@ test('AR page keeps floating instructions usable when camera permission is denie
     assert.match(result.statusText, /Camera access was denied/);
     assert.equal(result.sayText, 'Walk 14 m straight ahead.');
     assert.equal(result.nextDisabled, false);
+});
+
+test('AR page preserves selected shop destination, shows explicit alignment/lost/arrived states, and refuses foreign QR codes', { skip: !browser && 'Set CHROME_BIN' }, async () => {
+    const result = await visitAr(async function exerciseStates() {
+        const get = (id) => document.getElementById(id);
+        for (let i = 0; i < 100 && get('hud').getAttribute('aria-busy') === 'true'; i++) await new Promise((r) => setTimeout(r, 20));
+        await new Promise((r) => setTimeout(r, 40));
+
+        const destHeading = get('destination').textContent;
+
+        // Enter aligning state -> shows "Point your camera at the checkpoint" and touch/quick buttons
+        window.ismAr.setPhase('aligning');
+        const aligningVisible = !get('align-panel').hidden;
+        const aligningTitle = get('align-title').textContent;
+
+        // Foreign QR code is refused (never sets xr.frame)
+        const foreignAccepted = window.ismAr.handleXrCodes(
+            [{ text: 'https://other.example/qr/foreign999999', corners: [[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]] }],
+            { projection: new Float64Array(16), transform: new Float64Array(16) }
+        );
+        const frameStillNull = window.ismAr.state.xr.frame === null;
+
+        // Tracking lost pauses overlays & preserves destination with Re-align button
+        window.ismAr.setPhase('lost');
+        const lostVisible = !get('align-panel').hidden && !get('realign-btn').hidden;
+        const lostHint = get('align-hint').textContent;
+
+        // Floor transition prompts confirmation
+        window.ismAr.setPhase('floor_change', { nextFloor: 'F1' });
+        const floorBtnText = get('confirm-floor-btn').textContent;
+
+        // Arrived state shows destination name & Done button
+        window.ismAr.setPhase('arrived');
+        const arrivedTitle = get('align-title').textContent;
+        const doneVisible = !get('done-ar-btn').hidden;
+
+        document.querySelector('output').textContent = JSON.stringify({
+            destHeading,
+            aligningVisible,
+            aligningTitle,
+            foreignAccepted,
+            frameStillNull,
+            lostVisible,
+            lostHint,
+            floorBtnText,
+            arrivedTitle,
+            doneVisible,
+        });
+    }, {
+        headScript: mockCameraScript,
+        config: { to: 'shop:style-avenue' },
+        data: {
+            map: { id: 'map-1', name: 'Niagara City Mall', mall_ref: 'niagara-city-mall' },
+            floors: [
+                { floor_code: 'G', name: 'Ground floor', elevation_m: 0 },
+                { floor_code: 'F1', name: 'First floor', elevation_m: 3.3 },
+            ],
+            nodes: [
+                { code: 'G-L22', floor: 'G', type: 'checkpoint', x: 0, y: 0, z: 0 },
+                { code: 'G-STYLE', floor: 'G', type: 'shop_entrance', x: 12, y: 0, z: 0 },
+            ],
+            edges: [['G-L22', 'G-STYLE', 'G', 'open']],
+            qr_codes: [
+                { slug: 'gl22slug1234', checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', node_code: 'G-L22', qr: { x: 0, y: 0, z: 1.4, yaw: 0, height: 1.4, width: 0.18 } },
+            ],
+            annotations: [],
+            signs: {},
+            labels: { 'G-STYLE': 'Style Avenue' },
+            places: {
+                checkpoints: [{ checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', place: 'checkpoint:gl22slug1234' }],
+                shops: [{ shop_id: 'style-avenue', name: 'Style Avenue', codes: ['G-08'], place: 'shop:style-avenue' }],
+                units: [],
+                facilities: [],
+                end_points: [],
+                facility_types: [],
+            },
+        },
+        onRequest(url, res) {
+            if (url.pathname !== '/route') return false;
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({
+                data: {
+                    from: { label: 'Near room 422' },
+                    to: [{ place: 'shop:style-avenue', label: 'Style Avenue' }],
+                    floors: ['G'],
+                    total: { length_m: 12, seconds: 10, minutes: 1 },
+                    steps: [
+                        { type: 'start', instruction: 'Start at Near room 422.', floor_code: 'G', length_m: 0, path_index: 0 },
+                        { type: 'walk', instruction: 'Walk 12 m to Style Avenue.', floor_code: 'G', length_m: 12, path_index: 0 },
+                        { type: 'arrive', instruction: 'Arrive at Style Avenue.', floor_code: 'G', length_m: 0, path_index: 1 },
+                    ],
+                    path: [
+                        { floor_code: 'G', node_code: 'G-L22', position: { x: 0, y: 0, z: 0 } },
+                        { floor_code: 'G', node_code: 'G-STYLE', position: { x: 12, y: 0, z: 0 } },
+                    ],
+                },
+            }));
+            return true;
+        },
+    });
+
+    assert.equal(result.destHeading, 'To Style Avenue');
+    assert.equal(result.aligningVisible, true);
+    assert.equal(result.aligningTitle, 'Point your camera at the checkpoint');
+    assert.equal(result.foreignAccepted, false);
+    assert.equal(result.frameStillNull, true);
+    assert.equal(result.lostVisible, true);
+    assert.match(result.lostHint, /Style Avenue/);
+    assert.match(result.floorBtnText, /First floor/);
+    assert.equal(result.arrivedTitle, 'Arrived at Style Avenue');
+    assert.equal(result.doneVisible, true);
 });

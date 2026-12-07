@@ -215,3 +215,28 @@ test('shop_id is included on new annotations, validated, searchable by shop_name
         ['ann-0001'],
     );
 });
+
+test('a new shop entrance can bring its own shop sign, named after the shop and kept apart from the door', () => {
+    const shop = { shop_id: 'shop-7', name: 'Gadget Hub', codes: ['G-101', 'G-102'] };
+    const existing = [A.createAnnotation('shop_sign', { x: 0, y: 0, z: 0 }, { existing: [] })];
+    const sign = A.doorShopSign({ x: 4.25, y: -1.5, z: 3 }, { shop, name: 'Side door', liftM: 2.8, floorCode: '1', existing, now: '2026-12-07T00:00:00Z' });
+
+    assert.equal(sign.kind, 'shop_sign');
+    assert.equal(sign.mount, 'wall');
+    assert.equal(sign.floor_code, '1');
+    assert.deepEqual(sign.position, { x: 4.25, y: -1.5, z: 3 });
+    assert.deepEqual([sign.text, sign.shop_id, sign.shop_name, sign.unit_code, sign.lift_m], ['Gadget Hub', 'shop-7', 'Gadget Hub', 'G-101', 2.8]);
+    assert.notEqual(sign.id, existing[0].id);
+    assert.deepEqual(A.validateAnnotation(sign), []);
+
+    // The unit the door was saved on wins over the shop's first unit.
+    assert.equal(A.doorShopSign({ x: 0, y: 0, z: 0 }, { shop, unitCode: 'G-102' }).unit_code, 'G-102');
+
+    // Without a shop it takes the entrance's name, then "Shop"; the height is kept between 0.5 m and 5 m.
+    const unnamed = A.doorShopSign({ x: 0, y: 0, z: 0 }, { name: '  Kiosk door ', liftM: 9 });
+    assert.deepEqual([unnamed.text, unnamed.shop_id, unnamed.unit_code, unnamed.lift_m], ['Kiosk door', null, null, 5]);
+    assert.equal(A.doorShopSign({ x: 0, y: 0, z: 0 }, { liftM: 0.1 }).lift_m, 0.5);
+    assert.equal(A.doorShopSign({ x: 0, y: 0, z: 0 }, { liftM: 'abc' }).lift_m, 2.4);
+    assert.equal(A.doorShopSign({ x: 0, y: 0, z: 0 }).text, 'Shop');
+    assert.equal(A.doorShopSign({ x: 0, y: 0, z: 0 }, { name: 'x'.repeat(80) }).text.length, 60);
+});

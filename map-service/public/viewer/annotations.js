@@ -175,6 +175,28 @@ export function createAnnotation(kind, position, options = {}) {
     };
 }
 
+/** Default and limits of a door's shop sign height above the floor, in metres. */
+export const DOOR_SIGN_LIFT = { default: 2.4, min: 0.5, max: 5 };
+
+/**
+ * The shop sign the editor adds over a new shop entrance when "Also create a shop sign" is ticked: a wall sign
+ * at the door, named after the shop (or the entrance's own name), tied to the shop and its unit. It is an
+ * ordinary sign afterwards: moving or raising it never moves the door.
+ */
+export function doorShopSign(position, { shop = null, name = '', unitCode = null, liftM = DOOR_SIGN_LIFT.default, floorCode = null, existing = [], now } = {}) {
+    const sign = createAnnotation('shop_sign', position, { mount: 'wall', floor_code: floorCode, existing, now });
+    const lift = Number(liftM);
+
+    return {
+        ...sign,
+        text: (shop?.name || String(name).trim() || 'Shop').slice(0, MAX_TEXT),
+        shop_id: shop?.shop_id ?? null,
+        shop_name: shop?.name ?? null,
+        unit_code: unitCode ?? shop?.codes?.[0] ?? null,
+        lift_m: Number.isFinite(lift) && lift > 0 ? Math.min(DOOR_SIGN_LIFT.max, Math.max(DOOR_SIGN_LIFT.min, lift)) : DOOR_SIGN_LIFT.default,
+    };
+}
+
 /** Problems with one annotation; an empty list means it is valid. */
 export function validateAnnotation(annotation) {
     const errors = [];

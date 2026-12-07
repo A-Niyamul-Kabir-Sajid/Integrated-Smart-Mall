@@ -84,6 +84,7 @@ Route::middleware(['auth', 'throttle:mall-admin', 'can:administer-mall,mall'])
             Route::post('/', [MapDisplayAdminController::class, 'store'])->name('store');
             Route::get('/{adminMapDisplay}/edit', [MapDisplayAdminController::class, 'edit'])->name('edit');
             Route::put('/{adminMapDisplay}', [MapDisplayAdminController::class, 'update'])->name('update');
+            Route::post('/{adminMapDisplay}/visibility', [MapDisplayAdminController::class, 'toggleVisibility'])->name('visibility');
             Route::post('/{adminMapDisplay}/remove', [MapDisplayAdminController::class, 'remove'])->name('remove');
         });
 

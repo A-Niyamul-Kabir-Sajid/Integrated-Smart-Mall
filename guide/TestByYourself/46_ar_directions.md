@@ -1,13 +1,13 @@
 # 46 AR directions on an Android phone
 
 **Covers:** EPIC-05 Maps & Navigation, Jira ISM-65 (story ISM-63), the separate app `map-service/` (decision D-023) and the Smart Mall app's Map page (`app/Modules/MapsNavigation`)
-**Automated tests:** `map-service/tests/Feature/ArDirectionsTest.php`, `map-service/tests/js/ar.test.mjs`, `map-service/tests/js/ar-camera.test.mjs`, `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php`
+**Automated tests:** `map-service/tests/Feature/ArDirectionsTest.php`, `map-service/tests/Feature/HiddenFloorAndViewerLaunchTest.php`, `map-service/tests/js/ar.test.mjs`, `map-service/tests/js/ar-camera.test.mjs`, `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php`
 **Needs:** nothing else; this file is self-contained. Part B also needs an Android phone that supports ARCore, its USB cable, a printer and tape.
 **Time:** part A about 15 minutes on a computer; part B about 40 minutes with the phone.
 
 ## What you are proving
 
-A visitor who scans a QR code of the mall with an Android phone taps **View in AR** and lines the phone up with the printed code. They can point the camera at it or hold the phone against it. They then follow arrows on the floor to a shop. At the lift they are told to take it and line up again on the next floor. Walking away from the route offers a new route, and the page says when they arrive. Computers and iPhones never show the AR button, and the AR page says why AR is not possible there. Part B also records how well the AR view lines up, which conflict C-07 still needs.
+A visitor on an Android phone taps **AR navigation**. The rear camera opens straight away: no `Start AR` screen, and no QR code is needed first. Over the camera the page draws the walking lane on the floor with chevrons and a moving glow, a pin that stays at the destination, turn cues (`← Turn left`, `Turn right →`, `↶ Turn around`), a red edge with `⚠ Off route — move left/right` when the visitor leaves the lane, a small map in the corner whose cone turns with the phone, **🧭 Align**, a voice on/off button (`🔇`/`🔊`), and boards for the visible ads (`AD`) and shop signs (`SHOP`) on the current floor. On ARCore phones in Chrome, **⚡ Live 6-DoF AR** switches to WebXR tracking (`local-floor`, `hit-test`, `dom-overlay`), so walking moves the view without pressing **Next ›**. Lining up on a QR code of the mall still corrects the position. Hidden ads and signs, and anything on a hidden floor, never appear. Computers and iPhones never show the AR button, and tampered, expired or revoked AR links are refused. Part B also records how well the AR view lines up, which conflict C-07 still needs.
 
 ## Setup
 
@@ -99,8 +99,10 @@ The test mall is not your building, so its walls will not match your room. The a
 2. Open that address in Chrome on the computer.
 
 **Expect:**
-- No `Start AR` gate or floor-scanning instructions: the floating AR HUD opens immediately with **AR Navigation**, **To Shop 1-105**, total distance/time, a `From` selector, and a floating directional arrow + instruction card in the center.
-- In `#preview` mode, a toast notes preview mode with camera disabled; `Next ›`, `‹ Prev`, **Steps**, and arrow keys step through all instructions cleanly.
+- No `Start AR` gate or floor-scanning instructions: the 3D AR HUD opens immediately with **AR Navigation**, **To Shop 1-105**, total distance/time, a `From` selector, and an upper floating signboard card.
+- Center/lower view renders a glowing 3D perspective floor route with animated chevrons (`>>>`), a floating 3D turn/destination beacon pin, and floating spatial **AD** (gold) and **SHOP** (emerald) billboards for visible advertisements and shop signs placed on the active floor (with 3D floor anchor stems or left/right distance indicators).
+- Bottom-left shows a live 2D mini-map radar plotting walkways, the active blue route, gold ad dots, emerald shop sign dots, destination pin, and user heading cone.
+- In `#preview` mode, a toast notes preview mode with camera disabled; `Next ›`, `‹ Prev`, **Steps**, and arrow keys step through all instructions and advance the 3D path, billboards, and mini-map cleanly. Tapping the top-right speaker button (`🔇` / `🔊`) turns spoken turn-by-turn voice guidance on/off.
 
 3. Tap **Next ›** and **Steps**.
 
@@ -152,14 +154,18 @@ Do this part standing by the printed G-C02 sign, with the phone connected and th
 
 3. Tap **AR navigation**.
 
-**Expect:** a new tab opens directly into the live rear camera view (after granting Chrome's camera prompt, if asked) with no `Start AR` screen — showing the floating destination header (`To Shop 1-105`), the `From` bar with a green `LIVE` badge, a floating directional arrow + glass instruction card in the center, and `‹ Prev` / `Steps` / `Next ›` controls at the bottom.
+**Expect:** a new tab opens directly into the live rear camera view (after granting Chrome's camera prompt, if asked) with no `Start AR` gate — showing the floating destination header (`To Shop 1-105`), `🧭 Align`, `🔇`/`🔊` Voice, and `✕ Exit` buttons, the glowing floor lane with static chevrons lit by a forward-flowing energy pulse wave, the **static emerald destination pin** anchored at the ending point, floating 3D **AD** and **SHOP** billboards over the camera feed, the bottom-left 2D mini-map radar with a live 360° heading cone, and the **⚡ Live 6-DoF AR** button (on ARCore Android Chrome).
 
-### B2. Follow the floating instructions & switch start point
+### B2. Live 6-DoF Chrome ARCore tracking, off-route guidance & ads/shop signs
 
-1. Walk through the route using **Next ›** / **‹ Prev**, or tap **Steps** to jump directly to any step.
-2. Change the **From** selector at the top (or point the camera at another mall QR code if present).
+1. Tap **⚡ Live 6-DoF AR** (to switch from camera+compass into full Chrome WebXR 6-DoF ARCore SLAM) and tap `🧭` if needed while facing down the corridor.
+2. Physically walk forward along the corridor, then turn 90°–180° away or step 2 m sideways off the glowing lane.
+3. Observe any visible advertisements and shop signs placed on the current floor (for example in the 3D Map Viewer or under **Map ads & signs**).
 
-**Expect:** the floating instruction card, remaining distance/floor summary, and progress bar update immediately without leaving the live camera view.
+**Expect:**
+- Walking forward dynamically brings the **static emerald destination pin** closer metre-by-metre and advances remaining distance & route steps automatically (no manual `Next ›` clicking needed), while the floor chevrons remain anchored in place with a smooth forward energy pulse wave.
+- Turning away from the corridor shows `← Turn left`, `Turn right →`, or `↶ Turn around — route is behind you` and rotates the mini-map radar cone 360° in sync; stepping off the lane highlights the boundary rail red and shows `⚠ Off route — move left/right`.
+- Only visible ads/signs on the current floor appear anchored in 3D space (with accurate left/right direction indicators), and hidden or other-floor annotations stay hidden.
 
 ### B3. Leave
 
@@ -175,7 +181,21 @@ Do this part standing by the printed G-C02 sign, with the phone connected and th
 | Camera | about 1 m, straight on | | | | |
 | Touch | phone flat on the code | | | | |
 
-For the arrow check, lay a tape line on the floor along a straight piece of the route and estimate the angle between it and the arrows. **Details** shows each line-up's distance, fit (pixels), spread (degrees and centimetres) and whether the floor was found.
+For the arrow check, lay a tape line on the floor along a straight piece of the route and estimate the angle between it and the arrows.
+
+### B4. Building corridor & doorway verification checklist
+
+Run these six live-building checks after placing a surveyed checkpoint QR (e.g. **G-L22** near room 422), a shop entrance with **Also create a shop sign** checked in the 3D editor, one facility, and one scheduled ad:
+
+| Check | What to do | Expected result |
+|---|---|---|
+| Opposite-direction alignment pass | Start once facing along the corridor, align at **G-L22**, note where the doorway shop sign lands; exit, turn 180° to face the opposite wall, reopen AR, align at **G-L22** again | The same virtual shop sign lands over the **exact same physical doorway** in both runs |
+| Stand still and rotate phone | Rotate 360° in place and return to face the shop | The shop sign stays attached to the doorway and returns to the same spot; turning away shows `← Turn left / Turn right → / ↶ Turn around` |
+| Walk from G-L22 around a corner | Follow the floor lane around a turn to the selected shop | Floor chevrons stay anchored in the corridor with a forward luminous pulse; destination stays the selected shop (never resets to `Nearest exit`) |
+| Walk past two adjacent shops | Walk past two neighbouring shop doorways | Each sign appears above its own doorway (never bleeding through corner walls or covering the selected destination); record observed offset in metres |
+| Cover camera briefly (tracking loss) | Cover the rear camera for ~2 seconds | 3D overlays pause immediately, **Tracking paused** appears while keeping the selected destination, and tapping **Re-align** resumes cleanly |
+| Pause an ad / hide a floor / exit & restart | Hide an ad in **Map ads & signs** or hide a floor; tap **✕** or **Done · Back to map** and reopen AR | Hidden ad/floor disappears immediately; exiting releases the camera without freezing Chrome and a second AR session starts cleanly |
+| 3D Editor companion shop sign | In the 3D viewer, add a new **Shop entrance**, pick a shop, tick **Also create a shop sign**, save, then move the sign higher | The sign inherits the shop ID & name, previews above the door, and moving the sign higher never moves the route endpoint |
 
 ## Things that must be refused
 
@@ -187,6 +207,7 @@ For the arrow check, lay a tape line on the floor along a straight piece of the 
 | Administrator | <http://127.0.0.1:8100/admin/api-keys>, **Revoke** the Smart Mall app key, then open a fresh AR link | "This AR link is no longer valid." and "Go back to the map and tap View in AR again." (create a new key and put it in `.env` afterwards) |
 | Any other site | `curl.exe -s -D - -o NUL "<an AR link>"` | `Content-Security-Policy: … frame-ancestors 'none'`: no site may frame the AR page |
 | Visitor | In AR, point the camera at a QR code that is not a sign of this mall (any other QR code) | "This QR code is not on this map." and no line-up |
+| Visitor | Open AR on a floor where an advertisement or shop sign is marked **Hidden** (or placed on another/hidden floor) | That hidden or other-floor ad/sign does **not** appear in the AR overlay or mini-map |
 | Visitor on the phone over Wi-Fi by the computer's address (`http://192.168.x.x:8000`, no `adb reverse`) | Open the Map page | No "View in AR" button; an AR link opened that way says "AR needs a secure (https) address. Use the map instead." |
 
 ## If something looks wrong
