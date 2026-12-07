@@ -623,3 +623,7 @@ Changes in the main folder that no session had committed were checked, finished 
 - **Restored:** `DOCS/references/erd/README.md` had been deleted and its text written over `DOCS/references/functional/README.md`; both are back as committed.
 - **Not done here:** branch `feature/ISM-190-osm-demo-mall` (OpenStreetMap shop import, 5 commits from 2026-11-26) is still not merged; it conflicts with main in 11 files. Real-phone AR checks (guide 46 part B) still need someone on site.
 
+
+## 2026-12-07: AR page in an app's built-in browser (ISM-65)
+
+Links opened inside Instagram, Facebook, Messenger, WhatsApp, TikTok, Snapchat or LINE, or any other Android WebView, load in the app's own browser, which often refuses the camera and WebXR. The AR page now recognises them from the user agent (`ar-math.js` `inAppBrowser()`). There it does not start the camera on its own, says which app it is in, and offers **Open in Chrome**: an Android intent link to the same AR page in Chrome, falling back to the page itself (`chromeIntentUrl()`). **Enable camera** still lets the visitor try, and the steps work without the camera. Chrome, Chrome Custom Tabs and Samsung Internet are treated as real browsers. QR line-up stays in the page's own code (`BarcodeDetector` and the code's corners), because WebXR offers no image tracking. Tests: `ar.test.mjs` (user agents and the intent link), `ar-camera.test.mjs` (Instagram's browser and Chrome), `ArDirectionsTest`. Guide 46: A3 on a computer with a custom user agent, B5 on the phone, and a refusal row.

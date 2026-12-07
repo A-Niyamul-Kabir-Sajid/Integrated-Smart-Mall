@@ -369,6 +369,66 @@ test('AR page keeps floating instructions usable when camera permission is denie
     assert.equal(result.nextDisabled, false);
 });
 
+test('Inside an app\'s built-in browser the AR page does not start the camera, offers Chrome and keeps the steps', { skip: !browser && 'Set CHROME_BIN' }, async () => {
+    const instagram = mockCameraScript + `
+        Object.defineProperty(navigator, 'userAgent', {
+            configurable: true,
+            get: () => 'Mozilla/5.0 (Linux; Android 14; SM-S918B; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 Instagram 361.0.0.35.82 Android',
+        });
+    `;
+
+    const result = await visitAr(async function exerciseInAppBrowser() {
+        const get = (id) => document.getElementById(id);
+        while (get('hud').getAttribute('aria-busy') === 'true') await new Promise((r) => setTimeout(r, 20));
+        await new Promise((r) => setTimeout(r, 40));
+        const before = {
+            gumCalls: window.__gumCalls,
+            promptHidden: get('camera-prompt').hidden,
+            statusText: get('camera-status').textContent,
+            chromeHidden: get('open-chrome').hidden,
+            chromeText: get('open-chrome').textContent,
+            chromeHref: get('open-chrome').getAttribute('href'),
+            retryHidden: get('start-camera').hidden,
+            sayText: get('say').textContent,
+            nextDisabled: get('next-step').disabled,
+        };
+        // Coming back to the tab does not start the camera on its own either.
+        document.dispatchEvent(new Event('visibilitychange'));
+        await new Promise((r) => setTimeout(r, 40));
+        const afterVisible = window.__gumCalls;
+        // Enable camera still lets the visitor try.
+        get('start-camera').click();
+        for (let i = 0; i < 50 && !window.__gumCalls; i++) await new Promise((r) => setTimeout(r, 20));
+
+        document.querySelector('output').textContent = JSON.stringify({ ...before, afterVisible, afterTry: window.__gumCalls, port: location.port });
+    }, { headScript: instagram });
+
+    assert.equal(result.gumCalls, 0, 'the camera is not started on its own');
+    assert.equal(result.afterVisible, 0);
+    assert.equal(result.promptHidden, false);
+    assert.equal(result.statusText, 'This page is open inside Instagram, which often blocks the camera. Open it in Chrome to use AR. The steps below work here too.');
+    assert.equal(result.chromeHidden, false);
+    assert.equal(result.chromeText, 'Open in Chrome');
+    assert.equal(
+        result.chromeHref,
+        `intent://127.0.0.1:${result.port}/#Intent;scheme=http;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(`http://127.0.0.1:${result.port}/`)};end`,
+    );
+    assert.equal(result.retryHidden, false);
+    assert.equal(result.sayText, 'Walk 14 m straight ahead.');
+    assert.equal(result.nextDisabled, false);
+    assert.equal(result.afterTry, 1);
+});
+
+test('In Chrome the AR page has no Open in Chrome link', { skip: !browser && 'Set CHROME_BIN' }, async () => {
+    const result = await visitAr(async function exerciseChrome() {
+        const get = (id) => document.getElementById(id);
+        while (get('hud').getAttribute('aria-busy') === 'true') await new Promise((r) => setTimeout(r, 20));
+        document.querySelector('output').textContent = JSON.stringify({ chromeHidden: get('open-chrome').hidden, gumCalls: window.__gumCalls });
+    }, { headScript: mockCameraScript });
+
+    assert.deepEqual(result, { chromeHidden: true, gumCalls: 1 });
+});
+
 test('AR page preserves selected shop destination, shows explicit alignment/lost/arrived states, and refuses foreign QR codes', { skip: !browser && 'Set CHROME_BIN' }, async () => {
     const result = await visitAr(async function exerciseStates() {
         const get = (id) => document.getElementById(id);

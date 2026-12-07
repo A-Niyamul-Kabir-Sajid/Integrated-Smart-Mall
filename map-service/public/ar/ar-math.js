@@ -679,3 +679,44 @@ export function filterCorridorAnnotations(annotations, {
     out.sort((a, b) => a.priority - b.priority || a.dist - b.dist);
     return out;
 }
+
+/** Built-in browsers of apps, matched on the user agent, most specific first. */
+const IN_APP_BROWSERS = [
+    ['Messenger', /Orca-Android|MessengerForiOS|MessengerLite/i],
+    ['Instagram', /Instagram/i],
+    ['Facebook', /FBAN|FBAV|FB_IAB|FB4A|FBIOS/],
+    ['WhatsApp', /WhatsApp/i],
+    ['TikTok', /musical_ly|TikTok|BytedanceWebview|trill_/i],
+    ['Snapchat', /Snapchat/i],
+    ['LINE', /\bLine\/\d/],
+];
+
+/**
+ * The app whose built-in browser opened the page ("Instagram", "Facebook", …), "app" for any other
+ * Android WebView, or null for a real browser such as Chrome (Chrome Custom Tabs count as Chrome).
+ * Built-in browsers often refuse the camera and WebXR, so the AR page sends the visitor to Chrome.
+ */
+export function inAppBrowser(userAgent) {
+    const agent = String(userAgent || '');
+    const found = IN_APP_BROWSERS.find(([, pattern]) => pattern.test(agent));
+    if (found) {
+        return found[0];
+    }
+
+    return /Android/i.test(agent) && /; wv\)/.test(agent) ? 'app' : null;
+}
+
+/**
+ * An Android link that opens the same address in Chrome, falling back to the address itself
+ * when Chrome is not installed. The address's #fragment is dropped (an intent link uses it).
+ */
+export function chromeIntentUrl(href) {
+    const url = new URL(href);
+    const scheme = url.protocol.replace(':', '');
+    if (scheme !== 'https' && scheme !== 'http') {
+        return href;
+    }
+    url.hash = '';
+
+    return `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=${scheme};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url.href)};end`;
+}

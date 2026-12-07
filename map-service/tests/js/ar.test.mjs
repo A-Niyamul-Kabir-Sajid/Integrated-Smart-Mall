@@ -386,3 +386,33 @@ test('filterCorridorAnnotations filters by floor, corridor segment, behind-visit
         'destination first, then corridor shop sign, then corridor ad; other-floor, off-corridor, and behind-user excluded'
     );
 });
+
+test('an app\'s built-in browser is told apart from Chrome, and the page can be reopened in Chrome', () => {
+    const chrome = 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+    const webView = 'Mozilla/5.0 (Linux; Android 14; SM-S918B; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36';
+
+    assert.equal(M.inAppBrowser(chrome), null, 'Chrome, and Chrome Custom Tabs, are a real browser');
+    assert.equal(M.inAppBrowser('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Mobile Safari/537.36'), null);
+    assert.equal(M.inAppBrowser('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0'), null);
+    assert.equal(M.inAppBrowser(`${webView} Instagram 361.0.0.35.82 Android (34/14; 480dpi)`), 'Instagram');
+    assert.equal(M.inAppBrowser(`${webView} [FB_IAB/FB4A;FBAV/489.0.0.62.109;]`), 'Facebook');
+    assert.equal(M.inAppBrowser(`${webView} [FB_IAB/Orca-Android;FBAV/480.0.0.40.109;]`), 'Messenger');
+    assert.equal(M.inAppBrowser(`${webView} WhatsApp/2.24.25.78 A`), 'WhatsApp');
+    assert.equal(M.inAppBrowser(`${webView} musical_ly_2023709030 BytedanceWebview/d8a21c6`), 'TikTok');
+    assert.equal(M.inAppBrowser(`${webView} Line/14.19.1`), 'LINE');
+    assert.equal(M.inAppBrowser(webView), 'app', 'any other Android WebView');
+    assert.equal(M.inAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22B83 Instagram 361.0.0.25.84'), 'Instagram');
+    assert.equal(M.inAppBrowser(''), null);
+    assert.equal(M.inAppBrowser(undefined), null);
+
+    assert.equal(
+        M.chromeIntentUrl('https://maps.example.test/embed/maps/m-1/ar?t=abc.def&lang=bn#preview'),
+        'intent://maps.example.test/embed/maps/m-1/ar?t=abc.def&lang=bn#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url='
+            + encodeURIComponent('https://maps.example.test/embed/maps/m-1/ar?t=abc.def&lang=bn') + ';end',
+    );
+    assert.equal(
+        M.chromeIntentUrl('http://127.0.0.1:8100/embed/maps/m-1/ar?t=x'),
+        'intent://127.0.0.1:8100/embed/maps/m-1/ar?t=x#Intent;scheme=http;package=com.android.chrome;S.browser_fallback_url=' + encodeURIComponent('http://127.0.0.1:8100/embed/maps/m-1/ar?t=x') + ';end',
+    );
+    assert.equal(M.chromeIntentUrl('blob:https://maps.example.test/1'), 'blob:https://maps.example.test/1');
+});
