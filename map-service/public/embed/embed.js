@@ -391,7 +391,10 @@
             if (options.quiet && !changed) return;
             state.route = route;
             state.routeKey = currentRouteKey();
-            if (!options.quiet) setFloor(route.path[0].floor_code, false);
+            if (!options.quiet) {
+                setFloor(route.path[0].floor_code, false);
+                focus();
+            }
             render();
             showRoute(changed);
             showArButton();
@@ -581,6 +584,35 @@
         applyView();
     }
 
+    // A long mall fitted whole is a thin strip on a phone or a laptop, so the plan opens
+    // on what the visitor needs: the route's part on this floor, else where they stand.
+    // At least FOCUS.span metres stay in view so the shops around it can be read.
+    const FOCUS = { span: 30, pad: 4 };
+
+    function focusBounds(code) {
+        const points = state.route
+            ? state.route.path.filter((point) => point.floor_code === code).map((point) => ({ x: point.position.x, y: point.position.y }))
+            : [startNode()].filter((node) => node && node.floor === code).map((node) => ({ x: node.x, y: node.y }));
+        if (!points.length) return null;
+        const xs = points.map((point) => point.x);
+        const ys = points.map((point) => point.y);
+        const middle = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+        const w = Math.max(FOCUS.span, Math.max(...xs) - Math.min(...xs) + 2 * FOCUS.pad);
+        const h = Math.max(FOCUS.span, Math.max(...ys) - Math.min(...ys) + 2 * FOCUS.pad);
+        return { x: middle.x - w / 2, y: -middle.y - h / 2, w, h };
+    }
+
+    // Shows the route or the start on this floor; the whole floor when neither is on it.
+    function focus() {
+        const bounds = focusBounds(state.floor);
+        if (!bounds) {
+            fit();
+            return;
+        }
+        state.view = bounds;
+        applyView();
+    }
+
     function centreOn(x, y) {
         state.view = { ...state.view, x: x - state.view.w / 2, y: y - state.view.h / 2 };
         applyView();
@@ -591,7 +623,7 @@
         const changed = state.floor !== code;
         state.floor = code;
         if (changed) {
-            fit();
+            focus();
             selectView(wantsModel);
             post('floor', { floor: code });
         }

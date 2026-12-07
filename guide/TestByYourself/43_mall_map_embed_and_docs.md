@@ -80,11 +80,11 @@ Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` open <http://127.0.
 
 1. In the frame choose From "Pillar P3 north row, south face (G)", To "Shop 1-105", click **Show route**.
 
-**Expect:** above the frame on the right and in the frame: "2 min · 72 m"; in the frame "Ground floor → First floor". An orange line runs from the green "You are here" dot to the escalator, with a purple **↑ First floor** label. Both floor tabs have a dot. Steps: Start at Pillar P3 north row, south face. · Walk 28 m. · **Take East Escalator Up to First floor.** · Walk 34 m. · Turn left and walk 3 m. · Arrive at Shop 1-105.
+**Expect:** above the frame on the right and in the frame: "2 min · 72 m"; in the frame "Ground floor → First floor". An orange line runs from the green "You are here" dot to the escalator, with a purple **↑ First floor** label. Both floor tabs have a dot. Steps: Start at Pillar P3 north row, south face. · Walk 28 m. · **Take East Escalator Up to First floor.** · Walk 34 m. · Turn left and walk 3 m. · Arrive at Shop 1-105. The plan zooms in on the route's part on this floor: the whole orange line fills most of the plan with a little room around it, and is never a thin strip in the middle of the whole floor. This is the same at 1440 × 900 and at 390 × 844.
 
 2. Click **↑ First floor** (or the **First floor** tab).
 
-**Expect:** the first-floor plan with the rest of the orange line ending at a red dot by shop 1-105.
+**Expect:** the first-floor plan, zoomed in on the rest of the orange line, ending at a red dot by shop 1-105. Press **Fit**: the whole first floor shows. Choose another **To** on the same floor: the plan zooms in on the new route again. A route shorter than 30 m still shows at least 30 m around it, so the shops beside it stay readable.
 
 3. Tick **Step-free** and click **Show route**.
 
@@ -92,7 +92,7 @@ Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` open <http://127.0.
 
 4. Point at a shop dot near the edge of the plan and turn the mouse wheel towards you. Double-click another dot. Drag the map. Press **+** until it stops, then **−** until it stops, then **Fit**. At 390 px in the device toolbar, hold **Shift** and drag on the plan to pinch around a dot, and double-tap a dot.
 
-**Expect:** the plan zooms in around the dot under the pointer, or between the fingers, and that dot stays where it was. A double click or double tap zooms in about twice at that spot. Dragging moves the plan with the pointer. **+** stops at about 3 m across, where one shop fills the plan; **−** stops at 2 km across. **Fit** shows the whole floor again. The automatic check is `map-service/tests/js/visitor-map.test.mjs`.
+**Expect:** the plan zooms in around the dot under the pointer, or between the fingers, and that dot stays where it was. A double click or double tap zooms in about twice at that spot. Dragging moves the plan with the pointer. **+** stops at about 3 m across, where one shop fills the plan; **−** stops at 2 km across. **Fit** shows the whole floor again. The automatic check is `map-service/tests/js/visitor-map.test.mjs` (zooming, and the plan opening on the start and on the route).
 
 ### 3. Show on map from a shop
 
@@ -108,7 +108,7 @@ Sign in at <http://127.0.0.1:8100/login> as `admin@map.test` open <http://127.0.
 
 1. Open the address of `1-C01` from the setup (as a phone would after scanning).
 
-**Expect:** "You are at: Side corridor, west wall by the lift". The frame opens on the **First floor** with From already "Side corridor, west wall by the lift (1)" and a green **You are here** dot at the code, before any destination is chosen.
+**Expect:** "You are at: Side corridor, west wall by the lift". The frame opens on the **First floor** with From already "Side corridor, west wall by the lift (1)" and a green **You are here** dot at the code, before any destination is chosen. The plan opens zoomed in to about 30 m around the dot, with the dot in the middle, at 1440 × 900 and at 390 × 844; **Fit** shows the whole floor. Without a QR code (step 1.2) the plan still opens on the whole floor.
 
 2. Choose To "Nearest: Toilet", tick **Step-free**, click **Show route**.
 
