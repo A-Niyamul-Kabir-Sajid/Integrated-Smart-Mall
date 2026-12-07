@@ -44,3 +44,4 @@ Thumbs.db
 # LiDAR scans, .blend files and map packages being worked on (large; show shop interiors)
 /tools/blender/work/
 __pycache__/
+.neon

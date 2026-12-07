@@ -41,6 +41,14 @@ PostgreSQL is the project database (`DB_CONNECTION=pgsql`). The compose service 
 
 `DB_PASSWORD` is read only when the volume is first created; after changing it, recreate the volume.
 
+### The shared Neon databases
+
+The team shares its demonstration data in two Neon PostgreSQL databases: one for this app and one for `map-service/`. Connection strings are secrets: get them from the project owner (or from the Neon console once you are invited to the project) and never commit them.
+
+1. In `.env` (and in `map-service/.env` for the map service) set `DATABASE_URL_UNPOOLED="postgresql://…"` to that database's direct (not `-pooler`) connection string, and uncomment `DB_URL="${DATABASE_URL_UNPOOLED}"`. `DB_URL` wins over the `DB_HOST`/`DB_DATABASE` lines.
+2. Check: `php artisan db:show` names the Neon host.
+3. Never run `migrate:fresh`, `db:wipe` or `db:seed` against Neon unless the team agrees: it changes everyone's data. Everyday work is much faster on the local database (each Neon query is a round trip to Singapore); `tools/database/copy-database.ps1 -Direction NeonToLocal` copies Neon down, and `-Direction LocalToNeon` replaces Neon with your local data after asking.
+
 Start the application with `composer run dev` (server, queue, logs and Vite together) or `php artisan serve`.
 
 ## Mall assistant (optional AI key)
