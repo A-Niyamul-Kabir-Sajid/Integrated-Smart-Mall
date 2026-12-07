@@ -87,8 +87,8 @@ class DemoReviewsSeederTest extends TestCase
         $this->seedDemo();
 
         $own = DB::table('reviews')->join('users', 'users.user_id', '=', 'reviews.author_user_id')->where('users.email', 'like', 'rv.%@sim.demo.test');
-        $this->assertSame(27, (clone $own)->count(), '14 reviews for the review states and 13 product ratings');
-        $this->assertSame(['hidden' => 1, 'published' => 25, 'withdrawn' => 1], (clone $own)->selectRaw('reviews.status, count(*) as total')->groupBy('reviews.status')->pluck('total', 'status')->map(fn ($n): int => (int) $n)->sortKeys()->all());
+        $this->assertSame(30, (clone $own)->count(), '17 reviews for the review states and 13 product ratings');
+        $this->assertSame(['hidden' => 1, 'published' => 28, 'withdrawn' => 1], (clone $own)->selectRaw('reviews.status, count(*) as total')->groupBy('reviews.status')->pluck('total', 'status')->map(fn ($n): int => (int) $n)->sortKeys()->all());
 
         // Four verified reviews: two keep the badge, a refund and a moderator took the other two away.
         $this->assertSame(4, DB::table('review_verifications')->count());
@@ -102,14 +102,17 @@ class DemoReviewsSeederTest extends TestCase
         // Replies: six public (two on product reviews, four on simulated Cafe Brew shop reviews), one removed.
         $this->assertSame(['hidden' => 1, 'published' => 6], DB::table('review_replies')->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status')->map(fn ($n): int => (int) $n)->sortKeys()->all());
 
-        // The moderation desk: the spam review with two open reports first, then the reported earbuds review.
+        // The moderation desk: the two spam reviews with two open reports each first (the older one leads), then the
+        // reviews with one report, oldest first.
         $admin = $this->user('mall.admin@demo.test');
         $mall = Mall::query()->where('slug', DemoMallSeeder::MALL_SLUG)->firstOrFail();
         $queue = app(ModerationService::class)->reportedReviews($admin, $mall);
-        $this->assertSame([2, 1], $queue->getCollection()->pluck('open_reports_count')->map(fn ($n): int => (int) $n)->all());
+        $this->assertSame([2, 2, 1, 1, 1], $queue->getCollection()->pluck('open_reports_count')->map(fn ($n): int => (int) $n)->all());
+        $this->assertSame([$this->reviewBy('dev', 'Fresh Mart')->getKey(), $this->reviewBy('bilal', 'Phone Fix')->getKey()], $queue->getCollection()->take(2)->pluck('review_id')->all());
+        $this->assertSame(1, DB::table('review_reports')->where('status', 'open')->whereNull('details')->where('review_id', $this->reviewBy('bilal', 'Phone Fix')->getKey())->count(), 'one report gives no explanation');
         $this->assertSame($this->reviewBy('dev', 'Fresh Mart')->getKey(), $queue->first()->getKey());
         $this->assertSame([$this->reviewBy('amina', 'Gadget Hub')->getKey()], app(ModerationService::class)->hiddenReviews($admin, $mall)->getCollection()->pluck('review_id')->all());
-        $this->assertSame(['dismissed' => 1, 'open' => 3, 'resolved' => 1], DB::table('review_reports')->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status')->map(fn ($n): int => (int) $n)->sortKeys()->all());
+        $this->assertSame(['dismissed' => 1, 'open' => 7, 'resolved' => 1], DB::table('review_reports')->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status')->map(fn ($n): int => (int) $n)->sortKeys()->all());
         $this->assertSame(['hide', 'restore'], $this->reviewBy('esha', 'Book Nook')->moderationActions->pluck('action.value')->all());
         $this->assertSame(ReviewStatus::Published, $this->reviewBy('esha', 'Book Nook')->status);
 

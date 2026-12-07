@@ -51,6 +51,9 @@ class DemoContentSeederTest extends TestCase
         $this->assertSame(['event' => 4, 'notice' => 6], Announcement::query()->get()->countBy(fn (Announcement $item): string => $item->kind->value)->sortKeys()->all());
         $this->assertSame(['archived', 'draft', 'published'], Announcement::query()->pluck('status')->map->value->unique()->sort()->values()->all());
         $this->assertSame(['advertisement', 'shop_sign'], MapDisplay::query()->pluck('kind')->map->value->unique()->sort()->values()->all());
+        $listedShops = Shop::query()->listed()->pluck('shop_id')->sort()->values()->all();
+        $this->assertSame($listedShops, MapDisplay::query()->where('kind', 'shop_sign')->pluck('shop_id')->sort()->values()->all(), 'one shop sign for every listed shop');
+        $this->assertSame(4, MapDisplay::query()->where('kind', 'advertisement')->where('hidden', false)->count(), 'ads ready to place');
         $this->assertEqualsCanonicalizing(['accepted', 'cancelled', 'completed', 'ready', 'requested'], ShopOrder::query()->pluck('status')->map->value->all());
         $this->assertEqualsCanonicalizing(['completed', 'completed', 'requested'], ShopReturn::query()->pluck('status')->map->value->all());
         $this->assertEqualsCanonicalizing(['in_progress', 'open', 'resolved'], Complaint::query()->pluck('status')->map->value->all());

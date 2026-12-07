@@ -153,6 +153,16 @@ class DemoReviewsSeeder extends Seeder
         $this->reports->report($this->people['amina'], $dismissed, ReportReason::Other, 'I think the reviewer is a friend of the owner.');
         $this->moderation->dismissOpenReports($admin, $dismissed, 'No sign of a conflict of interest; the review stays.');
 
+        // More of the moderation desk: another spam review with two reports (one gives no explanation), a harsh
+        // review reported as abusive without an explanation, and a review by the owner's relative.
+        $repairSpam = $this->shopReview('bilal', 'Phone Fix', 1, 'Half-price screen repairs at my stall upstairs, call me before you pay here!', 136);
+        $this->reports->report($this->people['amina'], $repairSpam, ReportReason::Spam);
+        $this->reports->report($this->people['esha'], $repairSpam, ReportReason::Other, 'Not a review of Phone Fix: it sends people to another stall.');
+        $harsh = $this->shopReview('chitra', 'Food Court', 2, 'The counter staff shouted at me and the rice was cold.', 132);
+        $this->reports->report($this->people['dev'], $harsh, ReportReason::Abuse);
+        $relative = $this->shopReview('esha', 'Shoilo', 5, 'Best shop in the mall, buy everything here! My uncle runs it.', 131);
+        $this->reports->report($this->people['amina'], $relative, ReportReason::ConflictOfInterest, 'The reviewer says the owner is her uncle.');
+
         // Juice Corner: withdrawn by its author. Style Avenue: outside the 30-day edit window.
         $this->reviews->withdrawReview($this->people['amina'], $this->shopReview('amina', 'Juice Corner', 3, 'Nice juices, but they had run out of mango.', 40));
         $this->shopReview('bilal', 'Style Avenue', 4, 'Nice panjabi collection; the fitting rooms were busy.', 45);

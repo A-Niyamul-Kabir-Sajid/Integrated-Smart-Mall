@@ -47,6 +47,9 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>:
 | Fresh Mart shop | Dev, 1 star, "Cheap phones on my page…" | **2 open reports** (spam; other) |
 | Gadget Hub shop | Amina, 1 star, "The staff are liars and cheats…" | Reported for abuse, **hidden** by the mall |
 | Gadget Hub, Wireless Earbuds (White) | Esha, 2 stars | **1 open report** (conflict of interest) |
+| Phone Fix shop | Bilal, 1 star, "Half-price screen repairs at my stall upstairs…" | **2 open reports** (spam with no explanation; other) |
+| Food Court shop | Chitra, 2 stars, "The counter staff shouted at me…" | **1 open report** (abusive, no explanation) |
+| Shoilo shop | Esha, 5 stars, "Best shop in the mall… My uncle runs it." | **1 open report** (conflict of interest) |
 | Book Nook shop | Esha, 2 stars | **Hidden, then restored** (two decisions in the history) |
 | Pharma Care shop | Dev, 5 stars | Report **dismissed** |
 | Juice Corner shop | Amina, 3 stars | **Withdrawn** by the author |
@@ -129,7 +132,7 @@ All of it comes from accounts at `sim.demo.test`, so reports count it as simulat
 
 1. Sign out, sign in as `mall.admin@demo.test`, open `DESK`.
 
-**Expect:** **Reported reviews** lists first Dev's review, headed "Fresh Mart · Shop review" with one star of five and "Review by Dev Sarkar (simulated)", then "2 open reports" as two separate items: "Reported by Bilal Hossain (simulated)" with "Reason: Spam or advertising" and "“Advertising another business.”", and "Reported by Chitra Das (simulated)" with "Reason: Something else" and "“This is an advert, not a review of the shop.”". Next is Esha's review, headed "Gadget Hub · Wireless Earbuds (White) · Product review", with "1 open report": "Reported by Dev Sarkar (simulated)", "Reason: Conflict of interest". No email address appears, and Dev is never shown as a reporter of his own review. Reporters are named only on this desk: the public Fresh Mart reviews page <http://127.0.0.1:8000/malls/niagara-city-mall/shops/fresh-mart/reviews> shows none of their names or reasons.
+**Expect:** **Reported reviews** lists first Dev's review, headed "Fresh Mart · Shop review" with one star of five and "Review by Dev Sarkar (simulated)", then "2 open reports" as two separate items: "Reported by Bilal Hossain (simulated)" with "Reason: Spam or advertising" and "“Advertising another business.”", and "Reported by Chitra Das (simulated)" with "Reason: Something else" and "“This is an advert, not a review of the shop.”". Second is Bilal's "Phone Fix · Shop review" with "2 open reports": "Reported by Amina Rahman (simulated)" with "Reason: Spam or advertising" and **no** explanation line, and "Reported by Esha Khan (simulated)" with "Reason: Something else" and "“Not a review of Phone Fix: it sends people to another stall.”". Then the reviews with one report, oldest first: Esha's "Gadget Hub · Wireless Earbuds (White) · Product review" ("Reported by Dev Sarkar (simulated)", "Reason: Conflict of interest"), Chitra's "Food Court · Shop review" ("Reported by Dev Sarkar (simulated)", "Reason: Abusive or offensive", no explanation) and Esha's "Shoilo · Shop review" ("Reported by Amina Rahman (simulated)", "Reason: Conflict of interest", "“The reviewer says the owner is her uncle.”"). No email address appears, and Dev is never shown as a reporter of his own review. Reporters are named only on this desk: the public Fresh Mart reviews page <http://127.0.0.1:8000/malls/niagara-city-mall/shops/fresh-mart/reviews> shows none of their names or reasons.
 
 2. Press **Hidden reviews**.
 

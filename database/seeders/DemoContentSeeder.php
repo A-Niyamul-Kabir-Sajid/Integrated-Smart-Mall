@@ -78,12 +78,14 @@ class DemoContentSeeder extends Seeder
     ];
 
     /**
-     * Map ads and signs: [kind, shop name or null, text, subtitle, schedule, hidden].
+     * Map ads and signs: [kind, shop name or null, text, subtitle, schedule, hidden]. Every other listed shop gets a
+     * shop sign of its own as well (its name, and its description as the second line): see seedDisplays().
      */
     private const DISPLAYS = [
         ['advertisement', 'Cafe Brew', 'Fresh coffee from 8 am', 'Cafe Brew, Ground Floor', null, false],
         ['advertisement', 'Fresh Mart', 'Weekend groceries 10% off', 'Fresh Mart, every Friday and Saturday', ['type' => 'daily', 'opens' => '09:00', 'closes' => '22:00'], false],
         ['advertisement', null, 'Winter Book Fair', 'Centre atrium, this week', 'once', false],
+        ['advertisement', null, 'Winter Sale: up to 30% off', 'Fashion and kids shops, First Floor, all month', null, false],
         ['shop_sign', 'Book Nook', 'Book Nook', 'Books, notebooks and art supplies', null, false],
         ['shop_sign', 'Gadget Hub', 'Gadget Hub', 'Phones and accessories', null, false],
         ['advertisement', 'STAR Cineplex', 'New releases every Friday', 'STAR Cineplex, First Floor', null, true],
@@ -199,6 +201,21 @@ class DemoContentSeeder extends Seeder
                 'subtitle' => $subtitle,
                 'schedule' => $schedule,
                 'hidden' => $hidden,
+            ]);
+        }
+
+        $signed = MapDisplay::query()->where('mall_id', $mall->getKey())->where('kind', 'shop_sign')->whereNotNull('shop_id')->pluck('shop_id')->all();
+
+        foreach (Shop::query()->whereBelongsTo($mall)->listed()->whereNotIn('shop_id', $signed)->orderBy('name')->get() as $shop) {
+            $description = rtrim(trim((string) $shop->description), '.');
+
+            $this->displays->create($administrator, $mall, [
+                'kind' => 'shop_sign',
+                'shop_id' => $shop->getKey(),
+                'text' => mb_substr($shop->name, 0, 60),
+                'subtitle' => $description === '' ? null : mb_substr($description, 0, 80),
+                'schedule' => null,
+                'hidden' => false,
             ]);
         }
     }

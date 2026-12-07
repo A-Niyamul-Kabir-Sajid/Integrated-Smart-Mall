@@ -58,7 +58,7 @@ Accounts (password `password` for all):
 
 1. Open `http://127.0.0.1:8000/admin/malls/<MALL_ID>/map-displays`.
 
-**Expect:** six rows: four advertisements (`Fresh coffee from 8 am`, `Weekend groceries 10% off` shown daily 09:00 to 22:00, `Winter Book Fair` shown once, `New releases every Friday` marked hidden) and two shop signs (`Book Nook`, `Gadget Hub`).
+**Expect:** 21 rows: five advertisements (`Fresh coffee from 8 am`, `Weekend groceries 10% off` shown daily 09:00 to 22:00, `Winter Book Fair` shown once, `Winter Sale: up to 30% off` for the whole mall, `New releases every Friday` marked hidden) and one shop sign for each of the 16 listed shops, named after the shop with its description as the second line (`Book Nook` reads "Books, notebooks and art supplies", `Gadget Hub` "Phones and accessories", `Cafe Brew` "Coffee, tea and fresh pastries"). Draft and archived shops (such as `Quick Vape Lounge`) have no sign.
 
 ### 3. The demo customer's own items (C)
 
