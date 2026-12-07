@@ -7,6 +7,7 @@ use App\Modules\AccountsAccess\Models\User;
 use App\Modules\MallOwnerAdmin\Enums\MapDisplayKind;
 use App\Modules\MallOwnerAdmin\Events\MapDisplayChanged;
 use App\Modules\MallOwnerAdmin\Models\MapDisplay;
+use App\Modules\MallShopDirectory\Contracts\DirectoryLookup;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Services\ShopSchedule;
 use App\Modules\SharedPlatform\Enums\Ability;
@@ -33,7 +34,7 @@ class MapDisplayService
 
     private const PICTURE_TYPES = ['png' => 'image/png', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'webp' => 'image/webp'];
 
-    public function __construct(private AuditLogger $audit) {}
+    public function __construct(private AuditLogger $audit, private DirectoryLookup $directory) {}
 
     /**
      * The mall's displays, those in use first, newest first.
@@ -45,18 +46,19 @@ class MapDisplayService
         $this->authorize($administrator, $mall);
 
         return MapDisplay::query()->where('mall_id', $mall->getKey())
+            ->with('shop')
             ->orderByRaw('case when removed_at is null then 0 else 1 end')
             ->latest('created_at')
             ->get();
     }
 
     /**
-     * @param  array{kind: string, text: string, subtitle?: string|null, schedule?: array<string, mixed>|null, hidden?: bool}  $data
+     * @param  array{kind: string, shop_id?: string|null, text: string, subtitle?: string|null, schedule?: array<string, mixed>|null, hidden?: bool}  $data
      */
     public function create(User $administrator, Mall $mall, array $data, ?UploadedFile $picture = null): MapDisplay
     {
         $this->authorize($administrator, $mall);
-        $fields = $this->fields($data);
+        $fields = $this->fields($mall, $data);
         $path = $picture?->store("map-displays/{$mall->getKey()}", 'public');
 
         try {
@@ -84,7 +86,7 @@ class MapDisplayService
      * Changes the content; a new picture replaces the old one, and $removePicture takes it away.
      * Saving nothing new changes nothing.
      *
-     * @param  array{kind: string, text: string, subtitle?: string|null, schedule?: array<string, mixed>|null, hidden?: bool}  $data
+     * @param  array{kind: string, shop_id?: string|null, text: string, subtitle?: string|null, schedule?: array<string, mixed>|null, hidden?: bool}  $data
      */
     public function update(User $administrator, Mall $mall, MapDisplay $display, array $data, ?UploadedFile $picture = null, bool $removePicture = false): MapDisplay
     {
@@ -93,7 +95,7 @@ class MapDisplayService
 
         $old = $display->picture_path;
         $new = $picture?->store("map-displays/{$mall->getKey()}", 'public') ?: null;
-        $display->fill($this->fields($data));
+        $display->fill($this->fields($mall, $data));
         if ($new !== null) {
             $display->picture_path = $new;
         } elseif ($removePicture) {
@@ -166,6 +168,7 @@ class MapDisplayService
             'version' => $display->content_version,
             'content' => [
                 'kind' => $display->kind->value,
+                'shop_id' => $display->shop_id,
                 'text' => $display->text,
                 'subtitle' => $display->subtitle,
                 'picture' => $this->pictureDataUrl($display->picture_path),
@@ -195,15 +198,25 @@ class MapDisplayService
     }
 
     /**
-     * @param  array{kind: string, text: string, subtitle?: string|null, schedule?: array<string, mixed>|null, hidden?: bool}  $data
-     * @return array{kind: MapDisplayKind, text: string, subtitle: string, schedule: array<string, mixed>|null, hidden: bool}
+     * @param  array{kind: string, shop_id?: string|null, text: string, subtitle?: string|null, schedule?: array<string, mixed>|null, hidden?: bool}  $data
+     * @return array{kind: MapDisplayKind, shop_id: string|null, text: string, subtitle: string, schedule: array<string, mixed>|null, hidden: bool}
      */
-    private function fields(array $data): array
+    private function fields(Mall $mall, array $data): array
     {
         $schedule = $data['schedule'] ?? null;
+        $rawShopId = trim((string) ($data['shop_id'] ?? ''));
+        $shopId = null;
+        if ($rawShopId !== '') {
+            $shop = $this->directory->shop($rawShopId);
+            if ($shop === null || $shop->mall_id !== $mall->getKey()) {
+                throw new BusinessRuleViolation('map_display.invalid_shop', __('Choose a shop that belongs to this mall, or leave it empty for a mall advertisement.'));
+            }
+            $shopId = $shop->getKey();
+        }
 
         return [
             'kind' => MapDisplayKind::from($data['kind']),
+            'shop_id' => $shopId,
             'text' => trim($data['text']),
             'subtitle' => trim((string) ($data['subtitle'] ?? '')),
             // In the shared format; null means shown all the time (unlike a shop, which is then closed).

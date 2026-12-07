@@ -198,6 +198,7 @@ class DisplayDirectory
         return [
             'display_id' => $display->display_id,
             'kind' => $display->kind,
+            'shop_id' => $display->shop_id,
             'text' => $display->text,
             'subtitle' => $display->subtitle,
             'picture' => $this->pictureUrl($display),
@@ -250,6 +251,16 @@ class DisplayDirectory
             'image_path' => null,
         ]);
         $annotation->display()->associate($display);
+        if ($display->shop_id !== null && $annotation->mallMap !== null) {
+            $shop = $this->shops->directoryShop($annotation->mallMap, $display->shop_id);
+            if ($shop !== null) {
+                $annotation->shop()->associate($shop);
+                $codes = array_values(array_filter(array_map('trim', $shop->codes ?? []), fn (string $code): bool => $code !== ''));
+                if ($annotation->unit_code === null && $codes !== []) {
+                    $annotation->unit_code = $codes[0];
+                }
+            }
+        }
     }
 
     /**

@@ -33,6 +33,23 @@
             <x-form-field name="subtitle" :label="__('Second line (optional)')" :value="$display->subtitle" maxlength="80" :placeholder="__('e.g. Level 1, all week')" />
 
             <div>
+                <label for="shop_id" class="block text-sm font-medium">{{ __('Attach to shop (optional)') }}</label>
+                <select id="shop_id" name="shop_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20">
+                    <option value="">{{ __('Mall advertisement / general (not attached to a shop)') }}</option>
+                    @foreach ($shops ?? [] as $shop)
+                        @php
+                            $codes = $shop->units->pluck('unit_code')->filter()->implode(', ');
+                        @endphp
+                        <option value="{{ $shop->getKey() }}" @selected(old('shop_id', $display->shop_id) === $shop->getKey())>
+                            {{ $shop->name }}@if ($codes !== '') ({{ $codes }})@endif
+                        </option>
+                    @endforeach
+                </select>
+                <p class="mt-1 text-xs text-slate-500">{{ __('Leave empty for a mall advertisement, or pick a shop to attach this advertisement or sign to that shop.') }}</p>
+                @error('shop_id') <p class="mt-1 text-sm text-rose-700">{{ $message }}</p> @enderror
+            </div>
+
+            <div>
                 <label for="picture" class="block text-sm font-medium">{{ $picture ? __('Replace the picture (optional)') : __('Picture (optional)') }}</label>
                 @if ($picture)
                     <img src="{{ $picture }}" alt="{{ __('Current picture') }}" class="mt-1 h-24 rounded object-cover">
