@@ -1,7 +1,7 @@
 # 46 AR directions on an Android phone
 
 **Covers:** EPIC-05 Maps & Navigation, Jira ISM-65 (story ISM-63), the separate app `map-service/` (decision D-023) and the Smart Mall app's Map page (`app/Modules/MapsNavigation`)
-**Automated tests:** `map-service/tests/Feature/ArDirectionsTest.php`, `map-service/tests/js/ar.test.mjs`, `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php`
+**Automated tests:** `map-service/tests/Feature/ArDirectionsTest.php`, `map-service/tests/js/ar.test.mjs`, `map-service/tests/js/ar-camera.test.mjs`, `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php`
 **Needs:** nothing else; this file is self-contained. Part B also needs an Android phone that supports ARCore, its USB cable, a printer and tape.
 **Time:** part A about 15 minutes on a computer; part B about 40 minutes with the phone.
 
@@ -99,35 +99,19 @@ The test mall is not your building, so its walls will not match your room. The a
 2. Open that address in Chrome on the computer.
 
 **Expect:**
-- "AR DIRECTIONS", **To Shop 1-105** and "32 m · 1 min from Side corridor, west wall by the lift".
-- In red: "This phone cannot show AR here: it needs Chrome on Android with Google Play Services for AR. Use the map instead."
-- No **Start AR** button, but a **Preview without a camera** button (because of `#preview`), the three steps of how it works, and **Back to the map**.
+- No `Start AR` gate or floor-scanning instructions: the floating AR HUD opens immediately with **AR Navigation**, **To Shop 1-105**, total distance/time, a `From` selector, and a floating directional arrow + instruction card in the center.
+- In `#preview` mode, a toast notes preview mode with camera disabled; `Next ›`, `‹ Prev`, **Steps**, and arrow keys step through all instructions cleanly.
 
-3. Click **Preview without a camera**.
+3. Tap **Next ›** and **Steps**.
 
 **Expect:**
-- A dark view at eye height with a grid and grey walkways, and blue arrows on a pale blue strip, pulsing in the walking direction.
-- At the top: an arrow icon and "Walk 4 m." with "now · 32 m · 1 min left".
-- A purple sign "⇧ Central Lift · First floor" ahead.
-- After a few seconds: "Take Central Lift up to First floor." and the banner "Take Central Lift up to First floor. Then line up at a QR code on First floor." with **I am on First floor**.
-- About 1.5 seconds later the preview goes to the first floor by itself, and the top shows the next step ("Walk 13 m.", then "Turn right and walk 7 m.", …).
-- At the end: a red pin with "Shop 1-105" and "You have arrived at Shop 1-105.", about 30 seconds after you started.
+- The floating arrow and instruction card advance through each route step (`Walk 4 m.`, `Take Central Lift up to First floor.`, etc.) until `Arrive at Shop 1-105.`.
+- Tapping **Steps** opens the floating steps drawer and tapping any step jumps straight to it.
 
-4. Click **Details**.
+4. Open the same link without `#preview` on a desktop browser with camera denied.
 
-**Expect:** text such as "Line-up: preview · QR G-C02", "Floor: not found", "Camera pictures: not available (hold the phone to the code)", "You: x …, y … on 1 · 0.… m from the route · … of 32 m", "Tracking: normal".
-
-### A3. Off the route in the preview
-
-1. Open a new link (repeat A2 step 1, open it, click **Preview without a camera**). After two seconds press and hold **←** for about one second (the walk stops following the route; the arrow keys now walk and turn), then hold **↑** for about four seconds.
-
-**Expect:** about three seconds after you are more than 4 m from the route, the banner "You are off the route." with **New route from here**.
-
-2. Click **New route from here**.
-
-**Expect:** the banner goes; new arrows start near you and lead back to the route. The top shows the first step of the new route.
-
-3. Press **P**. **Expect:** nothing moves while you press the arrow keys. Press **P** again to go on.
+**Expect:**
+- A compact red camera prompt appears with **Enable camera**, while the floating route instructions remain visible and interactive underneath.
 
 ### A4. Bangla
 
@@ -166,92 +150,22 @@ Do this part standing by the printed G-C02 sign, with the phone connected and th
 
 **Expect:** the route ("1 min · 32 m") and, under **Show route**, the button **View in AR**.
 
-3. Tap **View in AR**.
+3. Tap **AR navigation**.
 
-**Expect:** a new tab: "To Shop 1-105", "32 m · 1 min from Side corridor, west wall by the lift", "Ready. Stand by a QR code of the mall, then tap Start AR." and the blue **Start AR** button.
+**Expect:** a new tab opens directly into the live rear camera view (after granting Chrome's camera prompt, if asked) with no `Start AR` screen — showing the floating destination header (`To Shop 1-105`), the `From` bar with a green `LIVE` badge, a floating directional arrow + glass instruction card in the center, and `‹ Prev` / `Steps` / `Next ›` controls at the bottom.
 
-### B2. Find the floor
+### B2. Follow the floating instructions & switch start point
 
-1. Tap **Start AR** and allow the camera when Chrome asks.
+1. Walk through the route using **Next ›** / **‹ Prev**, or tap **Steps** to jump directly to any step.
+2. Change the **From** selector at the top (or point the camera at another mall QR code if present).
 
-**Expect:** the camera picture fills the screen with the top box "To Shop 1-105" and the panel "Move the phone slowly over the floor until the ring appears."
+**Expect:** the floating instruction card, remaining distance/floor summary, and progress bar update immediately without leaving the live camera view.
 
-2. Point the phone at the floor a metre or two in front of you and move it slowly from side to side.
+### B3. Leave
 
-**Expect:** a thin blue ring lies flat on the floor and follows where you point; then "Floor found." The panel changes to the line-up text. (If no ring appears after a while, **Skip** appears; skipping is allowed, the route height then comes from the code's height.)
+1. Tap **✕** in the top-right corner.
 
-### B3. Line up with the camera
-
-1. Stand about half a metre from the G-C02 sign, a little to one side, and point the phone at it so the code fills about a third of the screen (the dashed square in the middle helps).
-
-**Expect:** the panel counts "Hold still… 1 of 6" up to 6. Then the toast "Lined up with Side corridor, west wall by the lift. The blue frame should sit on the printed code." appears, and:
-- a blue square frame lies on the printed code with the label "QR G-C02" under it;
-- arrows on the floor start about 0.8 m in front of the code and pulse in the walking direction;
-- the top box shows "Walk 4 m." and "now · 32 m · 1 min left" (numbers may differ by a metre).
-
-Record in the table at the end how far the frame is from the printed code (cm). If the panel says "Come closer to the code (about half a metre).", come closer. If it never counts, tap **Details**: "Camera pictures: not available" means this phone's Chrome gives no camera pictures, so use B4.
-
-### B4. Line up by holding the phone to the code
-
-1. Tap **Re-align**. In the list choose "Side corridor, west wall by the lift (G-C02)" under **Ground floor**.
-2. Hold the phone flat against the printed code, camera side to the code and the phone upright, and tap **Align**.
-
-**Expect:** "Lined up with Side corridor, west wall by the lift. …". Step back: the blue frame sits on the code and the arrows are where they were after B3, within a few centimetres. Record the frame offset for this method too.
-
-3. Lay the phone flat on a table, tap **Re-align**, then **Align**.
-
-**Expect:** "Hold the phone upright, flat against the code." and nothing changes. Tap **Keep the current line-up** to go back.
-
-### B5. The lift and the next floor
-
-1. Walk along the arrows.
-
-**Expect:**
-- The top changes to "Take Central Lift up to First floor." with "in 3 m" counting down.
-- A purple sign "⇧ Central Lift · First floor" floats above the spot.
-- Within 3 m of it, the banner "Take Central Lift up to First floor. Then line up at a QR code on First floor." appears with **I am on First floor**.
-
-2. Tap **I am on First floor**.
-
-**Expect:** the arrows disappear. The panel says "On First floor: line up at a QR code there. …", and the list has a first-floor code chosen. A **Continue without lining up** button is shown.
-
-3. Go to the printed **1-C02** sign and line up with the camera (as in B3) or by holding the phone to it (as in B4).
-
-**Expect:** "Lined up with Pillar P2 north row, south face." The new route starts at this code: "Walk 8 m.", "now · 11 m · 1 min left".
-
-### B6. Arrive
-
-1. Follow the arrows: about 8 m, then a "→" sign and "Turn right and walk 3 m."
-
-**Expect:** a red ring with a pin and the label "Shop 1-105" at the end. Within 2 m of it: "You have arrived at Shop 1-105." (◎).
-
-### B7. Off the route, tracking lost, drift
-
-1. Tap **Re-align** and line up at 1-C02 again. Walk 5 m sideways away from the arrows and stand still.
-
-**Expect:** about 3 seconds later the banner "You are off the route." with **New route from here**. Tap it: new arrows start near you and lead to the shop.
-
-2. Cover the camera with your hand for three seconds.
-
-**Expect:** "Tracking lost. Move the phone slowly and point it at the floor." appears while it is covered and goes when you uncover it; the arrows stay where they were.
-
-3. Line up at 1-C02 again, walk about 10 m along the arrows and come back. Look at the blue frame.
-
-**Expect:** it still sits on the code or near it. Record how far off it is in the table.
-
-### B8. Leave
-
-1. Tap **Exit**.
-
-**Expect:** the page before AR, with "AR ended." and **Start AR again**.
-
-2. Tap **Back to the map**.
-
-**Expect:** the tab closes and the map tab is shown again. If the tab stays open, it says "You can close this tab now."
-
-3. If you have an iPhone, open a QR address from "Create the data this file needs" in Safari.
-
-**Expect:** the map works with the route, and there is no "View in AR" button.
+**Expect:** the camera stops cleanly and the tab closes (or navigates back to the map).
 
 ### Accuracy record (for C-07)
 
