@@ -400,3 +400,62 @@ test('switching back from 3D to 2D automatically fetches and applies updated 2D 
         keptDest: 'unit:F1-101',
     });
 });
+
+test('a long floor opens on where the visitor stands, then on the route, and Fit still shows the whole floor', { skip: !browser && 'Set CHROME_BIN' }, async () => {
+    // A 200 m corridor: fitted whole it is a thin strip, so the plan opens 30 m around the QR start.
+    const corridor = {
+        map: { name: 'Corridor' },
+        nodes: [
+            { code: 'G-C01', floor: 'G', type: 'checkpoint', x: 100, y: 0, z: 0 },
+            { code: 'E-G-101', floor: 'G', type: 'entrance', x: 106, y: 0, z: 0 },
+            { code: 'E-G-109', floor: 'G', type: 'entrance', x: 160, y: 0, z: 0 },
+        ],
+        edges: [['G-C01', 'E-G-101', 'G', 'open'], ['E-G-101', 'E-G-109', 'G', 'open']],
+        floors: [{ floor_code: 'G', name: 'Ground floor', model_url: null, plan: { url: '/plan-g.png', width_px: 2000, height_px: 200, metres_per_pixel: 0.1, world_origin_x_m: 0, world_origin_y_m: 10 } }],
+        places: {
+            checkpoints: [{ checkpoint_code: 'G-C01', node_code: 'G-C01', label: 'Information Desk', floor_code: 'G', place: 'checkpoint:abc123' }],
+            units: [{ unit_code: 'G-101', place: 'unit:G-101' }, { unit_code: 'G-109', place: 'unit:G-109' }],
+            facility_types: [],
+            facilities: [],
+        },
+    };
+    const path = (x) => [0, 0, 0].map((zero, index) => ({ floor_code: 'G', node_code: ['G-C01', 'E-G-101', 'E-G-109'][index], position: { x: [100, 106, 160][index], y: 0, z: 0 } })).filter((point) => point.position.x <= x);
+    const result = await visit(async function exerciseFocus() {
+        const get = (id) => document.getElementById(id);
+        while (get('app').getAttribute('aria-busy') === 'true') await new Promise((r) => setTimeout(r, 20));
+        const view = () => get('map').getAttribute('viewBox').split(' ').map(Number);
+        const opened = view();
+
+        get('to').value = 'unit:G-101';
+        get('to').dispatchEvent(new Event('change'));
+        while (view().join() === opened.join()) await new Promise((r) => setTimeout(r, 20));
+        const shortRoute = view();
+
+        get('to').value = 'unit:G-109';
+        get('to').dispatchEvent(new Event('change'));
+        while (view().join() === shortRoute.join()) await new Promise((r) => setTimeout(r, 20));
+        const longRoute = view();
+
+        get('zoom-fit').click();
+        document.querySelector('output').textContent = JSON.stringify({ opened, shortRoute, longRoute, fitted: view() });
+    }, [], {
+        data: corridor,
+        config: { from: 'checkpoint:abc123' },
+        onRequest(url, res) {
+            if (url.pathname !== '/route') return false;
+            const far = url.searchParams.getAll('to[]')[0] === 'unit:G-109';
+            const points = path(far ? 160 : 106);
+            const length = points[points.length - 1].position.x - 100;
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ data: { path: points, floors: ['G'], total: { minutes: 1, length_m: length }, steps: [], from: 'checkpoint:abc123', to: url.searchParams.getAll('to[]'), step_free: false } }));
+            return true;
+        },
+    });
+
+    assert.deepEqual(result, {
+        opened: [85, -15, 30, 30],
+        shortRoute: [88, -15, 30, 30],
+        longRoute: [96, -15, 68, 30],
+        fitted: [-12, -22, 224, 44],
+    });
+});
