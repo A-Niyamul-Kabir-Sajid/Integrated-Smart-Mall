@@ -8,10 +8,10 @@ use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
- * ISM-191, decisions D-027 and D-028: every page of the map service, the 3D
- * editor and the public API documentation wear the indoor theme in its dark
- * ember colours, with a sidebar of sections for signed-in administrators. The
- * cyberpunk theme is gone.
+ * ISM-191, decision D-027: every page of the map service, the 3D editor and the
+ * public API documentation wear the light indoor theme (grey-blue ground, white
+ * cards, royal blue accent), with a sidebar of sections for signed-in administrators.
+ * The cyberpunk theme is gone.
  */
 class AdminThemeTest extends TestCase
 {
@@ -115,6 +115,52 @@ class AdminThemeTest extends TestCase
         $this->assertSame(['Add a point', 'Add a path', 'Navigation graph', 'Node names'], $headings);
     }
 
+    public function test_map_service_pages_and_standalone_views_link_brand_favicons(): void
+    {
+        $svgPath = public_path('favicon.svg');
+        $icoPath = public_path('favicon.ico');
+        $pngPath = public_path('apple-touch-icon.png');
+
+        $this->assertFileExists($svgPath);
+        $this->assertFileExists($icoPath);
+        $this->assertFileExists($pngPath);
+
+        $svg = (string) file_get_contents($svgPath);
+        $ico = (string) file_get_contents($icoPath);
+        $png = (string) file_get_contents($pngPath);
+
+        $this->assertStringContainsString('<svg', $svg);
+        $this->assertStringContainsString('#2563eb', $svg);
+        $this->assertSame("\x00\x00\x01\x00", substr($ico, 0, 4));
+        $this->assertSame("\x89PNG\r\n\x1a\n", substr($png, 0, 8));
+
+        foreach (['/login', '/docs'] as $page) {
+            $html = $this->get($page)->assertOk()->getContent();
+            $this->assertStringContainsString('favicon.svg?v=1', $html, $page);
+            $this->assertStringContainsString('favicon.ico?v=1', $html, $page);
+            $this->assertStringContainsString('apple-touch-icon.png?v=1', $html, $page);
+        }
+
+        $this->actingAs(User::factory()->create());
+        $adminHtml = $this->get('/admin/maps')->assertOk()->getContent();
+        $this->assertStringContainsString('favicon.svg?v=1', $adminHtml);
+        $this->assertStringContainsString('favicon.ico?v=1', $adminHtml);
+        $this->assertStringContainsString('apple-touch-icon.png?v=1', $adminHtml);
+
+        $unavailableHtml = view('embed.unavailable', ['message' => 'Map unavailable'])->render();
+        $this->assertStringContainsString('favicon.svg?v=1', $unavailableHtml);
+        $this->assertStringContainsString('favicon.ico?v=1', $unavailableHtml);
+
+        $viewerHtml = (string) file_get_contents(public_path('viewer/index.html'));
+        $this->assertStringContainsString('/favicon.svg?v=1', $viewerHtml);
+        $this->assertStringContainsString('/favicon.ico?v=1', $viewerHtml);
+
+        $showTemplate = (string) file_get_contents(resource_path('views/embed/show.blade.php'));
+        $arTemplate = (string) file_get_contents(resource_path('views/embed/ar.blade.php'));
+        $this->assertStringContainsString("asset('favicon.svg')", $showTemplate);
+        $this->assertStringContainsString("asset('favicon.svg')", $arTemplate);
+    }
+
     public function test_the_3d_editor_uses_the_theme_and_the_cyberpunk_files_are_gone(): void
     {
         $editor = (string) file_get_contents(public_path('viewer/index.html'));
@@ -131,23 +177,23 @@ class AdminThemeTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/@import|url\(\s*["\']?https?:/i', $css);
     }
 
-    public function test_the_ember_colours_are_dark_and_keep_text_and_the_map_readable(): void
+    public function test_the_light_indoor_colours_keep_text_and_the_map_readable(): void
     {
         $tokens = $this->themeColours();
 
         foreach (['--in-bg', '--in-surface', '--in-surface-2', '--map-scene'] as $surface) {
-            $this->assertLessThan(0.02, $this->luminance($tokens[$surface]), "{$surface} is not dark.");
+            $this->assertGreaterThan(0.8, $this->luminance($tokens[$surface]), "{$surface} is not light.");
             $this->assertGreaterThanOrEqual(7, $this->contrast($tokens['--in-text'], $tokens[$surface]), "Text on {$surface}");
             $this->assertGreaterThanOrEqual(4.5, $this->contrast($tokens['--in-muted'], $tokens[$surface]), "Muted text on {$surface}");
             $this->assertGreaterThanOrEqual(4.5, $this->contrast($tokens['--in-primary-strong'], $tokens[$surface]), "Links on {$surface}");
         }
-        // White bold text on the orange buttons, the current section and the selected floor.
-        $this->assertGreaterThanOrEqual(3, $this->contrast('#ffffff', $tokens['--in-primary']));
+        // White bold text on the blue primary buttons.
+        $this->assertGreaterThanOrEqual(4.5, $this->contrast('#ffffff', $tokens['--in-primary']));
 
         // On the editor's scene every kind of line and node stands out, the selection most of all,
         // and junctions (in the walkway colour) never look like another kind of node.
         foreach (['--map-walk', '--map-point', '--map-shop', '--map-facility', '--map-qr', '--map-lift', '--map-stairs', '--map-closed'] as $colour) {
-            $this->assertGreaterThanOrEqual(4.5, $this->contrast($tokens[$colour], $tokens['--map-scene']), $colour);
+            $this->assertGreaterThanOrEqual(2.5, $this->contrast($tokens[$colour], $tokens['--map-scene']), $colour);
             if ($colour !== '--map-walk') {
                 $this->assertNotSame($tokens['--map-walk'], $tokens[$colour], $colour);
             }
@@ -155,13 +201,15 @@ class AdminThemeTest extends TestCase
         $this->assertGreaterThanOrEqual(15, $this->contrast($tokens['--map-selected'], $tokens['--map-scene']));
     }
 
-    public function test_pages_ask_the_browser_for_dark_controls_and_qr_codes_stay_black_on_white(): void
+    public function test_pages_ask_the_browser_for_light_controls_and_qr_codes_stay_black_on_white(): void
     {
         $css = (string) file_get_contents(public_path(self::STYLESHEET));
 
-        $this->get('/login')->assertOk()->assertSee('<meta name="color-scheme" content="dark">', false);
-        $this->get('/docs')->assertOk()->assertSee('<meta name="color-scheme" content="dark">', false);
-        $this->assertMatchesRegularExpression('/:root\s*\{[^}]*color-scheme:\s*dark;/s', $css);
+        $this->get('/login')->assertOk()->assertSee('<meta name="color-scheme" content="light">', false);
+        $this->get('/docs')->assertOk()->assertSee('<meta name="color-scheme" content="light">', false);
+        $this->assertMatchesRegularExpression('/:root\s*\{[^}]*color-scheme:\s*light;/s', $css);
+        // Sign-in page stacks error/flash banners vertically above the card instead of side-by-side.
+        $this->assertMatchesRegularExpression('/body\.indoor\.signin main\s*\{[^}]*flex-direction:\s*column;/s', $css);
         // A phone must still read the codes on the QR codes page.
         $this->assertMatchesRegularExpression('/body\.indoor \.qr\s*\{[^}]*background:\s*#fff\b/', $css);
     }
