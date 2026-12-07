@@ -12,20 +12,32 @@
     const TEXT = {
         en: {
             indoor: 'Indoor navigation', directory: 'Directory', search: 'Find a destination', noMatch: 'No matching destinations', loadingModel: 'Loading 3D floor…', modelFailed: '3D unavailable. Showing the floor plan.',
-            from: 'From', to: 'To', stepFree: 'Step-free', go: 'Show route', fit: 'Fit', ar: 'View in AR', openAr: 'Open AR in a new tab',
+            from: 'From', to: 'To', stepFree: 'Step-free', go: 'Show route', fit: 'Fit', ar: 'AR Navigation', openAr: 'Open AR in a new tab',
+            arPickTo: 'Choose a destination (To) first to start AR navigation.',
+            arAndroidOnly: 'AR navigation is only available in Chrome on an Android phone (WebAR).',
             chooseStart: 'Where are you?', chooseDest: 'Where to?', qr: 'QR codes', shops: 'Shops', facilities: 'Facilities', nearest: 'Nearest', points: 'Places',
             shop: 'Shop', min: 'min', m: 'm', s: 's', loading: 'Loading the map…', failed: 'Something went wrong. Try again.',
             expired: 'This map has expired. Reload the page.', pick: 'Choose where you are and where to go.', updated: 'Route updated: a walkway changed.',
             youAreHere: 'You are here', floor: 'Floor', start: 'Start', closed: 'Closed',
+            noRoutes: 'Directions are not available yet. You can explore the 2D and 3D floor views.',
+            noPlaces: 'No destinations have been added to this map yet.',
+            notOnMap: 'Not on map yet · no direction yet',
+            notOnMapSummary: 'This place is not on the map yet — no direction is available yet.',
             types: { toilet: 'Toilet', prayer_room: 'Prayer room', atm: 'ATM', exit: 'Exit', information: 'Information desk', baby_care: 'Baby care', first_aid: 'First aid', parking: 'Parking' },
         },
         bn: {
             indoor: 'ভেতরের পথনির্দেশ', directory: 'স্থানের তালিকা', search: 'গন্তব্য খুঁজুন', noMatch: 'কোনো গন্তব্য পাওয়া যায়নি', loadingModel: 'থ্রিডি তলা লোড হচ্ছে…', modelFailed: 'থ্রিডি পাওয়া যায়নি। তলার নকশা দেখানো হচ্ছে।',
-            from: 'কোথা থেকে', to: 'কোথায়', stepFree: 'সিঁড়ি ছাড়া', go: 'পথ দেখাও', fit: 'পুরো ম্যাপ', ar: 'এআর-এ দেখুন', openAr: 'নতুন ট্যাবে এআর খুলুন',
+            from: 'কোথা থেকে', to: 'কোথায়', stepFree: 'সিঁড়ি ছাড়া', go: 'পথ দেখাও', fit: 'পুরো ম্যাপ', ar: 'এআর নেভিগেশন', openAr: 'নতুন ট্যাবে এআর খুলুন',
+            arPickTo: 'এআর নেভিগেশন শুরু করতে আগে গন্তব্য (কোথায়) বেছে নিন।',
+            arAndroidOnly: 'এআর নেভিগেশন কেবল অ্যান্ড্রয়েড ফোনের ক্রোম ব্রাউজারে (WebAR) উপলব্ধ।',
             chooseStart: 'আপনি কোথায় আছেন?', chooseDest: 'কোথায় যাবেন?', qr: 'কিউআর কোড', shops: 'দোকান', facilities: 'সুবিধা', nearest: 'সবচেয়ে কাছের', points: 'স্থান',
             shop: 'দোকান', min: 'মিনিট', m: 'মিটার', s: 'সেকেন্ড', loading: 'ম্যাপ লোড হচ্ছে…', failed: 'কিছু একটা ভুল হয়েছে। আবার চেষ্টা করুন।',
             expired: 'এই ম্যাপের মেয়াদ শেষ। পাতাটি আবার লোড করুন।', pick: 'আপনি কোথায় আছেন এবং কোথায় যাবেন তা বেছে নিন।', updated: 'পথ বদলেছে: একটি হাঁটার পথ বন্ধ বা খোলা হয়েছে।',
             youAreHere: 'আপনি এখানে', floor: 'তলা', start: 'শুরু', closed: 'বন্ধ',
+            noRoutes: 'দিকনির্দেশনা এখনো চালু হয়নি। আপনি ২ডি ও ৩ডি তলার ম্যাপ দেখতে পারেন।',
+            noPlaces: 'এই ম্যাপে এখনো কোনো গন্তব্য যোগ করা হয়নি।',
+            notOnMap: 'ম্যাপে এখনো যুক্ত হয়নি · দিকনির্দেশনা নেই',
+            notOnMapSummary: 'এই স্থানটি এখনো ম্যাপে যুক্ত হয়নি — দিকনির্দেশনা এখনো পাওয়া যাচ্ছে না।',
             types: { toilet: 'টয়লেট', prayer_room: 'নামাজের ঘর', atm: 'এটিএম', exit: 'বের হওয়ার পথ', information: 'তথ্য কেন্দ্র', baby_care: 'শিশু যত্ন কক্ষ', first_aid: 'প্রাথমিক চিকিৎসা', parking: 'পার্কিং' },
         },
     };
@@ -33,7 +45,15 @@
     const t = (key) => words[key] ?? TEXT.en[key] ?? key;
     const typeName = (type) => words.types[type] ?? TEXT.en.types[type] ?? type.replace(/_/g, ' ');
 
-    const state = { data: null, nodes: new Map(), floor: null, route: null, view: null, drag: null, pointers: new Map(), pinched: false, tap: null, refresh: null, ar: false };
+    const state = { data: null, fingerprint: null, refreshingData: false, nodes: new Map(), floor: null, route: null, routeKey: null, view: null, drag: null, pointers: new Map(), pinched: false, tap: null, refresh: null, ar: false };
+
+    function currentRouteKey() {
+        return `${$('from').value}|${$('to').value}|${$('step-free').checked ? 1 : 0}`;
+    }
+
+    function hasNavigableGraph() {
+        return Boolean(state.data?.edges?.length) && $('from').options.length > 1 && $('to').options.length > 1;
+    }
 
     // ---- host page messages ------------------------------------------------
     function post(type, payload = {}) {
@@ -49,9 +69,13 @@
             if (typeof event.data.from === 'string') setSelect($('from'), event.data.from);
             if (typeof event.data.to === 'string') setSelect($('to'), event.data.to);
             if (typeof event.data.stepFree === 'boolean') $('step-free').checked = event.data.stepFree;
+            updateSwapButton();
+            renderDirectory();
             askRoute();
         } else if (event.data.type === 'ism-map:floor' && typeof event.data.floor === 'string') {
             setFloor(event.data.floor);
+        } else if (event.data.type === 'ism-map:request-ar-link') {
+            handleHostArLinkRequest(typeof event.data.to === 'string' ? event.data.to : '');
         }
     });
 
@@ -105,7 +129,83 @@
         return shop.open_now === false ? `${name} · ${t('closed')}` : name;
     }
 
-    function fillForm() {
+    function mapFingerprint(data) {
+        if (!data) return '';
+        return JSON.stringify({
+            name: data.map?.name ?? '',
+            floors: (data.floors || []).map((f) => [f.floor_code, f.name, f.plan?.url ?? null, f.model_url ?? null]),
+            nodes: data.nodes?.length ?? 0,
+            edges: data.edges?.length ?? 0,
+            labels: data.labels ?? {},
+            closed: data.closed ?? [],
+        });
+    }
+
+    async function refreshMapData() {
+        if (state.refreshingData || !state.data) return;
+        state.refreshingData = true;
+        try {
+            const fresh = await call(config.dataUrl);
+            const nextPrint = mapFingerprint(fresh);
+            if (nextPrint === state.fingerprint) return;
+
+            const prevFrom = $('from').value;
+            const prevTo = $('to').value;
+            const prevStepFree = $('step-free').checked;
+            const prevFloor = state.floor;
+            const prevPlan = state.data.floors.find((f) => f.floor_code === prevFloor)?.plan;
+
+            state.data = fresh;
+            state.fingerprint = nextPrint;
+            state.data.signs = state.data.signs || {};
+            state.data.labels = state.data.labels || {};
+            state.data.closed = state.data.closed || [];
+            state.nodes.clear();
+            state.data.nodes.forEach((node) => state.nodes.set(node.code, node));
+
+            const title = fresh.map?.name || '';
+            if (title) {
+                document.title = title;
+                const h1 = document.querySelector('.mast h1');
+                if (h1) h1.textContent = title;
+                const mapTitle = $('map-title');
+                if (mapTitle) mapTitle.textContent = title;
+            }
+
+            fillForm(false);
+            if ([...$('from').options].some((o) => o.value === prevFrom)) $('from').value = prevFrom;
+            if ([...$('to').options].some((o) => o.value === prevTo)) $('to').value = prevTo;
+            $('step-free').checked = prevStepFree;
+            renderDirectory();
+            updateSwapButton();
+
+            const targetFloor = fresh.floors.some((f) => f.floor_code === prevFloor)
+                ? prevFloor
+                : fresh.floors[0]?.floor_code;
+            if (targetFloor) state.floor = targetFloor;
+
+            const nextFloor = fresh.floors.find((f) => f.floor_code === state.floor);
+            $('model').disabled = !nextFloor?.model_url;
+            if (!prevPlan || prevPlan.width_px !== nextFloor?.plan?.width_px || prevPlan.height_px !== nextFloor?.plan?.height_px || prevPlan.world_origin_x_m !== nextFloor?.plan?.world_origin_x_m || prevPlan.world_origin_y_m !== nextFloor?.plan?.world_origin_y_m) {
+                fit();
+            }
+
+            $('steps').dataset.empty = hasNavigableGraph() ? t('pick') : t('noRoutes');
+            render();
+            showArButton();
+            if (state.route) {
+                askRoute({ quiet: true });
+            } else {
+                showSummary(hasNavigableGraph() ? t('pick') : t('noRoutes'));
+            }
+        } catch {
+            // Leave the current view untouched on transient background fetch failures.
+        } finally {
+            state.refreshingData = false;
+        }
+    }
+
+    function fillForm(applyConfig = true) {
         const places = state.data.places;
         const from = $('from');
         const to = $('to');
@@ -118,19 +218,22 @@
             const qr = group(from, t('qr'));
             places.checkpoints.forEach((item) => option(from, item.place, `${item.label || item.checkpoint_code} (${item.floor_code})`, qr));
         }
-        // Linked shops by their synced name; units whose doors no shop is linked to by their sign or code.
+        // Linked shops by their synced name; unlinked units (when shown) by sign/code; unplaced mall shops in To marked not on map yet.
         const shops = places.shops || [];
         const units = places.units.filter((unit) => !unit.shop_id);
+        const unplacedShops = places.unplaced_shops || [];
         if (shops.length || units.length) {
             const shopsFrom = group(from, t('shops'));
+            shops.forEach((shop) => option(from, shop.place, syncedShopLabel(shop), shopsFrom));
+            units.forEach((unit) => option(from, unit.place, shopLabel(unit), shopsFrom));
+        }
+        if (shops.length || units.length || unplacedShops.length) {
             const shopsTo = group(to, t('shops'));
-            shops.forEach((shop) => {
-                option(from, shop.place, syncedShopLabel(shop), shopsFrom);
-                option(to, shop.place, syncedShopLabel(shop), shopsTo);
-            });
-            units.forEach((unit) => {
-                option(from, unit.place, shopLabel(unit), shopsFrom);
-                option(to, unit.place, shopLabel(unit), shopsTo);
+            shops.forEach((shop) => option(to, shop.place, syncedShopLabel(shop), shopsTo));
+            units.forEach((unit) => option(to, unit.place, shopLabel(unit), shopsTo));
+            unplacedShops.forEach((shop) => {
+                const codes = (shop.codes || []).filter(Boolean).join(', ');
+                option(to, shop.place, `${shop.name}${codes ? ` (${codes})` : ''} · ${t('notOnMap')}`, shopsTo);
             });
         }
         if (places.facility_types.length) {
@@ -142,20 +245,28 @@
             const pointsTo = group(to, t('points'));
             nodes.forEach((item) => option(to, item.place, `${item.name} (${item.floor_code})${item.open_now === false ? ` · ${t('closed')}` : ''}`, pointsTo));
         }
-        if (places.facilities.length) {
+        const unplacedFacilities = places.unplaced_facilities || [];
+        if (places.facilities.length || unplacedFacilities.length) {
             const facilities = group(to, t('facilities'));
             places.facilities.forEach((item) => option(to, item.place, `${item.name} (${item.floor_code})${item.open_now === false ? ` · ${t('closed')}` : ''}`, facilities));
+            unplacedFacilities.forEach((item) => option(to, item.place, `${item.name}${item.floor_code ? ` (${item.floor_code})` : ''} · ${t('notOnMap')}`, facilities));
         }
 
-        if (config.from) setSelect(from, config.from);
-        if (config.to.length) setSelect(to, config.to[0]);
-        $('step-free').checked = !!config.stepFree;
+        if (applyConfig && config.from) setSelect(from, config.from);
+        if (applyConfig && config.to.length) setSelect(to, config.to[0]);
+        if (applyConfig) $('step-free').checked = !!config.stepFree;
     }
 
     function translateChrome() {
         document.querySelectorAll('[data-t]').forEach((element) => { element.textContent = t(element.dataset.t); });
         $('steps').dataset.empty = t('pick');
         $('search').placeholder = t('search');
+    }
+
+    function setDirectoryOpen(open) {
+        const list = $('directory');
+        list.hidden = !open;
+        $('search').setAttribute('aria-expanded', String(open));
     }
 
     function renderDirectory() {
@@ -166,17 +277,35 @@
             if (!entry.value || !entry.textContent.toLocaleLowerCase().includes(query)) continue;
             const button = document.createElement('button');
             button.type = 'button';
+            button.role = 'option';
             button.textContent = entry.textContent;
             button.setAttribute('aria-pressed', String(entry.selected));
             button.addEventListener('click', () => {
                 $('to').value = entry.value;
                 $('to').dispatchEvent(new Event('change'));
-                if ($('from').value) askRoute();
-                else $('from').focus();
+                $('search').value = '';
+                $('search-clear').hidden = true;
+                setDirectoryOpen(false);
+                if (isUnplacedPlace(entry.value) || $('from').value) {
+                    askRoute();
+                } else {
+                    $('from').focus();
+                }
             });
             list.appendChild(button);
         }
-        if (!list.children.length) list.textContent = t('noMatch');
+        if (!list.children.length) list.textContent = query === '' ? t('noPlaces') : t('noMatch');
+    }
+
+    function updateSwapButton() {
+        const fromVal = $('from').value;
+        const toVal = $('to').value;
+        const canSwap = Boolean(fromVal && toVal)
+            && !toVal.startsWith('facility-type:')
+            && !isUnplacedPlace(toVal)
+            && [...$('from').options].some((o) => o.value === toVal)
+            && [...$('to').options].some((o) => o.value === fromVal);
+        $('swap').disabled = !canSwap;
     }
 
     let wantsModel = false;
@@ -220,13 +349,35 @@
         }
     }
 
+    function isUnplacedPlace(place) {
+        return typeof place === 'string' && (place.startsWith('unplaced-shop:') || place.startsWith('unplaced-facility:'));
+    }
+
     // ---- route ------------------------------------------------------------
     let routeRequest = 0;
     async function askRoute(options = {}) {
         const from = $('from').value;
         const to = $('to').value;
+        if (isUnplacedPlace(to)) {
+            state.route = null;
+            state.routeKey = null;
+            $('steps').replaceChildren();
+            showArButton();
+            showSummary(t('notOnMapSummary'), true);
+            return;
+        }
         if (!from || !to) {
-            showSummary(t('pick'));
+            state.route = null;
+            state.routeKey = null;
+            showArButton();
+            showSummary(hasNavigableGraph() ? t('pick') : t('noRoutes'));
+            return;
+        }
+        if (!(state.data?.edges?.length)) {
+            state.route = null;
+            state.routeKey = null;
+            showArButton();
+            showSummary(t('noRoutes'), true);
             return;
         }
         if (options.quiet && $('go').disabled) return;
@@ -239,6 +390,7 @@
             const changed = options.quiet && state.route && JSON.stringify(route.path) !== JSON.stringify(state.route.path);
             if (options.quiet && !changed) return;
             state.route = route;
+            state.routeKey = currentRouteKey();
             if (!options.quiet) setFloor(route.path[0].floor_code, false);
             render();
             showRoute(changed);
@@ -249,6 +401,7 @@
             if (request !== routeRequest) return;
             if (options.quiet && error.reason !== 'unreachable' && error.reason !== 'session') return;
             state.route = null;
+            state.routeKey = null;
             showArButton();
             render();
             showSummary(error.message, true);
@@ -262,28 +415,74 @@
     // ---- AR directions (ISM-65) ---------------------------------------------
     // WebXR AR runs in Chrome on Android only, and not inside a frame of
     // another site, so the AR page opens in its own tab from a signed link.
+    // Only a destination (To) is required; starting position (From) is optional
+    // because the visitor aligns via camera/QR code in WebAR.
+    function isAndroidDevice() {
+        return /Android/i.test(navigator.userAgent)
+            || (navigator.userAgentData && navigator.userAgentData.platform === 'Android');
+    }
+
     async function checkAr() {
-        if (!window.isSecureContext || !navigator.xr) return false;
-        try {
-            return await navigator.xr.isSessionSupported('immersive-ar');
-        } catch (error) {
-            // The host page did not allow xr-spatial-tracking for this frame: the AR page checks again.
-            return /Android/i.test(navigator.userAgent);
+        if (window.isSecureContext && navigator.xr && typeof navigator.xr.isSessionSupported === 'function') {
+            try {
+                if (await navigator.xr.isSessionSupported('immersive-ar')) return true;
+            } catch (error) {
+                // The host page did not allow xr-spatial-tracking for this frame: fall back to Android check.
+                if (isAndroidDevice()) return true;
+            }
         }
+        return isAndroidDevice();
+    }
+
+    function postSelection() {
+        post('selection', { to: $('to').value || '', from: $('from').value || '', hasGraph: hasNavigableGraph() });
     }
 
     function showArButton() {
-        $('ar').hidden = !(state.ar && state.route && $('to').value);
+        $('ar').hidden = !hasNavigableGraph();
+        postSelection();
+    }
+
+    async function handleHostArLinkRequest(explicitTo) {
+        const to = explicitTo || $('to').value;
+        if (!to) {
+            post('ar-link', { error: t('arPickTo'), reason: 'no_to' });
+            return;
+        }
+        try {
+            const link = await call(config.arLinkUrl, { to, from: $('from').value || '', step_free: $('step-free').checked ? 1 : 0, cost: config.cost, lang: config.lang });
+            post('ar-link', { url: link.url });
+        } catch (error) {
+            post('ar-link', { error: error.message, reason: error.reason || 'failed' });
+        }
     }
 
     async function openAr() {
         const to = $('to').value;
-        if (!to) return;
-        // Open the tab during the tap, so it is not taken for a pop-up, then send it to the link.
+        if (!to) {
+            showSummary(t('arPickTo'), true);
+            post('ar-status', { ok: false, reason: 'no_to', message: t('arPickTo') });
+            return;
+        }
+        const maybeSupported = isAndroidDevice() || (window.isSecureContext && Boolean(navigator.xr));
+        if (!maybeSupported) {
+            showSummary(t('arAndroidOnly'), true);
+            post('ar-status', { ok: false, reason: 'android_required', message: t('arAndroidOnly') });
+            return;
+        }
+        // Open the tab during the tap so mobile Chrome does not treat it as a pop-up.
         const tab = window.open('', '_blank');
         $('ar').disabled = true;
         try {
-            const link = await call(config.arLinkUrl, { to, from: $('from').value, step_free: $('step-free').checked ? 1 : 0, cost: config.cost, lang: config.lang });
+            const supported = await checkAr();
+            state.ar = supported;
+            if (!supported) {
+                if (tab) tab.close();
+                showSummary(t('arAndroidOnly'), true);
+                post('ar-status', { ok: false, reason: 'android_required', message: t('arAndroidOnly') });
+                return;
+            }
+            const link = await call(config.arLinkUrl, { to, from: $('from').value || '', step_free: $('step-free').checked ? 1 : 0, cost: config.cost, lang: config.lang });
             if (tab) {
                 tab.location.href = link.url;
             } else {
@@ -307,7 +506,9 @@
     function scheduleRefresh() {
         clearInterval(state.refresh);
         state.refresh = setInterval(() => {
-            if (document.visibilityState === 'visible' && state.route) askRoute({ quiet: true });
+            if (document.visibilityState !== 'visible') return;
+            refreshMapData();
+            if (state.route) askRoute({ quiet: true });
         }, 60000);
     }
 
@@ -614,29 +815,85 @@
             post('error', { reason: error.reason, message: error.message });
             return;
         }
+        state.fingerprint = mapFingerprint(state.data);
         state.data.nodes.forEach((node) => state.nodes.set(node.code, node));
         state.data.signs = state.data.signs || {};
         state.data.labels = state.data.labels || {};
         state.data.closed = state.data.closed || [];
         fillForm();
         renderDirectory();
-        $('browse').open = !window.matchMedia('(max-width: 640px)').matches;
-        $('search').addEventListener('input', () => { $('browse').open = true; renderDirectory(); });
-        $('flat').addEventListener('click', () => selectView(false));
+        updateSwapButton();
+        setDirectoryOpen(false);
+        const onSearchInput = () => {
+            $('search-clear').hidden = $('search').value === '';
+            renderDirectory();
+            setDirectoryOpen(true);
+        };
+        $('search').addEventListener('focus', () => {
+            renderDirectory();
+            setDirectoryOpen(true);
+        });
+        $('search').addEventListener('input', onSearchInput);
+        $('search-clear').addEventListener('click', () => {
+            $('search').value = '';
+            $('search-clear').hidden = true;
+            renderDirectory();
+            setDirectoryOpen(true);
+            $('search').focus();
+        });
+        document.addEventListener('pointerdown', (event) => {
+            if (!event.target.closest('.search-wrap')) setDirectoryOpen(false);
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') setDirectoryOpen(false);
+        });
+        $('swap').addEventListener('click', () => {
+            if ($('swap').disabled) return;
+            const fromVal = $('from').value;
+            const toVal = $('to').value;
+            $('from').value = toVal;
+            $('to').value = fromVal;
+            updateSwapButton();
+            renderDirectory();
+            askRoute();
+        });
+        $('flat').addEventListener('click', () => {
+            const wasModel = wantsModel;
+            selectView(false);
+            if (wasModel) refreshMapData();
+        });
         $('model').addEventListener('click', () => selectView(true));
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') refreshMapData();
+        });
         bindPanZoom();
         setFloor(startFloor() ?? state.data.floors[0].floor_code, false);
         render();
         $('ask').addEventListener('submit', (event) => { event.preventDefault(); askRoute(); });
-        $('from').addEventListener('change', () => { if (!state.route) render(); });
-        $('to').addEventListener('change', showArButton);
-        $('to').addEventListener('change', renderDirectory);
+        const onRouteInputChange = () => {
+            showArButton();
+            updateSwapButton();
+            renderDirectory();
+            if ($('from').value && $('to').value && hasNavigableGraph()) {
+                askRoute();
+            } else if (!$('from').value && !state.route) {
+                render();
+            }
+        };
+        $('from').addEventListener('change', onRouteInputChange);
+        $('to').addEventListener('change', onRouteInputChange);
+        $('step-free').addEventListener('change', onRouteInputChange);
         $('ar').addEventListener('click', openAr);
+        showArButton();
         checkAr().then((supported) => { state.ar = supported; showArButton(); });
         $('app').setAttribute('aria-busy', 'false');
         post('ready', { floors: state.data.floors.map((floor) => floor.floor_code), name: state.data.map.name });
-        if ($('from').value && $('to').value) askRoute();
-        else showSummary(t('pick'));
+        if (!hasNavigableGraph()) {
+            $('steps').dataset.empty = t('noRoutes');
+        }
+        scheduleRefresh();
+        if ($('from').value && $('to').value && hasNavigableGraph()) askRoute();
+        else showSummary(hasNavigableGraph() ? t('pick') : t('noRoutes'));
     }
 
     start();

@@ -16,8 +16,8 @@ export async function loadFloorScene(container, url) {
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(themeColour('--map-scene', '#120b08'));
-    const routeColour = new THREE.Color(themeColour('--map-walk', '#ff7a2a'));
+    scene.background = new THREE.Color(themeColour('--map-scene', '#eef3f9'));
+    const routeColour = new THREE.Color(themeColour('--map-walk', '#2563eb'));
     scene.add(floor, new THREE.HemisphereLight(0xffffff, 0xb1bfd0, 2));
     const sun = new THREE.DirectionalLight(0xfffaf0, 2);
     sun.position.set(8, 15, 5);

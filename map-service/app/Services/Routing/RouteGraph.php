@@ -3,6 +3,7 @@
 namespace App\Services\Routing;
 
 use App\Models\MallMap;
+use App\Services\EmbedService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -27,10 +28,16 @@ class RouteGraph
         public readonly array $floorNames,
     ) {}
 
-    public static function load(MallMap $map): self
+    /**
+     * @param  list<string>  $hiddenFloors  floor codes excluded from the visitor routing graph
+     */
+    public static function load(MallMap $map, array $hiddenFloors = []): self
     {
         $nodes = [];
         foreach (DB::table('map_nodes')->where('mall_map_id', $map->id)->orderBy('node_code')->get() as $row) {
+            if (EmbedService::isFloorHidden($row->floor_code, $hiddenFloors)) {
+                continue;
+            }
             $nodes[(int) $row->id] = [
                 'id' => (int) $row->id,
                 'code' => $row->node_code,
@@ -57,9 +64,14 @@ class RouteGraph
             return $open[$edge->id];
         };
         foreach ($rows as $row) {
+            $fromId = (int) $row->from_node_id;
+            $toId = (int) $row->to_node_id;
+            if (! isset($nodes[$fromId]) || ! isset($nodes[$toId])) {
+                continue;
+            }
             $parentOpen = $isOpen($row);
-            $adjacency[(int) $row->from_node_id][] = [
-                'to' => (int) $row->to_node_id,
+            $adjacency[$fromId][] = [
+                'to' => $toId,
                 'length' => (float) $row->length_m,
                 'seconds' => (float) $row->expected_seconds,
                 'accessible' => (bool) $row->is_accessible,

@@ -34,6 +34,8 @@ class EmbedLinkController extends Controller
             'cost' => ['nullable', 'in:time,distance'],
             'lang' => ['nullable', 'in:'.implode(',', EmbedService::LANGUAGES)],
             'minutes' => ['nullable', 'integer', 'between:1,60'],
+            'hidden_floors' => ['nullable', 'array', 'max:50'],
+            'hidden_floors.*' => ['string', 'max:20'],
         ]);
 
         /** @var ApiKey $key */
@@ -43,6 +45,11 @@ class EmbedLinkController extends Controller
             : MallMap::publishedFor((string) $data['mall_ref'], $key);
         if ($map === null || ! $key->allows($map)) {
             return response()->json(['message' => 'There is no published map for this mall.', 'reason' => 'no_map'], 404);
+        }
+
+        $hiddenFloors = $this->embeds->normaliseHiddenFloors($data['hidden_floors'] ?? []);
+        if ($hiddenFloors !== [] && $this->embeds->visibleFloorCodes($map, $hiddenFloors) === []) {
+            return response()->json(['message' => 'No floors of this map are currently visible to visitors.', 'reason' => 'all_floors_hidden'], 422);
         }
 
         try {
@@ -57,6 +64,7 @@ class EmbedLinkController extends Controller
                 'cost' => $data['cost'] ?? 'time',
                 'lang' => $data['lang'] ?? 'en',
                 'minutes' => $data['minutes'] ?? null,
+                'hidden_floors' => $hiddenFloors,
             ]);
         } catch (RouteNotPossible $error) {
             return response()->json(['message' => $error->getMessage(), 'reason' => $error->reason, 'errors' => [$error->field => [$error->getMessage()]]], 422);

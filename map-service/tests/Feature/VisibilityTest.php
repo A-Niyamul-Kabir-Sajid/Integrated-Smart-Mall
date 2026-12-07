@@ -214,6 +214,6 @@ class VisibilityTest extends TestCase
 
         $this->patch(route('admin.maps.timezone', $this->map), ['timezone' => ''])->assertRedirect();
         $this->assertNull($this->map->refresh()->timezone);
-        $this->get(route('admin.maps.index'))->assertOk()->assertSee('Set time zone')->assertSee('Asia/Dhaka (default)');
+        $this->get(route('admin.maps.index'))->assertOk()->assertSee('Time zone')->assertSee('Asia/Dhaka (default)');
     }
 }

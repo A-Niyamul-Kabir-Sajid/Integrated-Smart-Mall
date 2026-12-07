@@ -24,7 +24,7 @@ class EmbedService
     public const LANGUAGES = ['en', 'bn'];
 
     /**
-     * @param  array{from?: string|null, to?: list<string>, step_free?: bool, cost?: string, lang?: string, minutes?: int}  $options
+     * @param  array{from?: string|null, to?: list<string>, step_free?: bool, cost?: string, lang?: string, minutes?: int, hidden_floors?: list<string>}  $options
      * @return array{url: string, expires_at: string}
      *
      * @throws InvalidArgumentException when the key may not be framed anywhere
@@ -35,6 +35,7 @@ class EmbedService
             throw new InvalidArgumentException('This API key has no sites allowed to show the embedded map. Add the app\'s origin (for example http://127.0.0.1:8000) on the API keys page.');
         }
 
+        $hiddenFloors = $this->normaliseHiddenFloors($options['hidden_floors'] ?? []);
         $expiresAt = now()->addMinutes(max(1, min(60, (int) ($options['minutes'] ?? config('mapservice.embed_link_minutes', 15)))));
         $parameters = array_filter([
             'mallMap' => $map->id,
@@ -44,6 +45,7 @@ class EmbedService
             'step_free' => ! empty($options['step_free']) ? 1 : null,
             'cost' => ($options['cost'] ?? 'time') === 'distance' ? 'distance' : null,
             'lang' => in_array($options['lang'] ?? 'en', self::LANGUAGES, true) ? ($options['lang'] ?? 'en') : 'en',
+            'hf' => $hiddenFloors,
         ], fn ($value): bool => $value !== null && $value !== []);
 
         return [
@@ -56,11 +58,12 @@ class EmbedService
      * A short-lived signed link to the AR directions page (ISM-65) for the
      * key and map of an open embedded map. The page opens in its own tab.
      *
-     * @param  array{to: string, from?: string|null, step_free?: bool, cost?: string, lang?: string}  $options
+     * @param  array{to: string, from?: string|null, step_free?: bool, cost?: string, lang?: string, hidden_floors?: list<string>}  $options
      * @return array{url: string, expires_at: string}
      */
     public function arLink(ApiKey $key, MallMap $map, array $options): array
     {
+        $hiddenFloors = $this->normaliseHiddenFloors($options['hidden_floors'] ?? []);
         $expiresAt = now()->addMinutes(max(1, min(60, (int) config('mapservice.embed_link_minutes', 15))));
         $parameters = array_filter([
             'mallMap' => $map->id,
@@ -70,7 +73,8 @@ class EmbedService
             'step_free' => ! empty($options['step_free']) ? 1 : null,
             'cost' => ($options['cost'] ?? 'time') === 'distance' ? 'distance' : null,
             'lang' => in_array($options['lang'] ?? 'en', self::LANGUAGES, true) ? ($options['lang'] ?? 'en') : 'en',
-        ], fn ($value): bool => $value !== null && $value !== '');
+            'hf' => $hiddenFloors,
+        ], fn ($value): bool => $value !== null && $value !== '' && $value !== []);
 
         return [
             'url' => URL::temporarySignedRoute('embed.ar', $expiresAt, $parameters),
@@ -80,13 +84,16 @@ class EmbedService
 
     /**
      * A session token for the page opened from a signed link.
+     *
+     * @param  list<string>  $hiddenFloors
      */
-    public function token(ApiKey $key, MallMap $map): string
+    public function token(ApiKey $key, MallMap $map, array $hiddenFloors = []): string
     {
         return Crypt::encryptString((string) json_encode([
             'm' => $map->id,
             'k' => $key->id,
             'e' => now()->addMinutes((int) config('mapservice.embed_session_minutes', 240))->getTimestamp(),
+            'hf' => $this->normaliseHiddenFloors($hiddenFloors),
         ]));
     }
 
@@ -94,7 +101,7 @@ class EmbedService
      * The key and map of a session token, if it is genuine, unexpired, the key
      * is still active, still granted the map, and the map is still published.
      *
-     * @return array{key: ApiKey, map: MallMap}|null
+     * @return array{key: ApiKey, map: MallMap, hidden_floors: list<string>}|null
      */
     public function session(?string $token, ?string $mapId = null): ?array
     {
@@ -119,7 +126,69 @@ class EmbedService
             return null;
         }
 
-        return ['key' => $key, 'map' => $map];
+        return [
+            'key' => $key,
+            'map' => $map,
+            'hidden_floors' => $this->normaliseHiddenFloors(is_array($payload['hf'] ?? null) ? $payload['hf'] : []),
+        ];
+    }
+
+    /**
+     * Normalise floor codes hidden from visitors: trimmed, unique, sorted.
+     *
+     * @param  array<mixed>  $codes
+     * @return list<string>
+     */
+    public function normaliseHiddenFloors(array $codes): array
+    {
+        $clean = [];
+        foreach ($codes as $code) {
+            if (! is_string($code) && ! is_numeric($code)) {
+                continue;
+            }
+            $value = trim((string) $code);
+            if ($value !== '' && strlen($value) <= 20) {
+                $clean[strtolower($value)] = $value;
+            }
+        }
+        ksort($clean, SORT_STRING);
+
+        return array_values($clean);
+    }
+
+    /**
+     * Whether a floor code is hidden from visitors (case-insensitive match).
+     *
+     * @param  list<string>  $hiddenFloors
+     */
+    public static function isFloorHidden(string $floorCode, array $hiddenFloors): bool
+    {
+        if ($hiddenFloors === []) {
+            return false;
+        }
+
+        $needle = strtolower(trim($floorCode));
+        foreach ($hiddenFloors as $hidden) {
+            if (strtolower(trim($hidden)) === $needle) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Floor codes of $map that remain visible after excluding $hiddenFloors.
+     *
+     * @param  list<string>  $hiddenFloors
+     * @return list<string>
+     */
+    public function visibleFloorCodes(MallMap $map, array $hiddenFloors): array
+    {
+        return array_values(array_filter(
+            $map->floor_codes ?? [],
+            fn (string $code): bool => ! self::isFloorHidden($code, $hiddenFloors),
+        ));
     }
 
     /**
@@ -148,7 +217,7 @@ class EmbedService
      */
     public function assertPlaceSyntax(?string $place, string $field): void
     {
-        if ($place !== null && ! preg_match('/^(checkpoint|node|unit|shop|facility|facility-type|point):.{1,190}$/u', $place)) {
+        if ($place !== null && ! preg_match('/^(checkpoint|node|unit|shop|facility|facility-type|facility-id|point):.{1,190}$/u', $place)) {
             throw new RouteNotPossible('unknown_place', "Write {$field} as kind:value.", $field);
         }
     }
