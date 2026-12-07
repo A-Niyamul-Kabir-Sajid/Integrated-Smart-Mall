@@ -47,7 +47,7 @@ The team shares its demonstration data in two Neon PostgreSQL databases: one for
 
 1. In `.env` (and in `map-service/.env` for the map service) set `DATABASE_URL_UNPOOLED="postgresql://…"` to that database's direct (not `-pooler`) connection string, and uncomment `DB_URL="${DATABASE_URL_UNPOOLED}"`. `DB_URL` wins over the `DB_HOST`/`DB_DATABASE` lines.
 2. Check: `php artisan db:show` names the Neon host.
-3. Never run `migrate:fresh`, `db:wipe` or `db:seed` against Neon unless the team agrees: it changes everyone's data. Everyday work is much faster on the local database (each Neon query is a round trip to Singapore); `tools/database/copy-database.ps1 -Direction NeonToLocal` copies Neon down, and `-Direction LocalToNeon` replaces Neon with your local data after asking.
+3. Never run `migrate:fresh`, `db:wipe` or `db:seed` against Neon unless the team agrees: it changes everyone's data. Everyday work is much faster on the local database (each Neon query is a round trip to Singapore); `tools/database/copy-database.ps1 -Direction NeonToLocal` copies Neon down, and `-Direction LocalToNeon` replaces Neon with your local data after asking. Add `-App MapService` for the map service: it reads `map-service/.env` and copies its own Neon database to and from the local `ism_map` (created if missing; set `DB_HOST=127.0.0.1`, `DB_PORT=5432`, `DB_DATABASE=ism_map`, `DB_USERNAME`/`DB_PASSWORD` as in `.env`, and comment out `DB_URL` to work on it). Both sides are saved to `%USERPROFILE%\ism-db-backups` first.
 
 Start the application with `composer run dev` (server, queue, logs and Vite together) or `php artisan serve`.
 
