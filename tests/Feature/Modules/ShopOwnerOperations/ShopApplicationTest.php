@@ -9,6 +9,7 @@ use App\Modules\MallShopDirectory\Enums\ShopStatus;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\MallShopDirectory\Models\ShopCategory;
+use App\Modules\MallShopDirectory\Services\ShopService;
 use App\Modules\SharedPlatform\Models\AuditLog;
 use App\Modules\SharedPlatform\Notifications\SystemNotice;
 use App\Modules\ShopOwnerOperations\Enums\ApplicationStatus;
@@ -144,6 +145,20 @@ class ShopApplicationTest extends TestCase
         Notification::assertSentTo($this->applicant, SystemNotice::class);
 
         $this->post(route('shop-applications.admin.approve', [$this->mall, $application]))->assertSessionHasErrors('business');
+    }
+
+    public function test_a_mall_whose_map_spaces_are_all_taken_cannot_approve_another_shop(): void
+    {
+        Shop::factory()->count(ShopService::MAX_LISTED_SHOPS_PER_MALL)->for($this->mall)->create(['status' => 'active']);
+        $application = $this->apply();
+
+        Notification::fake();
+        $this->actingAs($this->admin)->post(route('shop-applications.admin.approve', [$this->mall, $application]))
+            ->assertSessionHasErrors(['business' => __('This mall already has :max shops, as many as its map has room for. Archive a shop that has left before opening another.', ['max' => ShopService::MAX_LISTED_SHOPS_PER_MALL])]);
+
+        $this->assertSame(ShopStatus::Draft, $application->shop->refresh()->status);
+        $this->assertSame(ApplicationStatus::Pending, $application->refresh()->status);
+        Notification::assertNothingSentTo($this->applicant);
     }
 
     public function test_rejecting_needs_a_reason_and_archives_the_draft_shop(): void

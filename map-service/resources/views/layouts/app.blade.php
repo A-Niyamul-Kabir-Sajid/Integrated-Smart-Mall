@@ -3,11 +3,16 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="dark">
+    <meta name="color-scheme" content="light">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $title ?? 'Map service' }} · ISM Map Service</title>
-    {{-- Every page uses the indoor theme (decision D-027) in ember colours (D-028). --}}
-    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=5">
-    <script src="{{ asset('theme/admin.js') }}?v=1" defer></script>
+    <link rel="icon" href="{{ asset('favicon.svg') }}?v=1" type="image/svg+xml">
+    <link rel="icon" href="{{ asset('favicon.ico') }}?v=1" sizes="any">
+    <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}?v=1">
+    <meta name="theme-color" content="#2563eb">
+    {{-- Every page uses the light indoor theme (decision D-027). --}}
+    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=10">
+    <script src="{{ asset('theme/admin.js') }}?v=7" defer></script>
 </head>
 <body class="{{ trim('indoor '.($bodyClass ?? '')) }}">
 @auth

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\MallMap;
+use App\Models\MapConnector;
 use App\Models\MapEndPoint;
 use App\Models\MapGraphEdit;
 use App\Models\MapNodeName;
@@ -97,13 +98,15 @@ class GraphController extends Controller
         $data = $request->validate([
             'action' => ['required', Rule::in(MapGraphEdit::ACTIONS)],
             'node_code' => ['nullable', 'required_if:action,move_node,remove_node', 'string', 'max:80'],
-            'from_code' => ['nullable', 'required_if:action,connect,edit_edge,remove_edge', 'string', 'max:80'],
-            'to_code' => ['nullable', 'required_if:action,connect,edit_edge,remove_edge', 'string', 'max:80'],
+            'from_code' => ['nullable', 'required_if:action,connect,add_connector,edit_edge,remove_edge', 'string', 'max:80'],
+            'to_code' => ['nullable', 'required_if:action,connect,add_connector,edit_edge,remove_edge', 'string', 'max:80'],
             'x' => ['nullable', 'required_if:action,move_node', 'numeric', 'between:-10000,10000'],
             'y' => ['nullable', 'required_if:action,move_node', 'numeric', 'between:-10000,10000'],
             'step_free' => ['nullable', 'boolean'],
             'one_way' => ['nullable', 'boolean'],
-            'direction' => ['nullable', Rule::in(['both', 'forward', 'backward'])],
+            'direction' => ['nullable', Rule::in(['both', 'forward', 'backward', 'up', 'down'])],
+            'connector_type' => ['nullable', 'required_if:action,add_connector', Rule::in(MapConnector::TYPES)],
+            'connector_name' => ['nullable', 'string', 'max:80'],
             'force' => ['nullable', 'boolean'],
         ]);
         foreach (['step_free', 'one_way', 'force'] as $flag) {
@@ -143,7 +146,9 @@ class GraphController extends Controller
             'y' => ['sometimes', 'required', 'numeric', 'between:-10000,10000'],
             'step_free' => ['sometimes', 'nullable', 'boolean'],
             'one_way' => ['sometimes', 'nullable', 'boolean'],
-            'direction' => ['sometimes', 'nullable', Rule::in(['both', 'forward', 'backward'])],
+            'direction' => ['sometimes', 'nullable', Rule::in(['both', 'forward', 'backward', 'up', 'down'])],
+            'connector_type' => ['sometimes', 'required', Rule::in(MapConnector::TYPES)],
+            'connector_name' => ['sometimes', 'nullable', 'string', 'max:80'],
         ]);
         foreach (['step_free', 'one_way'] as $flag) {
             if (($data[$flag] ?? null) !== null) {

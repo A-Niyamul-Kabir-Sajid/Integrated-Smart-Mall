@@ -165,7 +165,7 @@ As the signed-in map administrator, open <http://127.0.0.1:8100/admin/maps> and 
 8g. Zoom out until labels would cover each other. **Expect:** they never cover each other: the less important ones hide, and come back as you zoom in. The label of the node whose panel is open always shows.
 9. Choose floor **G** in View, click **＋ Path** and click the dark area just beside the scan. **Expect:** a corner is added there (on the floor's level), no "missed the scan" message. **Cancel**.
 10. Open the **Points and paths** page of "Test mall" again (`http://127.0.0.1:8100/admin/maps/<map id>/end-points`). **Expect:** a **Node names** card lists `G-N0004` "Atrium centre" (Junction) with **Rename** and **Clear**. In the card's form type Node `G-N0003` (the list suggests codes with their names), Name `Fountain`, **Save name**: "Node G-N0003 is now called “Fountain”." Click **Clear** on `G-N0004`: "Node G-N0004 has no name now."
-11. Open <http://127.0.0.1:8100/admin/maps>. **Expect:** "Test mall" reads "… nodes · … walkways · … QR codes", then "… points · … paths · … graph changes · 1 named nodes", and under its status "mall niagara-city-mall". Typing in a **Set mall** box suggests `niagara-city-mall`.
+11. Open <http://127.0.0.1:8100/admin/maps>. **Expect:** "Test mall" reads "… nodes · … walkways · … QR codes", then "… points · … paths · … graph changes · 1 named nodes", and under its status "mall niagara-city-mall". Opening **Edit** and typing in the **Mall slug** box suggests `niagara-city-mall`.
 
 ### 7. Visitors and new versions
 

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as M from '../../public/ar/ar-math.js';
+import { CodeScanner } from '../../public/ar/code-scanner.js';
 
 const DEG = Math.PI / 180;
 const close = (actual, expected, tolerance = 1e-9, what = '') => assert.ok(Math.abs(actual - expected) <= tolerance, `${what} ${actual} is not within ${tolerance} of ${expected}`);
@@ -239,4 +240,38 @@ test('steps get arrows, bearings say which way to turn, and the nearest node is 
     const nodes = [{ code: 'G-N1', floor: 'G', x: 0, y: 0 }, { code: 'G-N2', floor: 'G', x: 4, y: 0 }, { code: '1-N1', floor: '1', x: 3, y: 0 }];
     assert.deepEqual(M.nearestNode(nodes, 'G', { x: 3, y: 0.5 }).code, 'G-N2');
     assert.equal(M.nearestNode(nodes, 'B1', { x: 0, y: 0 }), null);
+});
+
+test('CodeScanner.dispose releases WebGL resources cleanly and foreign QR codes do not match map checkpoints', () => {
+    const deleted = [];
+    const gl = {
+        deleteProgram: (v) => deleted.push(['program', v]),
+        deleteVertexArray: (v) => deleted.push(['vao', v]),
+        deleteSampler: (v) => deleted.push(['sampler', v]),
+        deleteFramebuffer: (v) => deleted.push(['fbo', v]),
+        deleteTexture: (v) => deleted.push(['tex', v]),
+    };
+    const origWindow = globalThis.window;
+    globalThis.window = {
+        XRWebGLBinding: class {},
+        BarcodeDetector: class {},
+    };
+    try {
+        const scanner = new CodeScanner({ getContext: () => gl }, {}, () => false);
+        scanner.program = 'p1';
+        scanner.vertexArray = 'v1';
+        scanner.sampler = 's1';
+        scanner.framebuffer = 'f1';
+        scanner.target = 't1';
+        scanner.buffer = new Uint8Array(4);
+        scanner.dispose();
+        assert.deepEqual(deleted, [['program', 'p1'], ['vao', 'v1'], ['sampler', 's1'], ['fbo', 'f1'], ['tex', 't1']]);
+        assert.equal(scanner.program, null);
+        assert.equal(scanner.buffer, null);
+    } finally {
+        globalThis.window = origWindow;
+    }
+
+    const mapCodes = new Map([['k3j9x2m1q8wa', { checkpoint_code: 'G-C01' }]]);
+    assert.equal(mapCodes.get(M.slugFromCode('https://other-mall.example/malls/other/map/qr/foreign999999')), undefined);
 });

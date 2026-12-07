@@ -31,7 +31,7 @@ class BusinessRuleViolation extends RuntimeException
         }
 
         return back()
-            ->withInput($request->except(['password', 'password_confirmation', 'current_password']))
+            ->withInput($request->except(['password', 'password_confirmation', 'current_password', 'api_key']))
             ->withErrors(['business' => $this->getMessage()]);
     }
 }

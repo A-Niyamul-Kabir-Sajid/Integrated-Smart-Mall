@@ -72,10 +72,10 @@ In the steps, "today" is today's weekday **in Dhaka** (the default time zone, UT
 
 ### 2. The mall's time zone
 
-1. At <http://127.0.0.1:8100/admin/maps>, under "Hours mall" find the box whose grey placeholder says **Asia/Dhaka (default)** and the button **Set time zone**.
-2. Type `Mars/Olympus` and click **Set time zone**. **Must be refused:** an error about the time zone; nothing changes.
-3. Type `Europe/London` (the box suggests names as you type) and click **Set time zone**. **Expect:** "Opening hours of mall niagara-city-mall are read in Europe/London."
-4. Clear the box and click **Set time zone**. **Expect:** "… read in Asia/Dhaka (default)." Leave it empty for the rest of this file.
+1. At <http://127.0.0.1:8100/admin/maps>, click **Edit** on "Hours mall" and find the **Time zone** box whose placeholder says **Asia/Dhaka (default)**.
+2. Type `Mars/Olympus` and click **Save changes**. **Must be refused:** an error beside **Time zone**; nothing changes.
+3. Type `Europe/London` (the box suggests names as you type) and click **Save changes**. **Expect:** "Saved settings for “Hours mall”: time zone Europe/London."
+4. Open **Edit** on "Hours mall", clear **Time zone**, and click **Save changes**. **Expect:** "Saved settings for “Hours mall”: time zone Asia/Dhaka (default)." Leave it empty for the rest of this file.
 
 ### 3. An advertisement's hours, hide and "show as closed"
 
@@ -124,7 +124,7 @@ Invoke-RestMethod -Headers $h "http://127.0.0.1:8100/api/v1/malls/niagara-city-m
 ```
 
 **Expect:** the facility is listed with `open_now False`, and a route is found (shown as closed is still reachable).
-4. Back in the editor, **Outside its hours → Hide it**, **Save visibility**, and run both commands again. **Expect:** the Prayer room is no longer in `facilities`. **Must be refused:** the route answers 422 with `reason` `closed` and "facility:Prayer room is closed or hidden now." (in PowerShell wrap it in `try { … } catch { $_.ErrorDetails.Message }`).
+4. Back in the editor, **Outside its hours → Hide it**, **Save visibility**, and run both commands again. **Expect:** the Prayer room is no longer in `facilities`. **Must be refused:** the route answers 422 with `reason` `closed` and "Prayer room is closed or hidden now." (the place's name, never its raw id) (in PowerShell wrap it in `try { … } catch { $_.ErrorDetails.Message }`).
 5. Tick **today** as well and **Save visibility**. **Expect:** "Open now · …", and the route works again.
 6. Set **Shown → Always on**, untick everything else and **Save visibility**. **Expect:** "Open now · always on".
 

@@ -13,6 +13,9 @@ enum AssistantTool: string
     /** A greeting or a question about what the assistant does: a fixed text. */
     case SmallTalk = 'small_talk';
 
+    /** Everyday general questions (date, day, time, simple math, mall identity, or safe general fallback). */
+    case GeneralInfo = 'general_info';
+
     /** The visitor wants a person: the information desk is named. */
     case HumanHelp = 'human_help';
 

@@ -24,15 +24,22 @@ PHP too old? Use `C:\Users\Shomik\.php\8.5\php.exe artisan ...`. No sign-in is n
 ### 1. Search
 
 1. Open <http://127.0.0.1:8000/malls/niagara-city-mall/products> (**Products** in the header).
+
+**Expect:** cards clearly sit on the `#eef2f6` page surface with soft borders/shadows; single-shop items (like **Printed Orna** or **A5 Notebook**) show a clickable **Sold by …** link straight to their shop, while multi-shop items show **Sold by … shops**.
+
 2. Search `water` (or open <http://127.0.0.1:8000/malls/niagara-city-mall/products?q=water>).
 
 **Expect:** Mineral Water appears with "from ৳20" (the cheapest offer). The term stays in the box.
 
 3. Use the filters: **Category** Drinks, **Min ৳** 25, **Max ৳** 60, tick **In stock only**, then change **Sort by** (Lowest price, Highest price, Name A–Z).
 
-**Expect:** results and order change; filters stay selected.
+**Expect:** results and order change; filters stay selected; active filter chips appear above the product grid and each chip can be removed individually; **Clear filters** resets refinements.
 
-4. Open <http://127.0.0.1:8000/malls/niagara-city-mall/products?min_price=100&max_price=10> (min above max) and <http://127.0.0.1:8000/malls/niagara-city-mall/products?sort=banana>.
+4. Open <http://127.0.0.1:8000/malls/niagara-city-mall/products?shop=book-nook>.
+
+**Expect:** the header shows **Book Nook** with a **Back to Book Nook** link, a **Shop: Book Nook ×** chip, and **Browse all mall products**; each card shows its category, availability badge (**In stock** or **Out of stock**), and starting price. Searching or sorting keeps the `shop=book-nook` filter active.
+
+5. Open <http://127.0.0.1:8000/malls/niagara-city-mall/products?min_price=100&max_price=10> (min above max) and <http://127.0.0.1:8000/malls/niagara-city-mall/products?sort=banana>.
 
 **Expect:** both refused with a validation message.
 
@@ -40,8 +47,11 @@ PHP too old? Use `C:\Users\Shomik\.php\8.5\php.exe artisan ...`. No sign-in is n
 
 1. Open the Mineral Water product page from the links printed in Setup.
 
-**Expect:** offers listed cheapest first (Fresh Mart ৳20, Pharma Care ৳20, Juice Corner ৳25, Food Court ৳30 for the 500 ml option), each with the shop's floor and unit, an availability badge (Available / Out of stock / Availability unknown) and the note "Prices and availability are maintained by each shop and may change."
-2. Each offer has a **Reviews** link that opens that listing's review page.
+**Expect:** offers listed cheapest first (Fresh Mart ৳20, Pharma Care ৳20, Juice Corner ৳25, Food Court ৳30 for the 500 ml option), each with the shop's floor and unit, an availability badge (Available / Out of stock / Availability unknown), direct **Visit shop** and **Show on map** links, and the note "Prices and availability are maintained by each shop and may change."
+2. Open a single-shop product (for example click **Printed Orna** from **Products** or **A5 Notebook** from **Book Nook**).
+
+**Expect:** the hero card displays a **Sold by <Shop>** bar with the shop's floor/unit, a primary **Visit shop** button opening `/malls/niagara-city-mall/shops/<shop>`, and **Show on map**, clearly separated from the **Sold by 1 shop** and **Add to a shopping list** cards.
+3. Each offer has a **Reviews** link that opens that listing's review page.
 
 ### 3. Compare offers
 
@@ -70,7 +80,7 @@ PHP too old? Use `C:\Users\Shomik\.php\8.5\php.exe artisan ...`. No sign-in is n
 
 | Try | Expect |
 |---|---|
-| A product only sold by closed Sports Zone or draft Tech Galaxy (e.g. Running Shoes EU 42, sold by Sports Zone only) | Not listed in search; its product page is not found |
+| A product only sold by closed Sports Zone (Running Shoes EU 42) | Not listed in search; its product page is not found |
 | <http://127.0.0.1:8000/malls/niagara-city-mall/products/not-a-uuid> | 404 |
 | A product id from another mall | 404 (no second mall in the demo data; covered by the automated tests) |
 

@@ -15,6 +15,7 @@ Anyone can browse the mall, search and filter shops, and open a shop with correc
 2. `php artisan migrate:fresh --seed` (clean demo database; **deletes local data**).
 3. `npm run build`.
 4. `php artisan serve` and keep it running.
+5. `php artisan tinker guide/TestByYourself/scripts/add-draft-shop.php` adds the draft shop **Tech Galaxy** (the seed has none) and prints its id; this file checks that it stays hidden.
 
 PHP too old? Use `C:\Users\Shomik\.php\8.5\php.exe artisan ...`.
 
@@ -60,7 +61,7 @@ PHP too old? Use `C:\Users\Shomik\.php\8.5\php.exe artisan ...`.
 
 3. Open <http://127.0.0.1:8000/malls/niagara-city-mall/shops/book-nook>.
 
-**Expect:** Friday opens at 15:00; every other day at 10:00 (Sunday to Thursday and Saturday).
+**Expect:** Friday opens at 15:00; every other day at 10:00 (Sunday to Thursday and Saturday). The **Products at this shop** section shows active product cards (up to 6 previewed with prices and **In stock** / **Out of stock** badges) and a **View all … products** button linking to <http://127.0.0.1:8000/malls/niagara-city-mall/products?shop=book-nook>. The **Reviews** section shows the rating summary plus the 5 newest published shop reviews and a **Show more reviews** button that expands more reviews without revealing hidden or withdrawn reviews. The **Directions** card links directly to the mall map for the shop's unit. Covered by `tests/Feature/Modules/ProductsCatalogue/Http/CustomerProductPagesTest.php` and `tests/Feature/Modules/ReviewsModeration/CustomerReviewPagesTest.php`.
 
 4. Stay signed out on <http://127.0.0.1:8000/malls/niagara-city-mall/shops/book-nook>. At 100% zoom, check the page at desktop and phone widths. The pin, phone, clock and map should each sit beside their label in a 20 × 20 CSS pixel box at the default font size. Fail the check if an icon grows to fill its card or pushes the label out of view. Covered by `tests/Feature/Modules/MallShopDirectory/Http/ShopDetailTest.php`.
 

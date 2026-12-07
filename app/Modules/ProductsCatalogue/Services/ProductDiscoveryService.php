@@ -34,6 +34,8 @@ class ProductDiscoveryService implements CatalogueLookup
         $shopIds = $this->directory->operationalShopIds($mall->getKey());
         $offers = fn (Builder|HasManyThrough $query) => $this->visibleOffers($query, $shopIds, $filters);
 
+        $availableOffers = fn (Builder|HasManyThrough $query) => $this->visibleOffers($query, $shopIds, [...$filters, 'available_only' => true]);
+
         $query = Product::query()
             ->active()
             ->whereHas('listings', $offers)
@@ -41,7 +43,12 @@ class ProductDiscoveryService implements CatalogueLookup
             ->tap(fn (Builder $query) => $this->applyKeywords($query, (string) ($filters['q'] ?? '')))
             ->withMin(['listings as min_price' => $offers], 'price_amount')
             ->withCount(['listings as offer_count' => $offers])
-            ->with('category');
+            ->withExists(['listings as has_available_offer' => $availableOffers])
+            ->with([
+                'category',
+                'images',
+                'listings' => fn (Builder|HasManyThrough $query) => $this->visibleOffers($query, $shopIds, $filters)->with('shop:shop_id,name,slug'),
+            ]);
 
         match ($filters['sort'] ?? 'name') {
             'price_asc' => $query->orderBy('min_price'),

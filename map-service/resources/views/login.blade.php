@@ -1,7 +1,7 @@
 @extends('layouts.app', ['title' => 'Sign in', 'bodyClass' => 'signin'])
 
 @section('content')
-<div class="card" style="max-width:420px; margin:40px auto">
+<div class="card">
     <div class="signin-brand">
         <span class="brand-mark"><x-icon name="pin" /></span>
         <span><strong>ISM Map Service</strong><small>Indoor maps and routes</small></span>

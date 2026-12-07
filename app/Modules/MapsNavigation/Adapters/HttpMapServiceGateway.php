@@ -4,26 +4,36 @@ namespace App\Modules\MapsNavigation\Adapters;
 
 use App\Modules\MapsNavigation\Contracts\MapServiceGateway;
 use App\Modules\MapsNavigation\Contracts\MapServiceUnavailable;
+use App\Modules\MapsNavigation\Services\MapServiceCredentialResolver;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 
 /**
- * Calls the map service's /api/v1 with the key from MAP_SERVICE_KEY, or with
- * a mall's own key from MAP_SERVICE_KEYS (forMall()). Shop calls use only the
- * mall's own key; its abilities on the map service decide what it may do.
+ * Calls the map service's /api/v1 using credentials resolved live at request
+ * time via MapServiceCredentialResolver (UI-saved per-mall key, explicit
+ * disconnect, or legacy env fallback). Never caches credentials in memory and
+ * never follows HTTP redirects that could forward a bearer key elsewhere.
  */
 class HttpMapServiceGateway implements MapServiceGateway
 {
-    /**
-     * @param  array{url?: string|null, key?: string|null, timeout?: int, mall_keys?: array<string, string>}  $config  config('services.map_service')
-     */
-    public function __construct(private array $config) {}
+    public function __construct(
+        private MapServiceCredentialResolver $credentials,
+        private ?string $scopedMallId = null,
+    ) {}
 
     public function forMall(string $mallId): MapServiceGateway
     {
-        return new self(['key' => $this->config['mall_keys'][$mallId] ?? $this->config['key'] ?? null] + $this->config);
+        return new self($this->credentials, $mallId);
+    }
+
+    public function inspectKey(string $apiKey, ?string $mallSlug = null): array
+    {
+        $query = $mallSlug !== null && $mallSlug !== '' ? ['mall_ref' => $mallSlug] : [];
+        $answer = $this->send('get', '/api/v1/key', $query, $apiKey, retryOnConnectionError: false);
+
+        return is_array($answer['data'] ?? null) ? $answer['data'] : [];
     }
 
     public function maps(): array
@@ -65,21 +75,46 @@ class HttpMapServiceGateway implements MapServiceGateway
 
     public function embedLink(string $mallSlug, array $options = []): array
     {
+        $mapId = is_string($options['map_id'] ?? null) && trim($options['map_id']) !== '' ? trim($options['map_id']) : null;
         $body = array_filter([
-            'mall_ref' => $mallSlug,
+            'mall_ref' => $mapId === null ? $mallSlug : null,
+            'map_id' => $mapId,
             'from' => $options['from'] ?? null,
             'to' => array_values($options['to'] ?? []),
             'step_free' => (bool) ($options['step_free'] ?? false),
             'cost' => $options['cost'] ?? null,
             'lang' => $options['lang'] ?? null,
+            'hidden_floors' => array_values($options['hidden_floors'] ?? []),
         ], fn ($value): bool => $value !== null && $value !== []);
 
         return $this->send('post', '/api/v1/embed-links', $body)['data'] ?? [];
     }
 
+    public function viewerLink(string $mallId, ?string $mallSlug = null, ?string $mapId = null, ?string $returnUrl = null): array
+    {
+        $body = array_filter([
+            'mall_ref' => $mallSlug,
+            'map_id' => $mapId,
+            'return_url' => $returnUrl,
+        ], fn ($value): bool => is_string($value) && $value !== '');
+
+        return $this->send('post', '/api/v1/viewer-links', $body, $this->mallKey($mallId), retryOnConnectionError: false)['data'] ?? [];
+    }
+
+    public function renameMap(string $mallId, string $mapId, string $name): array
+    {
+        return $this->send(
+            'patch',
+            '/api/v1/maps/'.rawurlencode($mapId),
+            ['name' => $name],
+            $this->mallKey($mallId),
+            retryOnConnectionError: false,
+        )['data'] ?? [];
+    }
+
     public function hasMallKey(string $mallId): bool
     {
-        return filled($this->config['mall_keys'][$mallId] ?? null);
+        return $this->credentials->hasSyncKey($mallId);
     }
 
     public function syncShop(string $mallId, string $shopId, array $details): array
@@ -115,6 +150,16 @@ class HttpMapServiceGateway implements MapServiceGateway
         return $this->registration($this->send('put', '/api/v1/facilities/'.rawurlencode($facilityId), $details, $this->mallKey($mallId)));
     }
 
+    public function registerDisplay(string $mallId, string $displayId, array $content): array
+    {
+        return $this->registration($this->send('put', '/api/v1/displays/'.rawurlencode($displayId), $content, $this->mallKey($mallId)));
+    }
+
+    public function removeDisplay(string $mallId, string $displayId): void
+    {
+        $this->send('delete', '/api/v1/displays/'.rawurlencode($displayId), [], $this->mallKey($mallId));
+    }
+
     public function attachShop(string $mallId, string $mapId, string $shopId, array $details): array
     {
         $answer = $this->send('put', '/api/v1/maps/'.rawurlencode($mapId).'/shops/'.rawurlencode($shopId), $details, $this->mallKey($mallId));
@@ -135,15 +180,25 @@ class HttpMapServiceGateway implements MapServiceGateway
     }
 
     /**
-     * The mall's own key: shops are never sent with another mall's key or with MAP_SERVICE_KEY.
+     * The mall's own key: sync calls never use another mall's key or MAP_SERVICE_KEY.
      */
     private function mallKey(string $mallId): string
     {
-        if (! $this->hasMallKey($mallId)) {
-            throw new MapServiceUnavailable("Mall {$mallId} has no map service key of its own: add mall-id=key to MAP_SERVICE_KEYS in .env, with a key that has shops:sync.");
+        $resolved = $this->credentials->resolveForSync($mallId);
+
+        if ($resolved->disconnected) {
+            throw new MapServiceUnavailable("The map service is disconnected for mall {$mallId}.", null, 'disconnected');
         }
 
-        return (string) $this->config['mall_keys'][$mallId];
+        if (! $resolved->hasKey()) {
+            throw new MapServiceUnavailable(
+                "Mall {$mallId} has no map service key of its own: connect one on the mall's Map service page or add mall-id=key to MAP_SERVICE_KEYS in .env, with a key that has shops:sync.",
+                null,
+                'no_mall_key',
+            );
+        }
+
+        return (string) $resolved->key;
     }
 
     /**
@@ -158,15 +213,21 @@ class HttpMapServiceGateway implements MapServiceGateway
     /**
      * @param  'get'|'post'|'put'|'patch'|'delete'  $method
      * @param  array<string, mixed>  $data
-     * @param  string|null  $key  a mall's own key, for shop calls
+     * @param  string|null  $key  an explicit key (sync call or candidate verification)
      * @return array<string, mixed>
      */
-    private function send(string $method, string $path, array $data = [], ?string $key = null): array
+    private function send(string $method, string $path, array $data = [], ?string $key = null, bool $retryOnConnectionError = true): array
     {
+        $baseUrl = $this->credentials->serviceUrl();
+
         try {
-            $response = $this->client($key)->{$method}($path, $data);
+            $response = $this->client($key, $retryOnConnectionError)->{$method}($path, $data);
         } catch (ConnectionException) {
-            throw new MapServiceUnavailable("The map service at {$this->config['url']} is not reachable. Is it running?");
+            throw new MapServiceUnavailable("The map service at {$baseUrl} is not reachable. Is it running?");
+        }
+
+        if ($response->redirect()) {
+            throw new MapServiceUnavailable('The map service returned an unexpected redirect.', $response->status(), 'redirect_refused');
         }
 
         if ($response->successful()) {
@@ -178,19 +239,39 @@ class HttpMapServiceGateway implements MapServiceGateway
         throw new MapServiceUnavailable($this->explain($response), $response->status(), is_string($reason) ? $reason : null);
     }
 
-    private function client(?string $key = null): PendingRequest
+    private function client(?string $key = null, bool $retryOnConnectionError = true): PendingRequest
     {
-        $key ??= $this->config['key'] ?? null;
+        $baseUrl = $this->credentials->serviceUrl();
 
-        if (empty($this->config['url']) || empty($key)) {
+        if ($key === null) {
+            if ($this->scopedMallId !== null) {
+                $resolved = $this->credentials->resolveForViewer($this->scopedMallId);
+
+                if ($resolved->disconnected) {
+                    throw new MapServiceUnavailable('The map service is disconnected for this mall.', null, 'disconnected');
+                }
+
+                $key = $resolved->key;
+            } else {
+                $key = $this->credentials->sharedKey();
+            }
+        }
+
+        if ($baseUrl === null || empty($key)) {
             throw new MapServiceUnavailable('The map service is not configured: set MAP_SERVICE_URL and MAP_SERVICE_KEY in .env.');
         }
 
-        return Http::baseUrl(rtrim((string) $this->config['url'], '/'))
+        $request = Http::baseUrl($baseUrl)
+            ->withoutRedirecting()
             ->withToken((string) $key)
             ->acceptJson()
-            ->timeout((int) ($this->config['timeout'] ?? 10))
-            ->retry(2, 200, fn (\Throwable $error): bool => $error instanceof ConnectionException, throw: false);
+            ->timeout($this->credentials->timeout());
+
+        if ($retryOnConnectionError) {
+            $request = $request->retry(2, 200, fn (\Throwable $error): bool => $error instanceof ConnectionException, throw: false);
+        }
+
+        return $request;
     }
 
     private function explain(Response $response): string

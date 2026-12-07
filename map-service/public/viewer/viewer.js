@@ -9,14 +9,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import * as A from './annotations.js?v=3';
+import * as A from './annotations.js?v=4';
 import * as G from './graph-tools.js';
 import * as E from './edit-list.js';
 import * as V from './view-gizmo.js';
 import * as S from './schedule.js?v=2';
 import * as H from './hidden.js?v=2';
-import * as L from './map-lists.js?v=2';
+import * as L from './map-lists.js?v=8';
 import { pointHeightField, setMarkerHeight } from './point-height.js';
+import * as F from './floor-editor.js';
 
 /** The colours of the editor's drawing, from the indoor theme's --map-* tokens (decision D-027). */
 const COLOURS = G.sceneColours((token) => getComputedStyle(document.documentElement).getPropertyValue(token));
@@ -41,6 +42,9 @@ const service = params.get('map')
         entranceShopUrl: (code) => `/admin/maps/${encodeURIComponent(params.get('map'))}/entrances/${encodeURIComponent(code)}/shop`,
         facilitiesUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/facilities`,
         facilityNodeUrl: (id) => `/admin/maps/${encodeURIComponent(params.get('map'))}/facilities/${encodeURIComponent(id)}/node`,
+        displaysUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/displays`,
+        floorUrl: (code) => `/admin/maps/${encodeURIComponent(params.get('map'))}/floors/${encodeURIComponent(code)}`,
+        visitorVisibilityUrl: `/admin/maps/${encodeURIComponent(params.get('map'))}/visitor-visibility`,
     }
     : null;
 
@@ -51,9 +55,25 @@ const state = {
     paths: [],
     /** The Smart Mall app shops attached to this map (ISM-197), for the Shop selector. */
     shops: [],
+    /** Eligible synced shops of this map's designated shop-editor mall, for the shop-sign picker. */
+    shopDirectory: [],
+    shopEditorMallId: null,
+    shopDirectoryState: service ? 'loading' : 'idle',
+    shopDirectoryError: '',
+    /** Per-sign UI state for the shop-sign picker (search query and "+ New" provisional input). */
+    shopPicker: { id: null, forceNew: false, query: '', draftCode: '' },
     /** The Smart Mall app facilities listed on this map (ISM-94), placed or not. */
     facilities: [],
     facilityQuery: '',
+    facilityFilter: 'all',
+    shopQuery: '',
+    shopFilter: 'all',
+    /** The Smart Mall app ads and signs listed on this map (ISM-198), placed or not. */
+    displays: [],
+    displayQuery: '',
+    displayFilter: 'all',
+    /** The display the next click places (tool "display"). */
+    placingDisplay: null,
     graph: null,
     graphNodes: new Map(),
     overlay: { edges: [] },
@@ -87,6 +107,8 @@ const state = {
     hiddenQuery: '',
     qrQuery: '',
     closureFilter: { show: 'all', query: '' },
+    viewerMode: 'admin',
+    permissions: { annotations: true, displays: true, shops: true, facilities: true, graph: true },
 };
 
 // ---------------------------------------------------------------------------
@@ -259,6 +281,23 @@ async function loadFromService() {
         throw new Error(`The map service could not load this map (HTTP ${response.status}).`);
     }
     const pkg = await response.json();
+    state.viewerMode = pkg.viewer_mode === 'scoped' ? 'scoped' : 'admin';
+    if (pkg.viewer_permissions && typeof pkg.viewer_permissions === 'object') {
+        state.permissions = {
+            annotations: Boolean(pkg.viewer_permissions.annotations),
+            displays: Boolean(pkg.viewer_permissions.displays),
+            shops: Boolean(pkg.viewer_permissions.shops),
+            facilities: Boolean(pkg.viewer_permissions.facilities),
+            graph: Boolean(pkg.viewer_permissions.graph),
+        };
+    } else {
+        state.permissions = { annotations: true, displays: true, shops: true, facilities: true, graph: true };
+    }
+    applyViewerPermissions();
+    const unlinkedBox = $('hide-unlinked-items');
+    if (unlinkedBox) {
+        unlinkedBox.checked = Boolean(pkg.hide_unlinked_items);
+    }
     const urls = pkg.file_urls ?? {};
     await loadPackage(pkg, (file) => {
         if (!urls[file]) {
@@ -576,10 +615,82 @@ function fillFloorSelect() {
     const all = new Option('All floors', '');
     select.add(all);
     for (const floor of state.pkg.floors) {
-        select.add(new Option(`${floor.floor_code} · ${floor.name} (${floor.elevation_m} m)`, floor.floor_code));
+        select.add(new Option(F.floorLabel(floor), floor.floor_code));
     }
     select.value = state.pkg.floors.length > 1 ? '' : state.pkg.floors[0].floor_code;
     applyVisibility();
+    showFloorDetails();
+}
+
+/**
+ * Floor details (map service only): the code, name and height of the floor
+ * chosen in the Floor selector, which import gave by order (G, F1…). The
+ * name can always change; the code and height only while the map is a draft.
+ */
+function showFloorDetails() {
+    const code = $('floor-select').value;
+    const floor = state.pkg?.floors.find((f) => f.floor_code === code);
+    $('floor-details').hidden = !service || !floor || !state.permissions.graph;
+    if (!service || !floor || !state.permissions.graph) {
+        return;
+    }
+    const locked = F.isLocked(state.pkg);
+    $('floor-details-code').textContent = floor.floor_code;
+    $('floor-code').value = floor.floor_code;
+    $('floor-name').value = floor.name;
+    $('floor-height').value = String(floor.elevation_m);
+    $('floor-code').disabled = locked;
+    $('floor-height').disabled = locked;
+    $('floor-details-lock').hidden = !locked;
+    $('floor-effect').hidden = true;
+    $('floor-error').hidden = true;
+}
+
+function floorForm() {
+    return { floor_code: $('floor-code').value, name: $('floor-name').value, elevation_m: $('floor-height').value };
+}
+
+function previewFloorChange() {
+    const check = F.checkFloor(floorForm(), state.pkg.floors, $('floor-select').value, F.isLocked(state.pkg));
+    const note = check.error ? '' : F.effectNote(check);
+    $('floor-effect').textContent = note;
+    $('floor-effect').hidden = !note;
+    $('floor-error').hidden = true;
+}
+
+async function saveFloor() {
+    const current = $('floor-select').value;
+    const check = F.checkFloor(floorForm(), state.pkg.floors, current, F.isLocked(state.pkg));
+    const showError = (text) => {
+        $('floor-error').textContent = text;
+        $('floor-error').hidden = false;
+    };
+    if (check.error) {
+        showError(check.error);
+        return;
+    }
+    if (saving || editNumber !== savedNumber || conflict) {
+        showError('Signs and advertisements are still being saved. Save the floor again once they are saved.');
+        return;
+    }
+    $('floor-save').disabled = true;
+    try {
+        const data = await callEdits(service.floorUrl(current), 'PATCH', check.body);
+        showOverlay('Loading the map with the changed floor…');
+        await loadFromService();
+        await reloadAll();
+        $('floor-select').value = data.floor.floor_code;
+        applyVisibility();
+        fitView('3d');
+        showFloorDetails();
+        message(data.message);
+        setStatus(data.message);
+    } catch (error) {
+        hideOverlay();
+        showError(error.message);
+    } finally {
+        $('floor-save').disabled = false;
+    }
 }
 
 /**
@@ -1372,10 +1483,11 @@ function signHoverCard() {
         return null;
     }
     const node = tiedNode(annotation);
+    const shopTag = annotation.unit_code ? ` · unit ${annotation.unit_code}` : (annotation.shop_name ? ` · ${annotation.shop_name}` : '');
     return {
         title: annotation.text,
         lines: [
-            `${A.KINDS[annotation.kind].label} · ${annotation.id} · floor ${annotation.floor_code ?? '?'}${annotation.unit_code ? ` · unit ${annotation.unit_code}` : ''}`,
+            `${A.KINDS[annotation.kind].label} · ${annotation.id} · floor ${annotation.floor_code ?? '?'}${shopTag}`,
             `${heightAboveFloor(annotation).toFixed(2)} m above the floor`,
             node ? `Tied to ${node.label ?? node.code} (${node.code})` : 'Not tied to a node',
             `Visitors: ${S.summary(signVisibility(annotation))}`,
@@ -1472,7 +1584,7 @@ function handleClick(event) {
         }
         return;
     }
-    if (state.tool === 'shop_sign' || state.tool === 'advertisement') {
+    if (state.tool === 'shop_sign' || state.tool === 'advertisement' || state.tool === 'display') {
         const surface = pickSurface();
         if (!surface) {
             return;
@@ -1481,7 +1593,14 @@ function handleClick(event) {
         if (where.mount === 'floor') {
             where.position.z = Math.max(where.position.z, floorLevel(where.floorCode));
         }
-        const annotation = A.createAnnotation(state.tool, where.position, { yaw_deg: where.yaw, mount: where.mount, floor_code: where.floorCode, existing: state.annotations });
+        const display = state.tool === 'display' ? state.placingDisplay : null;
+        const kind = display ? display.kind : state.tool;
+        const annotation = A.createAnnotation(kind, where.position, { yaw_deg: where.yaw, mount: where.mount, floor_code: where.floorCode, existing: state.annotations });
+        if (display) {
+            // A mall ad or sign (ISM-198): its content comes from the Smart Mall app; it stands once on a map.
+            Object.assign(annotation, L.displayContent(display));
+            markDisplayPlaced(display.display_id, annotation);
+        }
         retie(annotation);
         state.annotations.push(annotation);
         const previous = selected();
@@ -1492,12 +1611,14 @@ function handleClick(event) {
         rebuildObject(annotation);
         renderList();
         renderEditor();
-        if (!event.shiftKey) {
+        if (!event.shiftKey || display) {
             setTool(null);
         }
         changed();
-        $('f-text').focus();
-        $('f-text').select();
+        if (!display) {
+            $('f-text').focus();
+            $('f-text').select();
+        }
         return;
     }
     if (state.tool === 'move') {
@@ -1557,6 +1678,10 @@ function inspect(picked) {
 
 function setTool(tool) {
     state.tool = tool;
+    if (tool !== 'display') {
+        state.placingDisplay = null;
+        renderDisplays();
+    }
     $('add-sign').classList.toggle('active', tool === 'shop_sign');
     $('add-ad').classList.toggle('active', tool === 'advertisement');
     $('move').classList.toggle('active', tool === 'move');
@@ -1568,6 +1693,7 @@ function setTool(tool) {
     const hints = {
         shop_sign: 'Click a wall or the floor to place the shop sign (Shift+click to keep adding, Esc to stop)',
         advertisement: 'Click a wall or the floor to place the advertisement (Shift+click to keep adding, Esc to stop)',
+        display: `Click a wall or the floor to place “${state.placingDisplay?.text ?? ''}” (Esc to cancel)`,
         move: 'Click where the selected item should go (Esc to cancel)',
         point: 'Click the floor where the point goes (Esc to stop)',
         qr: 'Click the wall or pillar face where the QR code hangs (Esc to stop)',
@@ -1575,7 +1701,9 @@ function setTool(tool) {
         'move-edit': 'Click where it should go (Esc to cancel)',
         graph: 'Click a node (dot) or a walkway (line) to edit it (Esc to stop)',
         'graph-move': 'Click the new place of the node (Esc to cancel)',
-        'graph-connect': 'Click the node to connect to (Esc to cancel)',
+        'graph-connect': state.pending?.graphAction === 'add_connector'
+            ? `Click a landing node on another floor (not floor ${state.pending?.graphNode?.floor ?? ''}) — Esc to cancel`
+            : 'Click the node to connect to (Esc to cancel)',
         'graph-pick': 'Click the node to pick (Esc to cancel)',
     };
     $('hint').textContent = hints[tool] ?? '';
@@ -1678,17 +1806,42 @@ function renderEditor() {
         return;
     }
     renderNodeTie(annotation);
+    const fromMall = Boolean(annotation.display_id);
+    const canEdit = fromMall
+        ? (state.permissions.displays || state.permissions.annotations)
+        : state.permissions.annotations;
+    $('f-display-note').hidden = !fromMall && canEdit;
+    $('f-display-note').textContent = !canEdit
+        ? 'Read-only: this API key does not have permission to edit this item.'
+        : (fromMall ? 'From the Smart Mall app: its kind, text, second line, picture, hours and hidden state are changed there. Here you set where it stands, its size and colours.' : '');
+    for (const id of ['f-kind', 'f-text', 'f-subtitle', 'pick-image', 'duplicate']) {
+        $(id).disabled = !canEdit || fromMall;
+    }
+    for (const id of ['f-mount', 'f-background', 'f-color', 'f-width', 'f-lift', 'f-yaw', 'face-camera', 'move', 'delete']) {
+        $(id).disabled = !canEdit;
+    }
+    $('delete').textContent = fromMall ? 'Unplace' : 'Delete';
+    $('delete').title = fromMall ? 'Take it off the map; it stays listed under Mall ads and signs' : '';
     $('f-kind').value = annotation.kind;
     $('f-mount').value = annotation.mount;
     $('f-text').value = annotation.text;
     $('f-subtitle').value = annotation.subtitle;
-    $('f-unit').value = annotation.unit_code ?? '';
+    renderSignShopPicker(annotation);
+    $('f-shop-select').disabled = !canEdit;
+    $('f-shop-search').disabled = !canEdit;
+    $('f-unit').disabled = !canEdit;
+    $('f-node').disabled = !canEdit || $('f-node').disabled;
     $('f-background').value = annotation.background;
     $('f-color').value = annotation.color;
     $('f-width').value = annotation.width_m;
     $('f-lift').value = annotation.lift_m;
     $('f-yaw').value = annotation.yaw_deg;
-    $('clear-image').disabled = !annotation.image;
+    $('clear-image').disabled = !canEdit || fromMall || !annotation.image;
+    if (fromMall || !canEdit) {
+        $('f-visibility').replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: fromMall ? `${S.summary(signVisibility(annotation))} (set in the Smart Mall app)` : S.summary(signVisibility(annotation)) }));
+        updateEditorLabels(annotation);
+        return;
+    }
     $('f-visibility').replaceChildren(visibilityControls(
         { hidden: Boolean(annotation.hidden), when_closed: annotation.when_closed ?? 'hide', schedule: annotation.schedule ?? null },
         (value) => {
@@ -1701,6 +1854,80 @@ function renderEditor() {
         annotation.kind === 'advertisement' ? 'advertisement' : 'sign',
     ));
     updateEditorLabels(annotation);
+}
+
+/**
+ * Mall-aware shop / unit code picker for shop signs in the Selected panel.
+ * Keeps the legacy unit input only for advertisements; preserves existing
+ * manual codes and unavailable directory links across unrelated edits.
+ */
+function renderSignShopPicker(annotation, { focusNew = false } = {}) {
+    if (state.shopPicker.id !== annotation.id) {
+        state.shopPicker = { id: annotation.id, forceNew: false, query: '', draftCode: '' };
+        $('f-shop-search').value = '';
+    }
+    const supportsShopPicker = annotation.kind === 'shop_sign' || annotation.kind === 'advertisement';
+    $('f-shop-block').hidden = !supportsShopPicker;
+    $('f-unit-block').hidden = supportsShopPicker;
+    if (!supportsShopPicker) {
+        $('f-unit').value = annotation.unit_code ?? '';
+        return;
+    }
+
+    const pickerLabel = $('f-shop-block').querySelector('label[for="f-shop-select"]');
+    if (pickerLabel) {
+        pickerLabel.textContent = annotation.kind === 'advertisement'
+            ? 'Advertisement for (optional — leave empty for mall advertisement)'
+            : 'Shop / unit code (optional)';
+    }
+
+    const result = L.signShopChoices(state.shopDirectory, {
+        query: state.shopPicker.query,
+        annotation,
+        forceNew: state.shopPicker.forceNew,
+    });
+    $('f-shop-search').hidden = state.shopDirectory.length === 0;
+    const select = $('f-shop-select');
+    select.replaceChildren(...result.options.map((choice) => new Option(choice.label, choice.value)));
+    select.value = result.value;
+
+    const isNew = result.value === L.SIGN_SHOP_NEW;
+    $('f-new-unit-block').hidden = !isNew;
+    const newInput = $('f-new-unit');
+    const problemBox = $('f-shop-problem');
+    if (isNew) {
+        if (document.activeElement !== newInput) {
+            newInput.value = state.shopPicker.draftCode;
+        }
+        const problem = L.unitCodeProblem(newInput.value);
+        problemBox.textContent = problem;
+        problemBox.hidden = !problem;
+        newInput.setAttribute('aria-invalid', problem ? 'true' : 'false');
+        if (focusNew) {
+            newInput.focus();
+        }
+    } else {
+        problemBox.textContent = '';
+        problemBox.hidden = true;
+        newInput.removeAttribute('aria-invalid');
+    }
+
+    const notes = L.signShopNotes({
+        hasService: Boolean(service),
+        loadState: state.shopDirectoryState,
+        error: state.shopDirectoryError,
+        editorMallId: state.shopEditorMallId,
+        directoryCount: state.shopDirectory.length,
+        annotation,
+        selectedValue: result.value,
+    });
+    const noteEl = $('f-shop-note');
+    noteEl.textContent = notes.directoryNote;
+    noteEl.className = notes.directoryWarn ? 'warn' : 'muted';
+    noteEl.hidden = !notes.directoryNote;
+    const statusEl = $('f-shop-status');
+    statusEl.textContent = notes.selectionNote;
+    statusEl.hidden = !notes.selectionNote;
 }
 
 /** What visitors see of a sign or advertisement now. */
@@ -1974,7 +2201,11 @@ function renderList() {
         meta.className = 'muted';
         const seen = signVisibility(annotation);
         const shownAs = seen.state === 'hidden' ? ' · hidden' : (seen.open_now ? '' : (seen.visible ? ' · closed now' : ' · closed, hidden now'));
-        meta.textContent = `${annotation.kind === 'shop_sign' ? 'sign' : 'ad'} · ${annotation.floor_code ?? ''}${annotation.unit_code ? ` · ${annotation.unit_code}` : ''}${shownAs}`;
+        const shopBadge = annotation.unit_code || annotation.shop_name || '';
+        const kindBadge = annotation.kind === 'shop_sign'
+            ? 'sign'
+            : (annotation.shop_id || annotation.shop_name ? 'shop ad' : 'mall ad');
+        meta.textContent = `${kindBadge} · ${annotation.floor_code ?? ''}${shopBadge ? ` · ${shopBadge}` : ''}${shownAs}`;
         li.classList.toggle('unseen', !seen.open_now);
         li.title = S.summary(seen);
         li.append(swatch, name, meta);
@@ -1995,6 +2226,9 @@ function renderList() {
         $('list').append(li);
     }
     scheduleHiddenList();
+    if (service) {
+        renderDisplays();
+    }
 }
 
 function touch(annotation) {
@@ -2026,6 +2260,79 @@ bindField('f-unit', (a, v) => {
     a.unit_code = v.trim() === '' ? null : v.trim().slice(0, 40);
     retie(a);
 });
+$('f-shop-search').addEventListener('input', () => {
+    state.shopPicker.query = $('f-shop-search').value;
+    const annotation = selected();
+    if (annotation && annotation.kind === 'shop_sign') {
+        renderSignShopPicker(annotation);
+    }
+});
+$('f-shop-select').addEventListener('change', () => {
+    const annotation = selected();
+    if (!annotation || annotation.kind !== 'shop_sign') {
+        return;
+    }
+    const picked = L.parseSignShopValue($('f-shop-select').value);
+    if (picked.mode === 'new') {
+        state.shopPicker.forceNew = true;
+        state.shopPicker.draftCode = !annotation.shop_id && annotation.unit_code ? annotation.unit_code : '';
+        renderSignShopPicker(annotation, { focusNew: true });
+        return;
+    }
+    state.shopPicker.forceNew = false;
+    state.shopPicker.draftCode = '';
+    if (picked.mode === 'manual' || picked.mode === 'unavailable') {
+        renderSignShopPicker(annotation);
+        return;
+    }
+    if (picked.mode === 'none') {
+        annotation.shop_id = null;
+        annotation.shop_name = null;
+        annotation.unit_code = null;
+    } else if (picked.mode === 'shop') {
+        const shop = state.shopDirectory.find((entry) => entry.shop_id === picked.shop_id) ?? null;
+        annotation.shop_id = picked.shop_id;
+        annotation.shop_name = shop?.name ?? null;
+        annotation.unit_code = picked.unit_code;
+        // The sign shows the shop's name as the Smart Mall app has it.
+        const text = L.signTextForShop(shop?.name);
+        if (text) {
+            annotation.text = text;
+            $('f-text').value = text;
+        }
+    }
+    annotation.updated_at = new Date().toISOString();
+    rebuildObject(annotation);
+    updateEditorLabels(annotation);
+    renderList();
+    renderSignShopPicker(annotation);
+    changed();
+});
+$('f-new-unit').addEventListener('input', () => {
+    const annotation = selected();
+    if (!annotation || annotation.kind !== 'shop_sign') {
+        return;
+    }
+    const raw = $('f-new-unit').value;
+    state.shopPicker.draftCode = raw;
+    const problem = L.unitCodeProblem(raw);
+    const problemBox = $('f-shop-problem');
+    problemBox.textContent = problem;
+    problemBox.hidden = !problem;
+    $('f-new-unit').setAttribute('aria-invalid', problem ? 'true' : 'false');
+    if (problem) {
+        return;
+    }
+    const code = L.normaliseUnitCode(raw);
+    annotation.shop_id = null;
+    annotation.shop_name = null;
+    annotation.unit_code = code === '' ? null : code;
+    annotation.updated_at = new Date().toISOString();
+    rebuildObject(annotation);
+    updateEditorLabels(annotation);
+    renderList();
+    changed();
+});
 bindField('f-node', (a, v) => { a.node_code = v || null; }, 'change');
 $('go-node').addEventListener('click', () => {
     const node = selected() && tiedNode(selected());
@@ -2043,6 +2350,11 @@ bindField('f-kind', (a, v) => {
     a.kind = v;
     a.width_m = A.KINDS[v].width;
     a.lift_m = A.defaultLift(v, a.mount);
+    if (v !== 'shop_sign' && v !== 'advertisement') {
+        a.shop_id = null;
+        a.shop_name = null;
+        state.shopPicker.forceNew = false;
+    }
     if (v === 'advertisement' && a.subtitle === '') {
         a.subtitle = 'Your offer here';
     }
@@ -2101,7 +2413,7 @@ $('duplicate').addEventListener('click', () => {
     changed();
 });
 $('annotation-done').addEventListener('click', () => {
-    if (['move', 'shop_sign', 'advertisement'].includes(state.tool)) setTool(null);
+    if (['move', 'shop_sign', 'advertisement', 'display'].includes(state.tool)) setTool(null);
     select(null);
     $('list').closest('details').querySelector('summary').focus({ preventScroll: true });
 });
@@ -2119,6 +2431,9 @@ function deleteSelected() {
     state.objects.delete(annotation.id);
     state.annotations = state.annotations.filter((a) => a.id !== annotation.id);
     state.selectedId = null;
+    if (annotation.display_id) {
+        markDisplayPlaced(annotation.display_id, null);
+    }
     renderList();
     renderEditor();
     changed();
@@ -2306,6 +2621,15 @@ async function saveToService() {
         const sentImages = new Map(sent.map((a) => [a.id, a.image]));
         for (const annotation of state.annotations) {
             const stored = byId.get(annotation.id);
+            if (stored && stored.shop_id === (annotation.shop_id ?? null)) {
+                annotation.shop_name = stored.shop_name ?? null;
+            }
+            if (stored?.display_id && stored.display_id === annotation.display_id) {
+                // The Smart Mall app's content as the map service has it now (ISM-198).
+                Object.assign(annotation, { kind: stored.kind, text: stored.text, subtitle: stored.subtitle, image: stored.image, hidden: stored.hidden, when_closed: stored.when_closed, schedule: stored.schedule });
+                rebuildObject(annotation);
+                continue;
+            }
             if (stored?.image && annotation.image?.startsWith('data:') && annotation.image === sentImages.get(annotation.id)) {
                 state.images.set(stored.image, state.images.get(annotation.image));
                 annotation.image = stored.image;
@@ -2319,6 +2643,9 @@ async function saveToService() {
                 offerDraft();
             } catch { /* Server save succeeded even if browser storage is unavailable. */ }
             saveStatus('Saved ' + saved.length + ' item(s) at ' + new Date().toLocaleTimeString() + '.');
+            renderList();
+            renderEditor();
+            loadDisplays();
         }
     } catch (error) {
         saveStatus('Not saved: ' + error.message + '. Retry the save or export your changes.');
@@ -2449,7 +2776,12 @@ $('add-path').addEventListener('click', () => {
 $('floor-select').addEventListener('change', () => {
     applyVisibility();
     fitView('3d');
+    showFloorDetails();
 });
+for (const id of ['floor-code', 'floor-name', 'floor-height']) {
+    $(id).addEventListener('input', previewFloorChange);
+}
+$('floor-save').addEventListener('click', () => void saveFloor());
 for (const id of ['show-graph', 'show-checkpoints', 'show-annotations', 'show-points', 'show-hidden']) {
     $(id).addEventListener('change', applyVisibility);
 }
@@ -3273,6 +3605,10 @@ function renderPointAndPathLists() {
     }
     $('paths').replaceChildren(...pathItems);
     placeEditForm();
+    if (service) {
+        renderShops();
+        renderFacilities();
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3567,7 +3903,127 @@ async function loadMapLists() {
     if (!service) {
         return;
     }
-    await Promise.all([loadCodes(), loadWalkways(), loadShops(), loadFacilities()]);
+    await Promise.all([loadCodes(), loadWalkways(), loadShops(), loadFacilities(), loadDisplays()]);
+}
+
+/** The Smart Mall app ads and signs listed on the map (ISM-198): the Mall ads and signs list. */
+async function loadDisplays() {
+    if (!service) {
+        return;
+    }
+    try {
+        state.displays = (await callEdits(service.displaysUrl)).data ?? [];
+        showListError('display-error', '');
+    } catch (error) {
+        state.displays = [];
+        showListError('display-error', error.message);
+    }
+    renderDisplays();
+}
+
+function renderDisplays() {
+    if (!service) {
+        return;
+    }
+    const mode = state.displayFilter || 'all';
+    const shown = L.filterDisplays(state.displays, state.displayQuery).filter((display) => {
+        if (mode === 'map_only') return false;
+        if (mode === 'shop_sign') return display.kind === 'shop_sign';
+        if (mode === 'shop_ad') return display.kind === 'advertisement' && Boolean(display.shop_id);
+        if (mode === 'mall_ad') return display.kind === 'advertisement' && !display.shop_id;
+        return true;
+    });
+    const mapOnlyAll = state.annotations.filter((annotation) => !annotation.display_id);
+    const mapOnlyShown = mode === 'mall' ? [] : L.mapOnlyDisplays(state.annotations, state.displayQuery).filter((annotation) => {
+        if (mode === 'shop_sign') return annotation.kind === 'shop_sign';
+        if (mode === 'shop_ad') return annotation.kind === 'advertisement' && Boolean(annotation.shop_id || annotation.shop_name);
+        if (mode === 'mall_ad') return annotation.kind === 'advertisement' && !annotation.shop_id && !annotation.shop_name;
+        return true;
+    });
+    const unplaced = state.displays.filter(L.displayNeedsLook).length;
+    const countParts = [];
+    if (state.displays.length) {
+        countParts.push(`${unplaced} to place of ${state.displays.length}`);
+    }
+    if (mapOnlyAll.length) {
+        countParts.push(`${mapOnlyAll.length} on map only`);
+    }
+    $('displays-count').textContent = countParts.length ? `(${countParts.join(' · ')})` : '';
+    const rows = shown.map((display) => {
+        const hours = display.schedule ? S.describe(display.schedule) : '';
+        const placing = state.tool === 'display' && state.placingDisplay?.display_id === display.display_id;
+        const actionBtn = button(
+            placing ? 'Cancel' : (display.placement === 'placed' ? 'Select' : 'Place'),
+            (event) => {
+                event.stopPropagation();
+                goToDisplay(display);
+            },
+            placing ? 'active' : '',
+        );
+        const li = listItem(display.text, placing ? 'click a wall or the floor to place it (Esc to cancel)' : L.describeDisplay(display, hours), L.displayNeedsLook(display) ? 'warn' : 'muted', [actionBtn], () => goToDisplay(display));
+        li.dataset.key = display.display_id;
+        li.classList.toggle('selected', placing || (display.annotation_id !== null && display.annotation_id === state.selectedId));
+        return li;
+    });
+    for (const annotation of mapOnlyShown) {
+        const openAd = () => {
+            setTool(null);
+            select(annotation.id);
+            focusOn(annotation);
+        };
+        const selectBtn = button('Edit', (event) => {
+            event.stopPropagation();
+            openAd();
+        });
+        const li = listItem(
+            annotation.text || (annotation.kind === 'shop_sign' ? 'Shop sign' : 'Advertisement'),
+            L.describeMapOnlyDisplay(annotation),
+            'warn',
+            [selectBtn],
+            openAd,
+        );
+        li.dataset.key = `map-only:${annotation.id}`;
+        li.classList.toggle('selected', annotation.id === state.selectedId);
+        rows.push(li);
+    }
+    if (!rows.length) {
+        const words = state.displayQuery.trim();
+        const total = state.displays.length + mapOnlyAll.length;
+        rows.push(emptyItem(total ? (words ? `No ad or sign matches “${words}”.` : 'No ads or signs in this category.') : 'No ads or signs listed on this map. The Smart Mall app lists its mall\'s ads and signs on the maps the mall edits.'));
+    }
+    $('displays').replaceChildren(...rows);
+}
+
+/** Select a placed display's annotation; choose one that is not placed for the next click. */
+function goToDisplay(display) {
+    const annotation = state.annotations.find((item) => item.display_id === display.display_id);
+    if (annotation) {
+        setTool(null);
+        select(annotation.id);
+        focusOn(annotation);
+        return;
+    }
+    if (state.tool === 'display' && state.placingDisplay?.display_id === display.display_id) {
+        setTool(null);
+        return;
+    }
+    if (!state.permissions.displays && !state.permissions.annotations) {
+        return;
+    }
+    state.placingDisplay = display;
+    setTool('display');
+    renderDisplays();
+}
+
+/** Show a display as placed by $annotation (or not placed) before the save answers. */
+function markDisplayPlaced(displayId, annotation) {
+    const display = state.displays.find((item) => item.display_id === displayId);
+    if (display) {
+        Object.assign(display, annotation
+            ? { placement: 'placed', annotation_id: annotation.id, floor_code: annotation.floor_code ?? null }
+            : { placement: 'not_placed', annotation_id: null, floor_code: null });
+    }
+    renderDisplays();
 }
 
 /** The Smart Mall app facilities listed on the map (ISM-94): the Mall facilities list and each node's Facility field. */
@@ -3583,20 +4039,136 @@ async function loadFacilities() {
 }
 
 function renderFacilities() {
-    const shown = L.filterFacilities(state.facilities, state.facilityQuery);
+    const mode = state.facilityFilter || 'all';
+    const shown = mode === 'map_only' ? [] : L.filterFacilities(state.facilities, state.facilityQuery).filter((facility) => {
+        if (mode === 'placed') return facility.placement === 'placed';
+        if (mode === 'unplaced') return facility.placement !== 'placed';
+        return true;
+    });
+    const mapOnlyAll = state.points.filter((point) => point.kind === 'facility');
+    const mapOnlyShown = (mode === 'mall' || mode === 'unplaced') ? [] : L.mapOnlyFacilities(state.points, state.facilityQuery);
     const unplaced = state.facilities.filter(L.facilityNeedsLook).length;
-    $('facilities-count').textContent = state.facilities.length ? `(${unplaced} to place of ${state.facilities.length})` : '';
+    const countParts = [];
+    if (state.facilities.length) {
+        countParts.push(`${unplaced} to place of ${state.facilities.length}`);
+    }
+    if (mapOnlyAll.length) {
+        countParts.push(`${mapOnlyAll.length} on map only`);
+    }
+    $('facilities-count').textContent = countParts.length ? `(${countParts.join(' · ')})` : '';
     redrawList('facilities', () => {
         const rows = shown.map((facility) => {
-            const li = listItem(facility.name, L.describeFacility(facility), L.facilityNeedsLook(facility) ? 'warn' : 'muted', [], () => goToFacility(facility));
+            const actions = facility.placement === 'placed'
+                ? [button('Details', (event) => {
+                    event.stopPropagation();
+                    goToFacility(facility);
+                })]
+                : [];
+            const li = listItem(facility.name, L.describeFacility(facility), L.facilityNeedsLook(facility) ? 'warn' : 'muted', actions, () => goToFacility(facility));
             li.dataset.key = facility.facility_id;
             return li;
         });
+        for (const point of mapOnlyShown) {
+            const openPoint = () => {
+                focusOn(point);
+                const node = state.pointNodes.get(point.key);
+                if (node) {
+                    openFromRow('facilities', `map-only:${point.key}`, () => openNodeForm(node));
+                } else {
+                    openFromRow('facilities', `map-only:${point.key}`, () => openPointForm(point, null));
+                }
+            };
+            const detailsBtn = button('Details', (event) => {
+                event.stopPropagation();
+                openPoint();
+            });
+            const li = listItem(
+                point.name,
+                L.describeMapOnlyFacility(point),
+                'warn',
+                [detailsBtn],
+                openPoint,
+            );
+            li.dataset.key = `map-only:${point.key}`;
+            rows.push(li);
+        }
         if (!rows.length) {
             const words = state.facilityQuery.trim();
-            rows.push(emptyItem(state.facilities.length ? `No facility matches “${words}”.` : 'No facilities listed on this map. The Smart Mall app lists its mall\'s facilities on the maps the mall edits.'));
+            const total = state.facilities.length + mapOnlyAll.length;
+            rows.push(emptyItem(total ? (words ? `No facility matches “${words}”.` : 'No facilities in this category.') : 'No facilities listed on this map. The Smart Mall app lists its mall\'s facilities on the maps the mall edits.'));
         }
         $('facilities').replaceChildren(...rows);
+    });
+}
+
+function renderShops() {
+    if (!service || !$('shops')) {
+        return;
+    }
+    const mode = state.shopFilter || 'all';
+    const shown = mode === 'map_only' ? [] : L.filterMallShops(state.shops, state.shopQuery).filter((shop) => {
+        const placed = (shop.entrances ?? []).length > 0;
+        if (mode === 'placed') return placed;
+        if (mode === 'unplaced') return !placed;
+        return true;
+    });
+    const mapOnlyAll = L.mapOnlyShopEntrances(state.points, state.graphNodes, '');
+    const mapOnlyShown = (mode === 'mall' || mode === 'unplaced') ? [] : L.mapOnlyShopEntrances(state.points, state.graphNodes, state.shopQuery);
+    const unplaced = state.shops.filter(L.mallShopNeedsLook).length;
+    const countParts = [];
+    if (state.shops.length) {
+        countParts.push(`${unplaced} to place of ${state.shops.length}`);
+    }
+    if (mapOnlyAll.length) {
+        countParts.push(`${mapOnlyAll.length} on map only`);
+    }
+    $('shops-count').textContent = countParts.length ? `(${countParts.join(' · ')})` : '';
+    redrawList('shops', () => {
+        const rows = shown.map((shop) => {
+            const firstDoor = (shop.entrances ?? [])[0] ?? null;
+            const openShop = () => {
+                const node = firstDoor ? state.graphNodes.get(firstDoor.node_code) : null;
+                if (!node) {
+                    message(`${shop.name}: not assigned to an entrance yet. Click a shop entrance node on the map and choose it under Shop.`);
+                    return;
+                }
+                focusOn({ position: { x: node.x, y: node.y, z: node.z } });
+                openFromRow('shops', shop.shop_id, () => openNodeForm(node));
+            };
+            const actions = firstDoor
+                ? [button('Details', (event) => {
+                    event.stopPropagation();
+                    openShop();
+                })]
+                : [];
+            const li = listItem(shop.name, L.describeMallShop(shop), L.mallShopNeedsLook(shop) ? 'warn' : 'muted', actions, openShop);
+            li.dataset.key = shop.shop_id;
+            return li;
+        });
+        for (const point of mapOnlyShown) {
+            const openEntrance = () => {
+                focusOn(point);
+                const node = state.pointNodes.get(point.key);
+                if (node) {
+                    openFromRow('shops', `map-only:${point.key}`, () => openNodeForm(node));
+                } else {
+                    openFromRow('shops', `map-only:${point.key}`, () => openPointForm(point, null));
+                }
+            };
+            const detailsBtn = button('Details', (event) => {
+                event.stopPropagation();
+                openEntrance();
+            });
+            const li = listItem(point.name || point.unit_code || point.key, L.describeMapOnlyShopEntrance(point), 'warn', [detailsBtn], openEntrance);
+            li.dataset.key = `map-only:${point.key}`;
+            rows.push(li);
+        }
+        if (!rows.length) {
+            const words = state.shopQuery.trim();
+            const total = state.shops.length + mapOnlyAll.length;
+            rows.push(emptyItem(total ? (words ? `No shop matches “${words}”.` : 'No shops in this category.') : 'No shops synced on this map yet. Click “Push shops & facilities to map” in Smart Mall.'));
+        }
+        $('shops').replaceChildren(...rows);
     });
 }
 
@@ -3655,14 +4227,26 @@ function facilityField(node) {
     return field('Facility', box);
 }
 
-/** The shops attached to the map (ISM-197): the Shop selector offers them. */
+/** The shops attached to the map (ISM-197) and the designated mall's synced directory for shop signs. */
 async function loadShops() {
     try {
-        state.shops = (await callEdits(service.shopsUrl)).data ?? [];
+        const body = await callEdits(service.shopsUrl);
+        state.shops = body.data ?? [];
+        state.shopDirectory = body.directory ?? [];
+        state.shopEditorMallId = body.editor_mall_id ?? null;
+        state.shopDirectoryState = 'loaded';
+        state.shopDirectoryError = '';
     } catch (error) {
         state.shops = [];
+        state.shopDirectoryState = 'error';
+        state.shopDirectoryError = error.message;
         showEditError(error.message);
     }
+    const current = selected();
+    if (current && (current.kind === 'shop_sign' || current.kind === 'advertisement')) {
+        renderSignShopPicker(current);
+    }
+    renderShops();
 }
 
 /**
@@ -3915,7 +4499,13 @@ function highlightEdge(a, b) {
 
 async function sendGraphChange(body, done) {
     try {
-        await callEdits(service.graphUrl, 'POST', body);
+        const response = await callEdits(service.graphUrl, 'POST', body);
+        const saved = response?.data;
+        if (saved?.problem) {
+            showEditError(saved.problem);
+            await reloadAll();
+            return;
+        }
         closeEditForm();
         message(done);
         await reloadAll();
@@ -3965,39 +4555,43 @@ function openNodeForm(node) {
     ];
 
     const inherited = !isPoint && !node.name ? (node.label ?? '') : '';
-    const name = textInput({ maxLength: 120, value: isPoint ? (node.label ?? '') : (node.name ?? node.label ?? ''), placeholder: 'e.g. Atrium centre' });
-    const saveName = async (value) => {
-        if (inherited && value === inherited) {
-            message(`“${inherited}” is already its name (from what stands on it). Type another name to show that instead.`);
-            return;
-        }
-        try {
-            const saved = (await callEdits(service.nodeNamesUrl, 'POST', { node_code: node.code, name: value })).data;
-            message(saved.label ? `Node ${node.code} is now called “${saved.label}”.` : `Node ${node.code} has no name now.`);
-            await reloadAll();
-            const fresh = state.graphNodes.get(node.code);
-            if (fresh) {
-                openNodeForm(fresh);
+    if (state.permissions.graph) {
+        const name = textInput({ maxLength: 120, value: isPoint ? (node.label ?? '') : (node.name ?? node.label ?? ''), placeholder: 'e.g. Atrium centre' });
+        const saveName = async (value) => {
+            if (inherited && value === inherited) {
+                message(`“${inherited}” is already its name (from what stands on it). Type another name to show that instead.`);
+                return;
             }
-        } catch (error) {
-            showEditError(error.message);
+            try {
+                const saved = (await callEdits(service.nodeNamesUrl, 'POST', { node_code: node.code, name: value })).data;
+                message(saved.label ? `Node ${node.code} is now called “${saved.label}”.` : `Node ${node.code} has no name now.`);
+                await reloadAll();
+                const fresh = state.graphNodes.get(node.code);
+                if (fresh) {
+                    openNodeForm(fresh);
+                }
+            } catch (error) {
+                showEditError(error.message);
+            }
+        };
+        const nameRow = document.createElement('div');
+        nameRow.className = 'row';
+        name.style.flex = '1';
+        nameRow.append(name, button(isPoint ? 'Rename point' : 'Save name', () => saveName(name.value.trim()), 'primary'));
+        if (!isPoint && node.name) {
+            nameRow.append(button('Clear', () => saveName('')));
         }
-    };
-    const nameRow = document.createElement('div');
-    nameRow.className = 'row';
-    name.style.flex = '1';
-    nameRow.append(name, button(isPoint ? 'Rename point' : 'Save name', () => saveName(name.value.trim()), 'primary'));
-    if (!isPoint && node.name) {
-        nameRow.append(button('Clear', () => saveName('')));
-    }
-    name.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-            saveName(name.value.trim());
+        name.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                saveName(name.value.trim());
+            }
+        });
+        fields.push(field(isPoint ? 'Point name' : 'Name (shown over the node)', nameRow));
+        if (inherited) {
+            fields.push(textBlock('muted', `Named after what stands on it. Type another name to show that instead; Clear on a given name goes back to “${inherited}”.`));
         }
-    });
-    fields.push(field(isPoint ? 'Point name' : 'Name (shown over the node)', nameRow));
-    if (inherited) {
-        fields.push(textBlock('muted', `Named after what stands on it. Type another name to show that instead; Clear on a given name goes back to “${inherited}”.`));
+    } else if (node.name || node.label) {
+        fields.push(field(isPoint ? 'Point name' : 'Name', textBlock('', node.name ?? node.label ?? '')));
     }
 
     const walkways = G.walkwaysOf(node.code, state.graph?.edges ?? [], state.graphNodes);
@@ -4038,8 +4632,8 @@ function openNodeForm(node) {
     }
 
     if (node.entrance && service) {
-        if (isPoint) {
-            fields.push(field('Shop', textBlock('', `${node.entrance.assignment}${node.entrance.main_door ? ' · main door' : ''} (edit the entrance to change it)`)));
+        if (isPoint || !state.permissions.shops) {
+            fields.push(field('Shop', textBlock('', `${node.entrance.assignment}${node.entrance.main_door ? ' · main door' : ''}`)));
         } else {
             const shop = shopSelector(node.entrance.shop_id ?? '', node.entrance.unit_code);
             const saveShop = button('Save shop', async () => {
@@ -4065,11 +4659,11 @@ function openNodeForm(node) {
         }
     }
 
-    if (service && !node.entrance && !isPoint) {
+    if (service && !node.entrance && !isPoint && state.permissions.facilities) {
         fields.push(facilityField(node));
     }
 
-    if (node.visibility && service) {
+    if (node.visibility && service && state.permissions.graph) {
         let wanted = { hidden: node.visibility.hidden, when_closed: node.visibility.when_closed, schedule: node.visibility.schedule, shop: node.visibility.shop ?? null };
         const save = button('Save visibility', async () => {
             try {
@@ -4107,50 +4701,134 @@ function openNodeForm(node) {
     }
     fields.push(field('Apps route here with', places));
 
-    const [stepFreeLabel, stepFree] = checkbox('New walkway is step-free', true);
-    const [oneWayLabel, oneWay] = checkbox('New walkway is one way (from this node)');
-    const heldByPoint = node.holds === 'belongs to a point';
-    if (node.holds && !isPoint) {
-        fields.push(textBlock('warn', heldByPoint
-            ? `It ${node.holds}, so it cannot be removed here: edit or delete the point.`
-            : `It ${node.holds}. Removing it also removes that (${removalEffect(node)}).`));
-    }
-    fields.push(stepFreeLabel, oneWayLabel);
-
     const actions = [];
-    if (isPoint) {
-        const point = state.points.find((p) => p.key === node.point_key);
-        if (point) {
-            actions.push(button(`Edit ${pointTypeLabel(point)}`, () => {
-                closeEditForm();
-                openPointForm(point, null);
-            }), deletePointButton(point));
-        } else {
-            fields.push(textBlock('warn', 'Point details are unavailable. Reopen the map to refresh them.'));
+    if (state.permissions.graph) {
+        const [stepFreeLabel, stepFree] = checkbox('New walkway is step-free', true);
+        const [oneWayLabel, oneWay] = checkbox('New walkway is one way (from this node)');
+        const heldByPoint = node.holds === 'belongs to a point';
+        if (node.holds && !isPoint) {
+            fields.push(textBlock('warn', heldByPoint
+                ? `It ${node.holds}, so it cannot be removed here: edit or delete the point.`
+                : `It ${node.holds}. Removing it also removes that (${removalEffect(node)}).`));
         }
-    } else {
-        actions.push(button('Move (click the new place)', () => {
-            state.pending.graphAction = 'move';
-            setTool('graph-move');
-        }));
-    }
-    actions.push(button('Connect to… (click another node)', () => {
-        state.pending.graphAction = 'connect';
-        state.pending.connectOptions = () => ({ step_free: stepFree.checked, one_way: oneWay.checked });
-        setTool('graph-connect');
-    }));
-    if (!isPoint) {
-        const held = Boolean(node.holds);
-        const remove = button(held ? 'Remove anyway…' : 'Remove node', () => {
-            const question = held
-                ? `Remove node ${nodeTitle(node.code)}?\n\nIt ${node.holds}. Removing it also removes that: ${removalEffect(node)}.\n\nIts walkways go too. You can take this back with Undo in Graph changes.`
-                : `Remove node ${nodeTitle(node.code)} and its walkways?`;
-            if (window.confirm(question)) {
-                sendGraphChange({ action: 'remove_node', node_code: node.code, ...(held ? { force: true } : {}) }, `Node ${node.code} removed.`);
+        fields.push(stepFreeLabel, oneWayLabel);
+
+        if (isPoint) {
+            const point = state.points.find((p) => p.key === node.point_key);
+            if (point) {
+                actions.push(button(`Edit ${pointTypeLabel(point)}`, () => {
+                    closeEditForm();
+                    openPointForm(point, null);
+                }), deletePointButton(point));
+            } else {
+                fields.push(textBlock('warn', 'Point details are unavailable. Reopen the map to refresh them.'));
             }
-        }, 'danger');
-        remove.disabled = heldByPoint;
-        actions.push(remove);
+        } else {
+            actions.push(button('Move (click the new place)', () => {
+                state.pending.graphAction = 'move';
+                setTool('graph-move');
+            }));
+        }
+        actions.push(button('Connect to… (click another node)', () => {
+            state.pending.graphAction = 'connect';
+            state.pending.connectOptions = () => ({ step_free: stepFree.checked, one_way: oneWay.checked });
+            setTool('graph-connect');
+        }));
+        if ((state.pkg?.floors?.length ?? 0) > 1) {
+            const connectorDetails = document.createElement('details');
+            const connectorSummary = document.createElement('summary');
+            connectorSummary.textContent = 'Connect to another floor (stairs / lift)';
+            connectorDetails.append(connectorSummary);
+            const connectorType = document.createElement('select');
+            connectorType.innerHTML = '<option value="stairs">Stairs (not step-free)</option><option value="elevator">Lift / elevator (step-free)</option><option value="escalator">Escalator (one-way, not step-free)</option>';
+            const connectorName = textInput({ maxLength: 80, placeholder: 'e.g. Central Stairs' });
+            const connectorDirection = document.createElement('select');
+            connectorDirection.innerHTML = '<option value="both">Both ways</option><option value="up">Up only</option><option value="down">Down only</option>';
+            connectorType.addEventListener('change', () => {
+                if (connectorType.value === 'escalator' && connectorDirection.value === 'both') {
+                    connectorDirection.value = 'up';
+                }
+            });
+            const otherFloorNodes = [...state.graphNodes.values()]
+                .filter((candidate) => candidate.floor !== node.floor)
+                .sort((a, b) => a.floor.localeCompare(b.floor, undefined, { numeric: true })
+                    || nodeTitle(a.code).localeCompare(nodeTitle(b.code), undefined, { sensitivity: 'base', numeric: true }));
+            const connectorPayload = () => ({
+                action: 'add_connector',
+                connector_type: connectorType.value,
+                connector_name: connectorName.value.trim(),
+                direction: connectorDirection.value,
+            });
+            const pickLanding = button('Pick landing on other floor…', () => {
+                if (!otherFloorNodes.length) {
+                    showEditError(`No nodes exist on any other floor yet. Switch View → Floor to another floor and add a point, QR code, or path there first.`);
+                    return;
+                }
+                showEditError('');
+                state.pending.graphAction = 'add_connector';
+                state.pending.connectOptions = connectorPayload;
+                // Make sure nodes on other floors are actually visible to click in 3D.
+                const floorSelect = $('floor-select');
+                if (floorSelect && floorSelect.value === node.floor) {
+                    const otherFloors = (state.pkg?.floors ?? []).map((f) => f.floor_code).filter((code) => code !== node.floor);
+                    floorSelect.value = otherFloors.length === 1 ? otherFloors[0] : '';
+                    applyVisibility();
+                    fitView('3d');
+                    showFloorDetails();
+                }
+                setTool('graph-connect');
+                pickLanding.classList.add('active');
+            });
+            connectorDetails.append(
+                field('Connector kind', connectorType),
+                field('Name (optional)', connectorName),
+                field('Direction', connectorDirection),
+            );
+            if (otherFloorNodes.length > 0) {
+                const landingSelect = document.createElement('select');
+                landingSelect.setAttribute('aria-label', 'Landing node on another floor');
+                landingSelect.append(new Option('Choose landing node…', ''));
+                for (const candidate of otherFloorNodes) {
+                    landingSelect.append(new Option(`Floor ${candidate.floor} · ${nodeTitle(candidate.code)}`, candidate.code));
+                }
+                const connectDirect = button('Connect floors', () => {
+                    const targetCode = landingSelect.value;
+                    if (!targetCode) {
+                        showEditError('Choose a landing node on another floor, or click “Pick landing on other floor…”.');
+                        return;
+                    }
+                    showEditError('');
+                    setTool(null);
+                    sendGraphChange(
+                        { ...connectorPayload(), from_code: node.code, to_code: targetCode },
+                        `Connector ${nodeTitle(node.code)} – ${nodeTitle(targetCode)} added.`,
+                    );
+                }, 'primary');
+                const connectorActions = document.createElement('div');
+                connectorActions.className = 'row';
+                connectorActions.append(connectDirect, pickLanding);
+                connectorDetails.append(field('Landing node (other floor)', landingSelect), connectorActions);
+            } else {
+                connectorDetails.append(
+                    textBlock('muted', 'No nodes exist on another floor yet. Switch View → Floor to another floor and add a point, QR code, or path there first.'),
+                    pickLanding,
+                );
+            }
+            fields.push(connectorDetails);
+        }
+        if (!isPoint) {
+            const held = Boolean(node.holds);
+            const remove = button(held ? 'Remove anyway…' : 'Remove node', () => {
+                const question = held
+                    ? `Remove node ${nodeTitle(node.code)}?\n\nIt ${node.holds}. Removing it also removes that: ${removalEffect(node)}.\n\nIts walkways go too. You can take this back with Undo in Graph changes.`
+                    : `Remove node ${nodeTitle(node.code)} and its walkways?`;
+                if (window.confirm(question)) {
+                    sendGraphChange({ action: 'remove_node', node_code: node.code, ...(held ? { force: true } : {}) }, `Node ${node.code} removed.`);
+                }
+            }, 'danger');
+            remove.disabled = heldByPoint;
+            actions.push(remove);
+        }
     }
     actions.push(button('Close', closeEditForm));
     showForm('Node', fields, actions);
@@ -4300,6 +4978,16 @@ function openGraphEditForm(edit) {
             const [oneWayLabel, oneWay] = checkbox('One way (from → to)', data.one_way ?? false);
             fields.push(stepFreeLabel, oneWayLabel);
             collect = () => ({ ...codes(), step_free: stepFree.checked, one_way: oneWay.checked });
+        } else if (edit.action === 'add_connector') {
+            const connectorType = document.createElement('select');
+            connectorType.innerHTML = '<option value="stairs">Stairs (not step-free)</option><option value="elevator">Lift / elevator (step-free)</option><option value="escalator">Escalator (one-way, not step-free)</option>';
+            connectorType.value = data.connector_type ?? 'stairs';
+            const connectorName = textInput({ maxLength: 80, value: data.connector_name ?? '' });
+            const connectorDirection = document.createElement('select');
+            connectorDirection.innerHTML = '<option value="both">Both ways</option><option value="up">Up only</option><option value="down">Down only</option>';
+            connectorDirection.value = data.direction ?? 'both';
+            fields.push(field('Connector kind', connectorType), field('Connector name (optional)', connectorName), field('Direction', connectorDirection));
+            collect = () => ({ ...codes(), connector_type: connectorType.value, connector_name: connectorName.value.trim(), direction: connectorDirection.value });
         } else if (edit.action === 'edit_edge') {
             const direction = document.createElement('select');
             direction.innerHTML = '<option value="">(unchanged)</option><option value="both">Both ways</option><option value="forward">One way, from → to</option><option value="backward">One way, to → from</option>';
@@ -4377,12 +5065,29 @@ function graphMove(surface) {
 function graphConnect(picked) {
     const node = state.pending?.graphNode;
     const options = state.pending?.connectOptions?.() ?? {};
-    setTool(null);
-    if (!node || !picked || picked.kind !== 'node') {
-        showEditError('Click on another node (a dot or a point) to connect to.');
+    const action = options.action ?? 'connect';
+    if (!node) {
+        setTool(null);
         return;
     }
-    sendGraphChange({ action: 'connect', from_code: node.code, to_code: picked.node.code, ...options }, `Walkway ${nodeTitle(node.code)} – ${nodeTitle(picked.node.code)} added.`);
+    if (!picked || picked.kind !== 'node') {
+        showEditError(action === 'add_connector'
+            ? `Click on a landing node (a dot or a point) on another floor (not floor ${node.floor}), or pick it from the Landing node list.`
+            : 'Click on another node (a dot or a point) to connect to.');
+        return;
+    }
+    if (picked.node.code === node.code) {
+        showEditError('Choose a different node to connect to.');
+        return;
+    }
+    if (action === 'add_connector' && picked.node.floor === node.floor) {
+        showEditError(`Choose a landing node on a different floor than ${node.floor} (${picked.node.code} is also on floor ${node.floor}).`);
+        return;
+    }
+    setTool(null);
+    showEditError('');
+    const verb = action === 'add_connector' ? 'Connector' : 'Walkway';
+    sendGraphChange({ action, from_code: node.code, to_code: picked.node.code, ...options }, `${verb} ${nodeTitle(node.code)} – ${nodeTitle(picked.node.code)} added.`);
 }
 
 function setStatus(text) {
@@ -4417,11 +5122,17 @@ function fail(error) {
  * the back arrow to the page before, or the maps list when the editor was
  * opened directly.
  */
+let viewerHomeUrl = '/admin/maps';
+let backNavigationBound = false;
+
 function setupBackNavigation() {
-    const home = '/admin/maps';
-    $('home-link').href = home;
+    $('home-link').href = viewerHomeUrl;
     $('home-link').title = 'Back to the maps list';
     $('back-button').hidden = false;
+    if (backNavigationBound) {
+        return;
+    }
+    backNavigationBound = true;
     $('back-button').addEventListener('click', () => {
         let cameFromHere = false;
         try {
@@ -4432,9 +5143,121 @@ function setupBackNavigation() {
         if (cameFromHere && history.length > 1) {
             history.back();
         } else {
-            location.href = home;
+            location.href = viewerHomeUrl;
         }
     });
+}
+
+function applyViewerPermissions() {
+    const scoped = state.viewerMode === 'scoped';
+    const p = state.permissions;
+
+    if (scoped) {
+        // Standalone Smart Mall viewer: no back button, no header link, and no map-service admin page links.
+        $('back-button').hidden = true;
+        $('home-link').removeAttribute('href');
+        $('home-link').removeAttribute('title');
+        for (const id of ['points-page', 'qr-page', 'closures-page']) {
+            const link = $(id);
+            if (link) {
+                link.hidden = true;
+            }
+        }
+    } else if (service) {
+        setupBackNavigation();
+        for (const id of ['points-page', 'qr-page', 'closures-page']) {
+            const link = $(id);
+            if (link) {
+                link.hidden = false;
+            }
+        }
+    }
+
+    $('add-sign').hidden = !p.annotations;
+    $('add-ad').hidden = !p.annotations;
+    $('add-point').hidden = !service || !p.graph;
+    $('add-qr').hidden = !service || !p.graph;
+    $('add-path').hidden = !service || !p.graph;
+    $('edit-graph').hidden = !service || !p.graph;
+    $('authoring-tools').hidden = !p.annotations && (!service || !p.graph);
+
+    $('edits-section').hidden = !service || (!p.graph && !p.shops && !p.facilities);
+    $('qr-section').hidden = !service || !p.graph;
+    $('closures-section').hidden = !service || !p.graph;
+    $('shops-section').hidden = !service || (!p.shops && !p.graph);
+    $('facilities-section').hidden = !service || (!p.facilities && !p.graph);
+    $('displays-section').hidden = !service || (!p.displays && !p.annotations);
+    const unlinkedBlock = $('visitor-unlinked-block');
+    const unlinkedInput = $('hide-unlinked-items');
+    if (unlinkedBlock && unlinkedInput) {
+        const canToggleVisitor = Boolean(service) && (state.viewerMode === 'admin' || Object.values(p).some(Boolean));
+        unlinkedBlock.hidden = !service;
+        unlinkedInput.disabled = !canToggleVisitor;
+    }
+    renderSectionCatalogue();
+
+    const canEditAnyAnnotations = p.annotations || p.displays;
+    $('save').hidden = scoped && !canEditAnyAnnotations;
+    $('load').hidden = scoped && !p.annotations;
+
+    if (scoped) {
+        const labels = [];
+        if (p.annotations) labels.push('signs & ads');
+        if (p.displays) labels.push('mall displays');
+        if (p.shops) labels.push('shop entrances');
+        if (p.facilities) labels.push('facilities');
+        if (p.graph) labels.push('graph, points & closures');
+        $('save-note').textContent = labels.length
+            ? `Edit access for this API key: ${labels.join(', ')}. Every allowed change saves automatically.`
+            : 'Read-only access for this API key.';
+    }
+}
+
+function renderSectionCatalogue() {
+    const nav = $('section-catalogue');
+    if (!nav) {
+        return;
+    }
+    const sections = [...document.querySelectorAll('#viewer-sidebar > section[data-section-label]')].filter((sec) => !sec.hidden);
+    nav.hidden = sections.length === 0;
+    nav.replaceChildren(...sections.map((sec) => {
+        const accent = sec.style.getPropertyValue('--sec-accent') || '#64748b';
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.style.setProperty('--pill-accent', accent);
+        const dot = document.createElement('span');
+        dot.className = 'sec-dot';
+        pill.append(dot, document.createTextNode(sec.dataset.sectionLabel));
+        pill.addEventListener('click', () => {
+            const details = sec.querySelector('.panel-section');
+            if (details) details.open = true;
+            sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        return pill;
+    }));
+}
+
+function setupFilterGroup(containerId, filters, getValue, setValue, onChange) {
+    const container = $(containerId);
+    if (!container) {
+        return;
+    }
+    const buttons = filters.map(({ value, label }) => {
+        const control = button(label, () => {
+            setValue(value);
+            for (const other of buttons) {
+                const on = other === control;
+                other.classList.toggle('active', on);
+                other.setAttribute('aria-pressed', String(on));
+            }
+            onChange();
+        });
+        const on = value === getValue();
+        control.classList.toggle('active', on);
+        control.setAttribute('aria-pressed', String(on));
+        return control;
+    });
+    container.replaceChildren(...buttons);
 }
 
 renderList();
@@ -4444,13 +5267,12 @@ if (service) {
     $('open-folder').hidden = true;
     $('package-name').after($('save-feedback'));
     $('save-note').textContent = 'Every change is saved to the map service automatically.';
-    setupBackNavigation();
-    for (const id of ['add-point', 'add-qr', 'add-path', 'edit-graph', 'edits-section', 'qr-section', 'closures-section', 'facilities-section']) {
-        $(id).hidden = false;
-    }
     $('points-page').href = service.endPointsUrl;
     setupEditFilter();
     setupClosureFilter();
+    setupFilterGroup('shop-filter', L.SHOP_FILTERS, () => state.shopFilter, (v) => { state.shopFilter = v; }, renderShops);
+    setupFilterGroup('facility-filter', L.FACILITY_FILTERS, () => state.facilityFilter, (v) => { state.facilityFilter = v; }, renderFacilities);
+    setupFilterGroup('display-filter', L.DISPLAY_FILTERS, () => state.displayFilter, (v) => { state.displayFilter = v; }, renderDisplays);
     $('hidden-search').addEventListener('input', (event) => {
         state.hiddenQuery = event.target.value;
         renderHiddenList();
@@ -4463,10 +5285,37 @@ if (service) {
         state.closureFilter.query = event.target.value;
         renderWalkways();
     });
+    $('shop-search').addEventListener('input', (event) => {
+        state.shopQuery = event.target.value;
+        renderShops();
+    });
     $('facility-search').addEventListener('input', (event) => {
         state.facilityQuery = event.target.value;
         renderFacilities();
     });
+    $('display-search').addEventListener('input', (event) => {
+        state.displayQuery = event.target.value;
+        renderDisplays();
+    });
+    const unlinkedCheckbox = $('hide-unlinked-items');
+    if (unlinkedCheckbox) {
+        unlinkedCheckbox.addEventListener('change', async () => {
+            const wanted = unlinkedCheckbox.checked;
+            unlinkedCheckbox.disabled = true;
+            try {
+                const body = await callEdits(service.visitorVisibilityUrl, 'PATCH', { hide_unlinked_items: wanted });
+                unlinkedCheckbox.checked = Boolean(body.hide_unlinked_items);
+                message(unlinkedCheckbox.checked
+                    ? 'Map-only facilities, unlinked shop signs, and unlinked shop entrances are now hidden from visitors (advertisements stay visible unless hidden manually).'
+                    : 'Map-only facilities, shop signs, and shop entrances are now visible to visitors.');
+            } catch (error) {
+                unlinkedCheckbox.checked = !wanted;
+                showEditError(error.message);
+            } finally {
+                unlinkedCheckbox.disabled = false;
+            }
+        });
+    }
     loadFromService().then(reloadAll).catch(fail);
 } else if (packageParam) {
     loadFromUrl(packageParam).catch(fail);

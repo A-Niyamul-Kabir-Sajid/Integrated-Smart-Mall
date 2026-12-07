@@ -4,62 +4,75 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="robots" content="noindex">
-    <meta name="theme-color" content="#0b1220">
+    <meta name="theme-color" content="#07111e">
     <title>{{ $map->name }} · AR</title>
-    <link rel="stylesheet" href="{{ asset('ar/ar.css') }}?v=1">
+    <link rel="icon" href="{{ asset('favicon.svg') }}?v=1" type="image/svg+xml">
+    <link rel="icon" href="{{ asset('favicon.ico') }}?v=1" sizes="any">
+    <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}?v=1">
+    <link rel="stylesheet" href="{{ asset('ar/ar.css') }}?v=2">
 </head>
 <body>
-<main id="intro" class="intro" aria-busy="true">
-    <p class="eyebrow" data-t="title">AR directions</p>
-    <h1 id="destination">{{ $map->name }}</h1>
-    <p id="trip" class="trip"></p>
-    <p id="status" class="status" role="status" aria-live="polite" data-t="checking">Checking this phone…</p>
-    <p class="actions">
-        <button type="button" id="start" class="primary" hidden data-t="start">Start AR</button>
-        <button type="button" id="preview" class="secondary" hidden data-t="preview">Preview without a camera</button>
-    </p>
-    <ol class="how">
-        <li data-t="how1">Move the phone slowly over the floor until a ring appears.</li>
-        <li data-t="how2">Point the camera at a QR code of the mall from about half a metre, or hold the phone flat against the code and tap Align.</li>
-        <li data-t="how3">Follow the arrows on the floor. Line up again at any QR code if the arrows drift.</li>
-    </ol>
-    <p class="small" data-t="needs">AR needs Chrome on an Android phone with Google Play Services for AR. On other phones, use the map.</p>
-    <p><button type="button" id="close" class="link" data-t="back">Back to the map</button></p>
-</main>
+<video id="camera" class="camera" autoplay playsinline muted></video>
+<div class="scrim" aria-hidden="true"></div>
 
-<div id="overlay" class="overlay" hidden>
-    <div class="top">
-        <div class="instruction"><span id="icon" class="icon" aria-hidden="true"></span><span id="say"></span></div>
-        <div id="meta" class="meta"></div>
-    </div>
-    <div id="hint" class="hint" hidden></div>
-    <div id="aim" class="aim" hidden aria-hidden="true"></div>
-    <div id="banner" class="banner" hidden>
-        <p id="banner-text"></p>
-        <button type="button" id="banner-action"></button>
-    </div>
-    <div id="panel" class="panel">
-        <p id="panel-text"></p>
-        <div id="touch-row" class="row" hidden>
-            <label for="code" class="sr" data-t="whichCode">QR code</label>
-            <select id="code"></select>
-            <button type="button" id="touch" class="primary" data-t="align">Align</button>
+<div id="hud" class="hud" aria-busy="true">
+    <header class="hud-top">
+        <div class="dest-pill">
+            <p class="eyebrow" data-t="title">AR Navigation</p>
+            <h1 id="destination">{{ $map->name }}</h1>
+            <p id="trip" class="trip"></p>
         </div>
-        <div id="step-row" class="row" hidden>
-            <button type="button" id="skip" hidden data-t="skip">Skip</button>
-            <button type="button" id="keep" hidden></button>
+        <button type="button" id="exit" class="icon-btn" aria-label="Exit">✕</button>
+    </header>
+
+    <div id="from-bar" class="from-bar" hidden>
+        <label for="from-select" data-t="fromLabel">From</label>
+        <select id="from-select"></select>
+        <span id="cam-badge" class="cam-badge" hidden>LIVE</span>
+    </div>
+
+    <div id="camera-prompt" class="camera-prompt" hidden>
+        <p id="camera-status" role="status" aria-live="polite"></p>
+        <button type="button" id="start-camera" class="pill-btn primary" data-t="enableCamera">Enable camera</button>
+    </div>
+
+    <main id="floating-guide" class="floating-guide">
+        <div id="floating-arrow" class="floating-arrow" aria-hidden="true">
+            <span id="icon" class="arrow-glyph">↑</span>
         </div>
-    </div>
-    <div class="bottom">
-        <button type="button" id="realign" data-t="realign">Re-align</button>
-        <button type="button" id="details-button" data-t="details">Details</button>
-        <button type="button" id="exit" data-t="exit">Exit</button>
-    </div>
-    <pre id="details" class="details" hidden></pre>
+        <section id="instruction-card" class="instruction-card" aria-live="polite">
+            <p id="say" class="say" data-t="loading">Loading route…</p>
+            <p id="meta" class="meta"></p>
+            <p id="next-preview" class="next-preview" hidden></p>
+        </section>
+    </main>
+
+    <section id="steps-sheet" class="steps-sheet" hidden aria-label="Route steps">
+        <div class="sheet-head">
+            <h2 data-t="routeSteps">Route steps</h2>
+            <button type="button" id="close-steps" class="sheet-close" aria-label="Close">✕</button>
+        </div>
+        <ol id="steps-list" class="steps-list"></ol>
+    </section>
+
+    <footer class="hud-bottom">
+        <div class="progress-track" aria-hidden="true">
+            <div id="progress-fill" class="progress-fill"></div>
+        </div>
+        <div class="controls-row">
+            <button type="button" id="prev-step" class="ctrl-btn" data-t="prev">‹ Prev</button>
+            <button type="button" id="toggle-steps" class="ctrl-btn steps-btn">
+                <span data-t="steps">Steps</span>
+                <span id="step-count" class="step-count"></span>
+            </button>
+            <button type="button" id="next-step" class="ctrl-btn primary" data-t="next">Next ›</button>
+        </div>
+    </footer>
+
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </div>
 
 <script type="application/json" id="ar-config">@json($config)</script>
-<script type="module" src="{{ asset('ar/ar.js') }}?v=1"></script>
+<script type="module" src="{{ asset('ar/ar.js') }}?v=3"></script>
 </body>
 </html>

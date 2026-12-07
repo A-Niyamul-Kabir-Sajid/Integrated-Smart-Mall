@@ -2,6 +2,7 @@
 
 namespace App\Modules\ReviewsModeration\Models;
 
+use App\Modules\AccountsAccess\Enums\AccountStatus;
 use App\Modules\AccountsAccess\Models\User;
 use App\Modules\ReviewsModeration\Enums\ReportReason;
 use App\Modules\ReviewsModeration\Enums\ReportStatus;
@@ -20,7 +21,8 @@ use LogicException;
 
 /**
  * REVIEW_REPORT: one user's report about one review. The reporter id is hidden from
- * serialisation so it cannot leak into a page or response by accident.
+ * serialisation so it cannot leak into a page or response by accident; only the mall's
+ * moderation desk shows the reporter's display name (D-034).
  */
 #[Table(name: 'review_reports', key: 'review_report_id')]
 #[Fillable(['review_id', 'reporter_user_id', 'reason_code', 'details', 'status', 'resolved_at'])]
@@ -62,6 +64,23 @@ class ReviewReport extends Model
     public function reporter(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reporter_user_id');
+    }
+
+    /**
+     * The reporter's display name, for the mall's moderators only; null when it is not available
+     * (an anonymised account keeps its id for history but no name).
+     */
+    public function reporterDisplayName(): ?string
+    {
+        $reporter = $this->reporter;
+
+        if ($reporter === null || $reporter->status === AccountStatus::Anonymized) {
+            return null;
+        }
+
+        $name = trim((string) $reporter->display_name);
+
+        return $name === '' ? null : $name;
     }
 
     #[Scope]

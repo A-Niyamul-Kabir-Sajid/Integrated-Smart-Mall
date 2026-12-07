@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -20,6 +21,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $mall_id the stable id of the Smart Mall app mall the key serves (ISM-197); shops:sync needs it
  * @property string $prefix
  * @property string $key_hash
+ * @property string|null $key_encrypted
  * @property list<string> $abilities
  * @property list<string>|null $allowed_origins web origins that may frame the embedded map
  * @property Carbon|null $last_used_at
@@ -35,17 +37,18 @@ class ApiKey extends Model
         'graph:write' => 'Close and reopen walkways of published maps',
         'shops:sync' => 'Attach the shops of its mall to its maps, assign them to shop entrances and keep their names and opening hours in step (nothing else: no moving entrances, no walkways, no signs)',
         'facilities:sync' => 'List the facilities of its mall on the maps it edits and keep their names, types, floors and status in step (nothing else: placing them on a node is done in the 3D editor)',
+        'displays:sync' => 'List the ads and signs of its mall on the maps it edits and keep their text, picture, schedule and hidden state in step, or remove them (nothing else: placing them is done in the 3D editor)',
     ];
 
     /** Abilities that act for one Smart Mall app mall, so the key must name it (D-032, D-033). */
-    public const MALL_ABILITIES = ['shops:sync', 'facilities:sync'];
+    public const MALL_ABILITIES = ['shops:sync', 'facilities:sync', 'displays:sync'];
 
     /** The pattern of a Smart Mall app mall or shop id. */
     public const ID_PATTERN = '[A-Za-z0-9][A-Za-z0-9_.:\-]{0,63}';
 
-    protected $fillable = ['name', 'mall_id', 'prefix', 'key_hash', 'abilities', 'allowed_origins', 'last_used_at', 'expires_at', 'revoked_at', 'reissued_from_id'];
+    protected $fillable = ['name', 'mall_id', 'prefix', 'key_hash', 'key_encrypted', 'abilities', 'allowed_origins', 'last_used_at', 'expires_at', 'revoked_at', 'reissued_from_id'];
 
-    protected $hidden = ['key_hash'];
+    protected $hidden = ['key_hash', 'key_encrypted'];
 
     /** @var list<string>|null the granted map ids, loaded once per request */
     private ?array $grantedMapIds = null;
@@ -56,12 +59,28 @@ class ApiKey extends Model
     protected function casts(): array
     {
         return [
+            'key_encrypted' => 'encrypted',
             'abilities' => 'array',
             'allowed_origins' => 'array',
             'last_used_at' => 'datetime',
             'expires_at' => 'datetime',
             'revoked_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Full 44-character secret key for signed-in map-service admins to copy,
+     * or null for legacy hash-only keys issued before encrypted storage.
+     */
+    public function plainKey(): ?string
+    {
+        try {
+            $plain = $this->key_encrypted;
+        } catch (DecryptException) {
+            return null;
+        }
+
+        return is_string($plain) && $plain !== '' ? $plain : null;
     }
 
     /**

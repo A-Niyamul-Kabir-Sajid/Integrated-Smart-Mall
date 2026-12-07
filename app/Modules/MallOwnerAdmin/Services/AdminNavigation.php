@@ -51,6 +51,7 @@ class AdminNavigation
                 $this->item(__('Maintenance requests'), 'wrench', 'mall-admin.maintenance.index', 'mall-admin.maintenance.*', $mall, $waiting['maintenance']),
                 $this->item(__('Work orders'), 'clipboard', 'mall-admin.work-orders.index', 'mall-admin.work-orders.*', $mall),
                 $this->item(__('News & events'), 'megaphone', 'mall-admin.announcements.index', 'mall-admin.announcements.*', $mall),
+                $this->item(__('Map ads & signs'), 'map', 'mall-admin.map-displays.index', 'mall-admin.map-displays.*', $mall),
             ]],
             ['label' => __('Customer care'), 'items' => [
                 $this->item(__('Complaints'), 'warning', 'mall-admin.complaints.index', 'mall-admin.complaints.*', $mall, $waiting['complaints'] ?? 0),
@@ -69,6 +70,7 @@ class AdminNavigation
             ]],
             ['label' => __('Settings'), 'items' => [
                 $this->item(__('Mall profile'), 'building', 'mall-admin.profile.edit', 'mall-admin.profile.*', $mall),
+                $this->item(__('Map service'), 'map', 'mall-admin.map-service.show', 'mall-admin.map-service.*', $mall),
                 $this->item(__('Audit log'), 'clock', 'mall-admin.activity.index', 'mall-admin.activity.*', $mall),
             ]],
         ];

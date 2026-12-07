@@ -9,6 +9,8 @@ use App\Modules\MallOwnerAdmin\Http\Controllers\FloorAdminController;
 use App\Modules\MallOwnerAdmin\Http\Controllers\MaintenanceDeskController;
 use App\Modules\MallOwnerAdmin\Http\Controllers\MallDashboardController;
 use App\Modules\MallOwnerAdmin\Http\Controllers\MallProfileController;
+use App\Modules\MallOwnerAdmin\Http\Controllers\MapDisplayAdminController;
+use App\Modules\MallOwnerAdmin\Http\Controllers\MapServiceConnectionController;
 use App\Modules\MallOwnerAdmin\Http\Controllers\PublicAnnouncementController;
 use App\Modules\MallOwnerAdmin\Http\Controllers\ShopAdminController;
 use App\Modules\MallOwnerAdmin\Http\Controllers\WorkOrderController;
@@ -58,6 +60,31 @@ Route::middleware(['auth', 'throttle:mall-admin', 'can:administer-mall,mall'])
             Route::post('/{adminAnnouncement}/publish', [AnnouncementAdminController::class, 'publish'])->name('publish');
             Route::post('/{adminAnnouncement}/unpublish', [AnnouncementAdminController::class, 'unpublish'])->name('unpublish');
             Route::post('/{adminAnnouncement}/archive', [AnnouncementAdminController::class, 'archive'])->name('archive');
+        });
+
+        // Per-mall map-service API key connection (connect, test, replace, disconnect).
+        Route::prefix('map-service')->name('map-service.')->group(function (): void {
+            Route::get('/', [MapServiceConnectionController::class, 'show'])->name('show');
+            Route::post('/connect', [MapServiceConnectionController::class, 'connect'])->name('connect');
+            Route::put('/key', [MapServiceConnectionController::class, 'replace'])->name('replace');
+            Route::post('/test', [MapServiceConnectionController::class, 'test'])->name('test');
+            Route::delete('/', [MapServiceConnectionController::class, 'disconnect'])->name('disconnect');
+        });
+
+        // Ads and signs of the mall's indoor maps (ISM-198, D-033): placed in the map service's 3D editor.
+        Route::prefix('map-displays')->name('map-displays.')->group(function (): void {
+            Route::get('/', [MapDisplayAdminController::class, 'index'])->name('index');
+            Route::put('/floors', [MapDisplayAdminController::class, 'updateFloorVisibility'])->name('floors.update');
+            Route::patch('/maps/{mapId}/name', [MapDisplayAdminController::class, 'renameMap'])
+                ->where('mapId', '[A-Za-z0-9\-]{1,64}')
+                ->name('maps.rename');
+            Route::post('/viewer', [MapDisplayAdminController::class, 'openViewer'])->name('viewer');
+            Route::post('/sync', [MapDisplayAdminController::class, 'syncContent'])->name('sync');
+            Route::get('/create', [MapDisplayAdminController::class, 'create'])->name('create');
+            Route::post('/', [MapDisplayAdminController::class, 'store'])->name('store');
+            Route::get('/{adminMapDisplay}/edit', [MapDisplayAdminController::class, 'edit'])->name('edit');
+            Route::put('/{adminMapDisplay}', [MapDisplayAdminController::class, 'update'])->name('update');
+            Route::post('/{adminMapDisplay}/remove', [MapDisplayAdminController::class, 'remove'])->name('remove');
         });
 
         Route::prefix('complaints')->name('complaints.')->group(function (): void {

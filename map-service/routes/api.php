@@ -2,13 +2,16 @@
 
 use App\Http\Controllers\Api\AnnotationController;
 use App\Http\Controllers\Api\CheckpointController;
+use App\Http\Controllers\Api\DisplayController;
 use App\Http\Controllers\Api\EdgeController;
 use App\Http\Controllers\Api\EmbedLinkController;
 use App\Http\Controllers\Api\FacilityController;
+use App\Http\Controllers\Api\KeyController;
 use App\Http\Controllers\Api\MapController;
 use App\Http\Controllers\Api\PlaceController;
 use App\Http\Controllers\Api\RouteController;
 use App\Http\Controllers\Api\ShopController;
+use App\Http\Controllers\Api\ViewerLinkController;
 use App\Models\ApiKey;
 use Illuminate\Support\Facades\Route;
 
@@ -19,6 +22,10 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('v1')->middleware('throttle:api-key')->name('api.')->group(function () {
+    Route::get('/key', [KeyController::class, 'show'])->middleware('api.key')->name('key.show');
+    Route::post('/viewer-links', [ViewerLinkController::class, 'store'])->middleware('api.key')->name('viewer-links.store');
+    Route::patch('/maps/{mallMap}', [MapController::class, 'update'])->middleware('api.key')->name('maps.update');
+
     Route::middleware('api.key:maps:read')->group(function () {
         Route::get('/maps', [MapController::class, 'index'])->name('maps.index');
         Route::get('/maps/{mallMap}', [MapController::class, 'show'])->name('maps.show');
@@ -61,5 +68,14 @@ Route::prefix('v1')->middleware('throttle:api-key')->name('api.')->group(functio
         Route::put('/maps/{mallMap}/facilities/{facilityId}', [FacilityController::class, 'attach'])->name('facilities.attach');
         Route::delete('/maps/{mallMap}/facilities/{facilityId}', [FacilityController::class, 'detach'])->name('facilities.detach');
         Route::put('/facilities/{facilityId}', [FacilityController::class, 'register'])->name('facilities.register');
+    });
+
+    // ISM-198, D-033: the mall's ads and signs on the maps it edits. Placing them is done in the 3D editor only.
+    Route::middleware('api.key:displays:sync')->where(['displayId' => ApiKey::ID_PATTERN])->group(function () {
+        Route::get('/maps/{mallMap}/displays', [DisplayController::class, 'index'])->name('displays.index');
+        Route::put('/maps/{mallMap}/displays/{displayId}', [DisplayController::class, 'attach'])->name('displays.attach');
+        Route::delete('/maps/{mallMap}/displays/{displayId}', [DisplayController::class, 'detach'])->name('displays.detach');
+        Route::put('/displays/{displayId}', [DisplayController::class, 'register'])->name('displays.register');
+        Route::delete('/displays/{displayId}', [DisplayController::class, 'remove'])->name('displays.remove');
     });
 });

@@ -4,6 +4,7 @@ namespace App\Modules\ChatbotRag\Services\Assistant;
 
 use App\Modules\AccountsAccess\Models\User;
 use App\Modules\ChatbotRag\Contracts\AnswerGenerator;
+use App\Modules\ChatbotRag\Contracts\GeneralAnswerGenerator;
 use App\Modules\ChatbotRag\DTOs\AssistantReplyData;
 use App\Modules\ChatbotRag\DTOs\GeneratedAnswerData;
 use App\Modules\ChatbotRag\DTOs\GenerationRequestData;
@@ -15,6 +16,7 @@ use App\Modules\ChatbotRag\Enums\AssistantTool;
 use App\Modules\ChatbotRag\Models\ChatMessage;
 use App\Modules\ChatbotRag\Models\Conversation;
 use App\Modules\ChatbotRag\Services\Assistant\Tools\FacilityTool;
+use App\Modules\ChatbotRag\Services\Assistant\Tools\GeneralInfoTool;
 use App\Modules\ChatbotRag\Services\Assistant\Tools\KnowledgeTool;
 use App\Modules\ChatbotRag\Services\Assistant\Tools\MetricTool;
 use App\Modules\ChatbotRag\Services\Assistant\Tools\OpenShopsTool;
@@ -23,6 +25,7 @@ use App\Modules\ChatbotRag\Services\Assistant\Tools\ReportDraftTool;
 use App\Modules\ChatbotRag\Services\Generation\TemplateAnswerGenerator;
 use App\Modules\ChatbotRag\Services\Text\LanguageDetector;
 use App\Modules\ChatbotRag\Services\Text\PersonalDataMasker;
+use App\Modules\ChatbotRag\Services\Text\TextAnalyzer;
 use App\Modules\MallShopDirectory\Enums\FacilityType;
 use App\Modules\MallShopDirectory\Models\Facility;
 use App\Modules\MallShopDirectory\Models\Mall;
@@ -63,6 +66,9 @@ class AssistantService
         private MetricTool $metrics,
         private ReportDraftTool $reportDrafts,
         private InteractionLog $log,
+        private GeneralInfoTool $general,
+        private GeneralAnswerGenerator $generalGenerator,
+        private TextAnalyzer $analyzer,
     ) {}
 
     /**
@@ -121,13 +127,42 @@ class AssistantService
             }
         }
 
+        if (
+            $result->outcome === AnswerOutcome::NoAnswer
+            && $scope === AccessScope::Public
+            && $tool === AssistantTool::KnowledgeSearch
+            && ! $this->router->asksWhereToBuy($asked)
+            && ! $this->general->isMallOrForecastQuestion($asked, $mall)
+        ) {
+            $generalAnswer = $this->generalGenerator->answerGeneral($asked, $language, $mall);
+
+            if ($generalAnswer !== null && $generalAnswer->answerable) {
+                return new AssistantReplyData(
+                    question: $question,
+                    text: $generalAnswer->text,
+                    outcome: AnswerOutcome::Answered,
+                    tool: AssistantTool::GeneralInfo,
+                    language: $language,
+                    driver: $generalAnswer->driver,
+                    modelLabel: $generalAnswer->modelLabel,
+                    meta: [
+                        'tool' => AssistantTool::GeneralInfo->value,
+                        'outcome' => AnswerOutcome::Answered->value,
+                        'language' => $language,
+                        'driver' => $generalAnswer->driver,
+                    ],
+                );
+            }
+        }
+
         return $this->compose($mall, $scope, $question, $language, $tool, $result);
     }
 
     private function run(AssistantTool $tool, Mall $mall, AccessScope $scope, ?User $user, string $question, string $language): ToolResultData
     {
         return match ($tool) {
-            AssistantTool::SmallTalk => new ToolResultData(AnswerOutcome::Answered, fixedText: $this->introduction($mall, $scope, $language)),
+            AssistantTool::SmallTalk => new ToolResultData(AnswerOutcome::Answered, fixedText: $this->smallTalkReply($mall, $scope, $question, $language)),
+            AssistantTool::GeneralInfo => $this->general->run($mall, $question, $language),
             AssistantTool::HumanHelp => $this->informationDesk($mall, $language, AnswerOutcome::Answered),
             AssistantTool::KnowledgeSearch => $this->knowledge->run($mall, $scope, $question),
             AssistantTool::ProductSearch => $this->products->run($mall, $question, $language),
@@ -148,6 +183,7 @@ class AssistantService
     private function alternativesTo(AssistantTool $tool, string $question): array
     {
         return match ($tool) {
+            AssistantTool::GeneralInfo => [AssistantTool::KnowledgeSearch],
             AssistantTool::ProductSearch => $this->router->asksWhereToBuy($question) ? [] : [AssistantTool::KnowledgeSearch],
             AssistantTool::FacilityLookup => [AssistantTool::KnowledgeSearch],
             AssistantTool::KnowledgeSearch => [AssistantTool::ProductSearch],
@@ -190,8 +226,11 @@ class AssistantService
         }
 
         $handoffs = $result->handoffs;
-        $linkedShops = array_column(array_filter($handoffs, fn (array $handoff): bool => $handoff['type'] === NavigationHandoff::SHOP), 'id');
-        array_push($handoffs, ...$this->handoff->shopsMentionedIn($mall, $text, $linkedShops));
+
+        if (! in_array($tool, [AssistantTool::SmallTalk, AssistantTool::GeneralInfo], true)) {
+            $linkedShops = array_column(array_filter($handoffs, fn (array $handoff): bool => $handoff['type'] === NavigationHandoff::SHOP), 'id');
+            array_push($handoffs, ...$this->handoff->shopsMentionedIn($mall, $text, $linkedShops));
+        }
 
         return new AssistantReplyData(
             question: $question,
@@ -287,6 +326,33 @@ class AssistantService
         }
 
         return ['links' => [['label' => 'Mall workspace', 'url' => route('mall-admin.dashboard', $mall)]]];
+    }
+
+    private function smallTalkReply(Mall $mall, AccessScope $scope, string $question, string $language): string
+    {
+        if ($scope === AccessScope::MallAdmin) {
+            return $this->introduction($mall, $scope, $language);
+        }
+
+        $text = $this->analyzer->normalise($question);
+
+        if (preg_match('/^(thanks|thank (you|u)|অনেক ধন্যবাদ|ধন্যবাদ)\b/u', $text) === 1) {
+            return __('You’re welcome! Let me know if you need help with anything else at :mall.', ['mall' => $mall->name], $language);
+        }
+
+        if (preg_match('/^(bye|goodbye|good bye|see you|have a (good|nice|great) day|good night|বিদায়|ভালো থাকবেন|শুভ রাত্রি)\b/u', $text) === 1) {
+            return __('Goodbye! Have a wonderful time at :mall.', ['mall' => $mall->name], $language);
+        }
+
+        if (preg_match('/^(how are you|how(?:\'s| is) it going|how do you do|what(?:\'s| is) up|কেমন আছেন|কেমন আছো|কেমন আছ)\b/u', $text) === 1) {
+            return __('I’m doing well, thank you for asking! How can I help you at :mall today?', ['mall' => $mall->name], $language);
+        }
+
+        if (preg_match('/^(you(?:\'re| are) welcome|nice to meet you|ok|okay|got it|alright|great|cool)\b/u', $text) === 1) {
+            return __('Glad to help! Ask me anytime if you need shops, products, facilities or information about :mall.', ['mall' => $mall->name], $language);
+        }
+
+        return $this->introduction($mall, $scope, $language);
     }
 
     private function introduction(Mall $mall, AccessScope $scope, string $language): string

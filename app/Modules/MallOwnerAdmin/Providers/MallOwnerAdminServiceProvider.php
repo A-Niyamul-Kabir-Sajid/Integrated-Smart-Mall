@@ -3,10 +3,15 @@
 namespace App\Modules\MallOwnerAdmin\Providers;
 
 use App\Core\Modules\ModuleServiceProvider;
+use App\Modules\MallOwnerAdmin\Events\MapDisplayChanged;
+use App\Modules\MallOwnerAdmin\Listeners\SyncMapDisplayToMapService;
 use App\Modules\MallOwnerAdmin\Models\Announcement;
 use App\Modules\MallOwnerAdmin\Models\Complaint;
+use App\Modules\MallOwnerAdmin\Models\MapDisplay;
 use App\Modules\MallOwnerAdmin\Models\WorkOrder;
+use App\Modules\MallOwnerAdmin\Services\MapDisplaySource;
 use App\Modules\MallShopDirectory\Models\Mall;
+use App\Modules\MapsNavigation\Contracts\MapContentSource;
 use App\Modules\ShopOwnerOperations\Models\MaintenanceRequest;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Builder;
@@ -22,6 +27,19 @@ use Illuminate\Support\Str;
  */
 class MallOwnerAdminServiceProvider extends ModuleServiceProvider
 {
+    /**
+     * @var array<class-string, list<class-string>>
+     */
+    protected array $listen = [
+        MapDisplayChanged::class => [SyncMapDisplayToMapService::class],
+    ];
+
+    public function register(): void
+    {
+        // The ads and signs take part in php artisan maps:register (ISM-198, D-033).
+        $this->app->tag([MapDisplaySource::class], MapContentSource::TAG);
+    }
+
     public function boot(): void
     {
         parent::boot();
@@ -30,6 +48,7 @@ class MallOwnerAdminServiceProvider extends ModuleServiceProvider
         Route::bind('adminComplaint', fn (string $id, RoutingRoute $route): Complaint => $this->scopedToMall(Complaint::query(), $id, $route)->firstOrFail());
         Route::bind('adminWorkOrder', fn (string $id, RoutingRoute $route): WorkOrder => $this->scopedToMall(WorkOrder::query(), $id, $route)->firstOrFail());
         Route::bind('adminAnnouncement', fn (string $id, RoutingRoute $route): Announcement => $this->scopedToMall(Announcement::query(), $id, $route)->firstOrFail());
+        Route::bind('adminMapDisplay', fn (string $id, RoutingRoute $route): MapDisplay => $this->scopedToMall(MapDisplay::query(), $id, $route)->firstOrFail());
         Route::bind('adminMaintenance', fn (string $id, RoutingRoute $route): MaintenanceRequest => $this->scopedToMall(MaintenanceRequest::query(), $id, $route)->firstOrFail());
 
         // A customer reaches only their own complaints; anyone else's is not found.

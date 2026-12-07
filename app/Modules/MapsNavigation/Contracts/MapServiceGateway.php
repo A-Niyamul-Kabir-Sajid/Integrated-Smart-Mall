@@ -16,10 +16,20 @@ namespace App\Modules\MapsNavigation\Contracts;
 interface MapServiceGateway
 {
     /**
-     * The same access with the mall's own key from MAP_SERVICE_KEYS, or with
-     * MAP_SERVICE_KEY when the mall has none.
+     * The same access with the mall's resolved key (saved UI key, else
+     * MAP_SERVICE_KEYS, else MAP_SERVICE_KEY unless explicitly disconnected).
      */
     public function forMall(string $mallId): MapServiceGateway;
+
+    /**
+     * Read-only capability and identity check for a candidate or active API
+     * key against the configured map service (GET /api/v1/key).
+     *
+     * @return array<string, mixed>
+     *
+     * @throws MapServiceUnavailable
+     */
+    public function inspectKey(string $apiKey, ?string $mallSlug = null): array;
 
     /**
      * Published maps: id, name, floor_codes, stats, annotations_count, ...
@@ -85,12 +95,33 @@ interface MapServiceGateway
     /**
      * A short-lived signed link to the embedded map, for an iframe.
      *
-     * @param  array{from?: string|null, to?: list<string>, step_free?: bool, cost?: string, lang?: string}  $options
+     * @param  array{map_id?: string|null, from?: string|null, to?: list<string>, step_free?: bool, cost?: string, lang?: string, hidden_floors?: list<string>}  $options
      * @return array{url: string, expires_at: string, map_id: string, mall_ref: string|null}
      *
-     * @throws MapServiceUnavailable reason no_map, unknown_place or no_origins
+     * @throws MapServiceUnavailable reason no_map, unknown_place, no_origins or all_floors_hidden
      */
     public function embedLink(string $mallSlug, array $options = []): array;
+
+    /**
+     * A short-lived signed link that opens the map service's 3D ISM Map Viewer
+     * (/viewer/index.html?map=<id>) for a mall whose own API key has proper
+     * configuration access. Never uses the shared read-only MAP_SERVICE_KEY.
+     *
+     * @return array{url: string, expires_at: string, map_id: string, map_name: string, status: string}
+     *
+     * @throws MapServiceUnavailable reason disconnected, no_mall_key, no_mall, missing_ability, not_editor or no_map
+     */
+    public function viewerLink(string $mallId, ?string $mallSlug = null, ?string $mapId = null, ?string $returnUrl = null): array;
+
+    /**
+     * Renames a map in the map service on behalf of the owning mall's
+     * administrator. Uses the mall's own configure/sync API key.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws MapServiceUnavailable reason disconnected, no_mall_key, no_mall, missing_ability, not_editor, no_map, or HTTP 422 validation error
+     */
+    public function renameMap(string $mallId, string $mapId, string $name): array;
 
     /**
      * Whether the mall has its own key (MAP_SERVICE_KEYS). Only a mall's own
@@ -133,6 +164,28 @@ interface MapServiceGateway
      * @throws MapServiceUnavailable reason missing_ability (403) when the key has no facilities:sync, no_mall (403)
      */
     public function registerFacility(string $mallId, string $facilityId, array $details): array;
+
+    /**
+     * Registers an ad or sign (ISM-198, D-033): sends its content and lists it on every map of
+     * the mall's key whose directory the mall edits, except maps it was detached from on
+     * purpose. Safe to repeat. The picture is sent whole as a data URL (or null for none); the
+     * map service keeps the file it has when the bytes are the same. Placing it is done in the
+     * map service's 3D editor only.
+     *
+     * @param  array{kind: string, text: string, subtitle: string, picture: string|null, schedule: array<string, mixed>|null, hidden: bool, version: int}  $content
+     * @return array{details: string, maps: list<string>, attached: list<string>, skipped: list<array{map_id: string, reason: string}>}
+     *
+     * @throws MapServiceUnavailable reason missing_ability (403) when the key has no displays:sync, no_mall (403), removed (409) after it was removed
+     */
+    public function registerDisplay(string $mallId, string $displayId, array $content): array;
+
+    /**
+     * Removes an ad or sign from every map of the mall, placed or not; it can never be
+     * registered again. Safe to repeat.
+     *
+     * @throws MapServiceUnavailable reason missing_ability (403) when the key has no displays:sync, no_mall (403)
+     */
+    public function removeDisplay(string $mallId, string $displayId): void;
 
     /**
      * Attaches a shop to a map with its current details; safe to repeat. It also undoes an

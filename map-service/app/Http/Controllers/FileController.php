@@ -3,14 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\MallMap;
+use App\Models\MapDisplay;
 use App\Services\PackageImporter;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Serves a map's floor files and annotation images behind temporary signed
- * URLs (handed out by the API and the admin viewer). Any origin may load
- * them, because the signature is the permission.
+ * Serves a map's floor files and annotation images, and the pictures of the
+ * Smart Mall app's ads and signs, behind temporary signed URLs (handed out
+ * by the API and the admin viewer). Any origin may load them, because the
+ * signature is the permission.
  */
 class FileController extends Controller
 {
@@ -32,9 +34,24 @@ class FileController extends Controller
         $full = $mallMap->storage_dir.'/'.$path;
         abort_unless($allowed && Storage::disk('local')->exists($full), 404);
 
-        $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        return $this->send($full);
+    }
 
-        return Storage::disk('local')->response($full, basename($path), [
+    /**
+     * The picture of a Smart Mall app ad or sign (ISM-198), stored once for every map.
+     */
+    public function displayPicture(MapDisplay $mapDisplay): Response
+    {
+        abort_if($mapDisplay->removed_at !== null || $mapDisplay->picture_path === null || ! Storage::disk('local')->exists($mapDisplay->picture_path), 404);
+
+        return $this->send($mapDisplay->picture_path);
+    }
+
+    private function send(string $full): Response
+    {
+        $extension = strtolower(pathinfo($full, PATHINFO_EXTENSION));
+
+        return Storage::disk('local')->response($full, basename($full), [
             'Content-Type' => self::TYPES[$extension] ?? 'application/octet-stream',
             'Cache-Control' => 'private, max-age=3600',
             'Access-Control-Allow-Origin' => '*',

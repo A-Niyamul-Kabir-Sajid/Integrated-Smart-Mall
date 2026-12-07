@@ -57,24 +57,24 @@ Legend: `[x]` done · `[>]` in progress · `[ ]` not started · `[!]` blocked.
 - [x] 4.3 Listener `SyncFacilityToMapService`, gateway methods, `maps:register --only=facilities`
 - [x] 4.4 Tests (facility admin, finder, sync)
 - [x] 4.5 Manual guide [18_facility_finder_and_admin.md](../guide/TestByYourself/18_facility_finder_and_admin.md) extended
-- [ ] 4.6 Commit `ISM-94 feat(...): ...`
+- [x] 4.6 Commit `ISM-94 feat(maps): ...` (72e81fc, with slice 3)
 
 ### Slice 5 (ISM-198, map service): ad and sign content, placed in the editor
-- [ ] 5.1 Migrations: `map_displays`, `map_display_attachments`; `annotations.map_display_id` (nullable, unique per map)
-- [ ] 5.2 Ability `displays:sync`; `DisplayDirectory` service; API: list, register or update, remove, explicit attach and detach
-- [ ] 5.3 Pictures stored once per display, served by signed links
-- [ ] 5.4 Annotations linked to a display take their content from it: presenter, embed, AR, `/annotations`; editor saves never overwrite it; Mall updates never move a placement or advance the editor revision
-- [ ] 5.5 Editor: a list of the mall's ads and signs (placed and not placed); **Place** uses the existing wall or floor placement; **Unplace**; the content is shown read-only
-- [ ] 5.6 Tests: `AnnotationApiTest`, `AnnotationNodeTieTest`, a new `DisplaySyncApiTest`, a stale editor tab, visibility (hidden, schedule, not placed); JS tests for the list
-- [ ] 5.7 API docs and README
+- [x] 5.1 Migrations: `map_displays` (with `removed_at`, so a removed display is never registered again), `map_display_attachments`; `annotations.map_display_id` (nullable, unique per map)
+- [x] 5.2 Ability `displays:sync`; `DisplayDirectory` service; API: list, register or update, remove, explicit attach and detach
+- [x] 5.3 Pictures stored once per display (`displays/<row id>/<sha256>.<ext>`; the same bytes keep the file), served by signed links (`files.display-picture`)
+- [x] 5.4 Annotations linked to a display take their content from it (copied onto the annotation on every display update, picture served from the display): presenter, embed, `/annotations`, `annotations:write`; editor saves never overwrite it; Mall updates never move a placement or advance the editor revision. AR reads no signs
+- [x] 5.5 Editor: **Mall ads and signs** list (placed and not placed, search); clicking a row that is not placed arms the wall or floor placement; **Unplace** (the Delete button of a placed one); kind, text, second line, picture, hours and hidden are read-only in **Selected**; after a save the editor shows the content the map service has
+- [x] 5.6 Tests: new `DisplaySyncApiTest` (11: register, no editor role, place, `annotations:write` keeps the content, stale editor tab, pictures, hidden and schedule, unplace and detach, placed twice, remove, stale and other mall and other abilities, new map version); the existing annotation, node tie and visibility tests unchanged and passing; JS tests for the list in `map-lists.test.mjs`
+- [x] 5.7 API docs (`/docs`: contents, endpoints, `#displays`, 409 reasons) and README (item 10, API rows, `display_id`)
 
 ### Slice 6 (ISM-198, Smart Mall app): mall administrators manage ads and signs
-- [ ] 6.1 Migration `map_displays` (MallOwnerAdmin); model, factory, service, policy (administer-mall)
-- [ ] 6.2 Pages: list, create, edit (type, text, second line, picture, schedule, hidden), **Remove**
-- [ ] 6.3 Event `MapDisplayChanged` (after commit), queued listener, gateway methods, `maps:register --only=displays`
-- [ ] 6.4 Tests: authorisation (another mall 404), validation, picture replace and remove, sync outcomes
-- [ ] 6.5 New manual guide `55_map_ads_and_signs.md`
-- [ ] 6.6 Commit `ISM-198 feat(...): ...`
+- [x] 6.1 Migration `map_displays` (MallOwnerAdmin); model, factory, `MapDisplayService` (gate `administer-mall`; a removed one stays as a record that can no longer be changed)
+- [x] 6.2 Pages: list, create, edit (type, text, second line, picture, schedule, hidden), **Remove**; sidebar **Map ads & signs** under Operations
+- [x] 6.3 Event `MapDisplayChanged` (after commit), queued listener `SyncMapDisplayToMapService` (MallOwnerAdmin), gateway methods, `maps:register --only=displays` through the `MapContentSource` contract (MapsNavigation must not depend on MallOwnerAdmin)
+- [x] 6.4 Tests: authorisation (another mall 404), validation (also a file that is not a picture), picture replace and remove, sync outcomes
+- [x] 6.5 New manual guide `58_map_ads_and_signs.md` (55 to 57 were taken by other work)
+- [x] 6.6 Commit `ISM-198 feat(maps): ...` (1c55f1e, with slice 5)
 
 ### Slice 7: Check the whole workflow
 - [ ] 7.1 Full suites of both apps; map-service JS tests; `vendor/bin/pint --dirty` in both apps
@@ -85,7 +85,7 @@ Legend: `[x]` done · `[>]` in progress · `[ ]` not started · `[!]` blocked.
 ### Queued after this work (user request, 2026-12-06)
 - [ ] Q1 Put the map service's demo maps in the repository so a teammate sees the same demo data. The user chose "commit demo maps to the repo" over a shared zip or exposing this PC. **Blocked until decided:** a Jira key, and either Git LFS or a smaller demo map (the map files are about 146 MB; the map database is 640 KB). The demo has 4 maps, 47 signs, QR codes and 3 keys. Keys must never be committed.
 
-**Current step:** Slice 4. **Next:** Slice 5. **Blockers:** none for slices 1 to 7; Q1 needs the decisions listed above.
+**Current step:** Slices 5 and 6 done, committed together as ISM-198. **Next:** Slice 7. **Blockers:** none for slices 1 to 7; Q1 needs the decisions listed above.
 
 ---
 
@@ -292,7 +292,7 @@ The checklist in section 1 is the order. For each slice:
 - **Slice 3:** facility API with `facilities:sync`; two facilities with the same name stay separate; only a linked facility routes to its node; a moved facility is not a destination; unlinking keeps the graph. Tests: new `map-service/tests/Feature/FacilitySyncApiTest.php`, `RouteApiTest.php`.
 - **Slice 4:** facility create, update and archive send after commit; the local record survives an outage. Tests: `tests/Feature/Modules/MapsNavigation/FacilitySyncTest.php` and the facility admin and finder tests. Manual: guide 18.
 - **Slice 5:** a display not placed is invisible to visitors and listed in the editor; a content update keeps the placement; a stale editor save keeps the newer content. Tests: new `DisplaySyncApiTest.php`, `AnnotationApiTest.php`, `AnnotationNodeTieTest.php`, `VisibilityTest.php`, `tests/js/annotations.test.mjs`.
-- **Slice 6:** mall administrators manage their mall's displays only (another mall answers 404); picture replace and remove work; changes sync after commit. Tests: new `tests/Feature/Modules/MallOwnerAdmin/MapDisplayTest.php`. Manual: guide 55.
+- **Slice 6:** mall administrators manage their mall's displays only (another mall answers 404); picture replace and remove work; changes sync after commit. Tests: new `tests/Feature/Modules/MallOwnerAdmin/MapDisplayAdminTest.php`. Manual: guide 58.
 
 ---
 
@@ -301,6 +301,8 @@ The checklist in section 1 is the order. For each slice:
 - Smart Mall floor codes and map floor codes are assumed to be the same codes (for example `G`). A facility whose floor code is not on the map is never a destination.
 - One placement per display per map.
 - Colours, width and unit code of a display's placement stay with the editor.
+- Keeping the map service's Neon database and its local `database.sqlite` the same after the 2026-12-07 merge (section 7) is open. Proposed: Neon is the live copy, and a map-service command copies it to the local file, run by hand or on a schedule. Needs a Jira key and the user's choice.
+- The throw-away map databases in manual guides set `DB_CONNECTION` and `DB_DATABASE` only. A `DB_URL` in `map-service/.env` wins over them, so on a machine whose `.env` names Neon they would write to Neon. Guide 58 also sets `DB_URL` and checks the driver first; guides 18 and 54 still need that fix.
 
 ## 6. Scenarios to prove (section 7 names the test for each)
 
@@ -329,3 +331,12 @@ The checklist in section 1 is the order. For each slice:
 | 2026-12-07 | `php artisan test --compact tests/Feature/Modules/MapsNavigation/FacilitySyncTest.php` | 7 passed: create, each change versioned, admin page, rollback, queue and no key, outage and refusals, backfill twice |
 | 2026-12-07 | `php artisan test --compact` (Smart Mall app, full suite, slices 1 to 4) | 1320 passed, 3 skipped |
 | 2026-12-07 | `vendor/bin/pint --dirty` in both apps; `python DOCS/maintenance/validate_docs.py` | passed; PASS |
+| 2026-12-07 | map-service `php artisan test --compact tests/Feature/DisplaySyncApiTest.php` | 11 passed |
+| 2026-12-07 | map-service `php artisan test --compact` (full suite, slices 1 to 5) | 357 passed (a first run had random missing-file failures: another session's tests ran at the same time and share `storage/framework/testing/disks/local`; the rerun is clean) |
+| 2026-12-07 | map-service `node --test tests/js/<file>` (each of the 12 files) | 81 passed, 0 failed (2 new display list cases) |
+| 2026-12-07 | Incident | `php artisan migrate:fresh --env=testing` in map-service ran against the Neon database of `.env` (no `.env.testing` exists) at 20:42 UTC and emptied it. Reported to the user; restoring is the user's decision. Never run database commands in map-service; `php artisan test` uses in-memory SQLite |
+| 2026-12-07 | Recovery, at the user's request that both databases hold the same data | Both copies backed up first. Local's 4 maps, 47 signs, 3 keys and the graph tables copied into Neon. Neon's map Lsh45, imported again after the wipe, moved its floor ids to 16 and 17 and was copied into the local file, which also got the 3 new tables' migrations only. A row-by-row comparison of every shared table: the same. Only `camera_views`, another branch's table, is local only |
+| 2026-12-07 | `php artisan test --compact tests/Feature/Modules/MallOwnerAdmin/MapDisplayAdminTest.php` | 8 passed, 78 assertions |
+| 2026-12-07 | Both apps' full suites on a clean worktree of `13abd81` holding only slices 5 and 6 (other sessions' uncommitted work left out) | Smart Mall app: 1335 passed, 3 skipped, 6 failed. Map service: 320 passed, 9 failed. The same 15 fail on `13abd81` without these slices: the demo seeder tests, the map page's floor rows, `Dom\HTMLDocument` missing in this PHP, the admin pages' theme and wording, and the GLB import message |
+| 2026-12-07 | map-service `node --test tests/js/<file>` (each of the 11 files on that worktree) | 79 passed, 0 failed |
+| 2026-12-07 | `vendor/bin/pint` on the changed files in both apps | passed |

@@ -1,7 +1,10 @@
 @extends('layouts.app', ['title' => 'Maps'])
 
 @section('content')
-<style>.inline-mall { display:flex; gap:6px; margin-top:6px; max-width:260px; } .inline-mall input { padding:4px 8px; } .contents b { color:var(--text); font-weight:600; } .inline-name { display:flex; gap:6px; max-width:320px; } .inline-name[hidden] { display:none; }</style>
+@php
+    $editingMapId = old('_editing_map');
+@endphp
+<style>.contents b { color:var(--text); font-weight:600; }</style>
 <h1>Maps</h1>
 <p class="lead">Import a 3D scan as a map, then open it in the 3D editor to draw walkways, place points, QR codes, shop signs and advertisements. Only <b>published</b> maps are visible through the API, and only to the API keys given that map; a mall has one published map at a time.</p>
 
@@ -12,7 +15,7 @@
         <label class="file-pick">3D scan (.glb, up to {{ $maxUploadMb }} MB)
             <input type="file" name="model" accept=".glb,model/gltf-binary" required>
         </label>
-        <label>Map name <input type="text" name="name" value="{{ old('name') }}" maxlength="120" required placeholder="Filled in from the file name"></label>
+        <label>Map name <input type="text" name="name" value="{{ $editingMapId ? '' : old('name') }}" maxlength="120" required placeholder="Filled in from the file name"></label>
         <div><button class="primary" type="submit">Import</button></div>
     </form>
     <p class="muted" style="margin-bottom:0">The map starts as a draft with one floor (G) and no walkways. Map names are unique.</p>
@@ -28,44 +31,30 @@
     @if ($maps->isEmpty())
         <p class="muted">{{ $total === 0 ? 'None yet.' : 'No map matches “'.$search.'”.' }}</p>
     @else
-        <x-scroll-table label="Imported maps">
+        <x-scroll-table label="Imported maps" class="maps-table">
             <thead><tr><th>Name</th><th>Status</th><th>Contents</th><th>Actions</th></tr></thead>
             <tbody id="map-rows">
             @foreach ($maps as $map)
-                <tr data-search="{{ $map->name }} {{ $map->mall_ref }} {{ $map->id }} {{ implode(' ', $recipients[$map->id] ?? []) }}">
+                @php
+                    $isEditing = $editingMapId === $map->id;
+                    $nameValue = $isEditing ? (string) (old('name') ?? '') : $map->name;
+                    $mallRefValue = $isEditing ? (string) (old('mall_ref') ?? '') : (string) ($map->mall_ref ?? '');
+                    $timezoneValue = $isEditing ? (string) (old('timezone') ?? '') : (string) ($map->timezone ?? '');
+                    $shopEditorValue = $isEditing ? (string) (old('shop_editor_mall_id') ?? '') : (string) ($map->shop_editor_mall_id ?? '');
+                @endphp
+                <tr data-search="{{ $map->name }} {{ $map->mall_ref }} {{ $map->id }} {{ implode(' ', $recipients[$map->id] ?? []) }}"
+                    class="map-summary-row{{ $isEditing ? ' is-expanded' : '' }}"
+                    data-map-row="{{ $map->id }}"
+                >
                     <td>
-                        <button type="button" class="edit-name" data-edit="#rename-{{ $map->id }}" title="Rename">{{ $map->name }}<x-icon name="pencil" /></button>
-                        <form method="post" action="{{ route('admin.maps.rename', $map) }}" class="inline-name" id="rename-{{ $map->id }}" hidden>
-                            @csrf @method('patch')
-                            <input type="text" name="name" value="{{ $map->name }}" maxlength="120" required aria-label="New name of {{ $map->name }}">
-                            <button type="submit">Save</button>
-                            <button type="button" data-cancel>Cancel</button>
-                        </form>
-                        <div class="muted" style="font-size:12px"><code>{{ $map->id }}</code></div>
-                        <form method="post" action="{{ route('admin.maps.mall', $map) }}" class="inline-mall">
-                            @csrf @method('patch')
-                            <input type="text" name="mall_ref" value="{{ $map->mall_ref }}" maxlength="100" placeholder="mall slug" list="mall-refs" aria-label="Mall slug of {{ $map->name }}">
-                            <button type="submit">Set mall</button>
-                        </form>
-                        <form method="post" action="{{ route('admin.maps.timezone', $map) }}" class="inline-mall">
-                            @csrf @method('patch')
-                            <input type="text" name="timezone" value="{{ $map->timezone }}" maxlength="64" placeholder="{{ config('mapservice.timezone') }} (default)" list="timezones" aria-label="Time zone of opening hours of {{ $map->name }}" title="Time zone that opening hours of signs, doors and facilities are read in ({{ $map->mall_ref === null ? 'this map' : 'every map of mall '.$map->mall_ref }})">
-                            <button type="submit">Set time zone</button>
-                        </form>
-                        <form method="post" action="{{ route('admin.maps.shop-editor', $map) }}" class="inline-mall">
-                            @csrf @method('patch')
-                            <input type="text" name="shop_editor_mall_id" value="{{ $map->shop_editor_mall_id }}" maxlength="64" placeholder="first mall to attach a shop" list="mall-ids" aria-label="Mall that edits the shops of {{ $map->name }}" title="The Smart Mall app mall (its id) that edits this map's directory: its approved shops and its facilities are listed here when the mall registers them (D-033), and it attaches, assigns and detaches them. Every other key given this map only views them.">
-                            <button type="submit">Set shop editor</button>
-                        </form>
-                        @if ($map->shop_editor_mall_id !== null)
-                            <div class="muted" style="font-size:12px">Shops edited by {{ implode(', ', $mallNames[$map->shop_editor_mall_id] ?? ['mall '.$map->shop_editor_mall_id]) }}; other malls view them</div>
-                        @endif
+                        <div class="map-name">{{ $map->name }}</div>
+                        <div class="map-id-wrap"><code class="map-id">{{ $map->id }}</code></div>
                     </td>
                     <td>
                         <span class="badge {{ $map->isPublished() ? 'ok' : 'off' }}">{{ $map->isPublished() ? 'published' : 'draft' }}</span>
                         <div class="muted" style="font-size:12px;margin-top:4px">
                             @if ($map->mall_ref === null)
-                                <span class="warn">no mall</span>
+                                <span class="warn">No mall</span>
                             @else
                                 mall <code>{{ $map->mall_ref }}</code>
                             @endif
@@ -85,18 +74,157 @@
                     </td>
                     <td class="actions">
                         <a class="button primary" href="{{ route('admin.maps.show', $map) }}">Open 3D editor</a>
-                        <a class="button" href="{{ route('admin.maps.qr-codes', $map) }}">QR codes</a>
-                        <a class="button" href="{{ route('admin.maps.closures', $map) }}">Closures</a>
-                        <form method="post" action="{{ route('admin.maps.status', $map) }}" class="inline"
-                            @if ($replaces[$map->id]) data-confirm="Publish {{ $map->name }} for mall {{ $map->mall_ref }}? {{ $replaces[$map->id] }} goes back to draft." @endif>
-                            @csrf @method('patch')
-                            <input type="hidden" name="status" value="{{ $map->isPublished() ? 'draft' : 'published' }}">
-                            <button type="submit">{{ $map->isPublished() ? 'Unpublish' : 'Publish' }}</button>
-                        </form>
-                        <form method="post" action="{{ route('admin.maps.destroy', $map) }}" class="inline" data-confirm="Delete {{ $map->name }} and all its signs, advertisements, points and paths?">
-                            @csrf @method('delete')
-                            <button class="danger" type="submit">Delete</button>
-                        </form>
+                        <button
+                            type="button"
+                            class="map-edit-toggle{{ $isEditing ? ' active' : '' }}"
+                            aria-expanded="{{ $isEditing ? 'true' : 'false' }}"
+                            aria-controls="map-editor-{{ $map->id }}"
+                            aria-label="Edit {{ $map->name }}"
+                            data-map-edit-toggle="{{ $map->id }}"
+                        >Edit</button>
+                    </td>
+                </tr>
+                <tr
+                    class="map-editor-row"
+                    id="map-editor-{{ $map->id }}"
+                    data-detail-for="{{ $map->id }}"
+                    @if (! $isEditing) hidden @endif
+                >
+                    <td colspan="4">
+                        <div class="map-editor-panel" role="region" aria-labelledby="map-editor-heading-{{ $map->id }}">
+                            <div class="map-editor-head">
+                                <h3 id="map-editor-heading-{{ $map->id }}" tabindex="-1">Edit {{ $map->name }}</h3>
+                                <div class="map-editor-meta">Map ID <code class="map-id">{{ $map->id }}</code></div>
+                            </div>
+
+                            <form method="post" action="{{ route('admin.maps.update', $map) }}" class="map-settings-form" data-map-settings-form="{{ $map->id }}">
+                                @csrf
+                                @method('patch')
+                                <input type="hidden" name="_editing_map" value="{{ $map->id }}">
+                                <input type="hidden" name="q" value="{{ $search }}" data-sync-search>
+                                <input type="hidden" name="original_shop_editor_mall_id" value="{{ $map->shop_editor_mall_id ?? '' }}">
+
+                                <div class="map-settings-grid">
+                                    <div class="map-field{{ $isEditing && $errors->has('name') ? ' has-error' : '' }}">
+                                        <label for="map-name-{{ $map->id }}">Map name</label>
+                                        <input
+                                            type="text"
+                                            id="map-name-{{ $map->id }}"
+                                            name="name"
+                                            value="{{ $nameValue }}"
+                                            data-saved-value="{{ $map->name }}"
+                                            maxlength="120"
+                                            required
+                                            @if ($isEditing && $errors->has('name')) aria-invalid="true" aria-describedby="map-name-error-{{ $map->id }}" @endif
+                                        >
+                                        @if ($isEditing && $errors->has('name'))
+                                            <p class="field-error" id="map-name-error-{{ $map->id }}" role="alert">{{ $errors->first('name') }}</p>
+                                        @endif
+                                    </div>
+
+                                    <div class="map-field{{ $isEditing && $errors->has('mall_ref') ? ' has-error' : '' }}">
+                                        <label for="map-mall-{{ $map->id }}">Mall slug</label>
+                                        <input
+                                            type="text"
+                                            id="map-mall-{{ $map->id }}"
+                                            name="mall_ref"
+                                            value="{{ $mallRefValue }}"
+                                            data-saved-value="{{ $map->mall_ref ?? '' }}"
+                                            maxlength="100"
+                                            list="mall-refs"
+                                            aria-describedby="map-mall-hint-{{ $map->id }}{{ $isEditing && $errors->has('mall_ref') ? ' map-mall-error-'.$map->id : '' }}"
+                                            @if ($isEditing && $errors->has('mall_ref')) aria-invalid="true" @endif
+                                        >
+                                        <p class="field-hint" id="map-mall-hint-{{ $map->id }}">Public Smart Mall slug used to find the published map, for example <code>niagara-city-mall</code>. Leave blank for no mall.</p>
+                                        @if ($isEditing && $errors->has('mall_ref'))
+                                            <p class="field-error" id="map-mall-error-{{ $map->id }}" role="alert">{{ $errors->first('mall_ref') }}</p>
+                                        @endif
+                                    </div>
+
+                                    <div class="map-field{{ $isEditing && $errors->has('timezone') ? ' has-error' : '' }}">
+                                        <label for="map-timezone-{{ $map->id }}">Time zone</label>
+                                        <input
+                                            type="text"
+                                            id="map-timezone-{{ $map->id }}"
+                                            name="timezone"
+                                            value="{{ $timezoneValue }}"
+                                            data-saved-value="{{ $map->timezone ?? '' }}"
+                                            maxlength="64"
+                                            placeholder="{{ $defaultTimezone }} (default)"
+                                            list="timezones"
+                                            aria-describedby="map-timezone-hint-{{ $map->id }}{{ $isEditing && $errors->has('timezone') ? ' map-timezone-error-'.$map->id : '' }}"
+                                            @if ($isEditing && $errors->has('timezone')) aria-invalid="true" @endif
+                                        >
+                                        <p class="field-hint" id="map-timezone-hint-{{ $map->id }}">
+                                            @if ($map->timezone === null)
+                                                Inheriting service default (<code>{{ $defaultTimezone }} (default)</code>). Leave blank to keep inheriting it.
+                                            @else
+                                                Explicitly set to <code>{{ $map->timezone }}</code>. Leave blank to inherit the service default (<code>{{ $defaultTimezone }}</code>).
+                                            @endif
+                                            @if ($map->mall_ref !== null)
+                                                Applies to every map of mall <code>{{ $map->mall_ref }}</code>.
+                                            @endif
+                                        </p>
+                                        @if ($isEditing && $errors->has('timezone'))
+                                            <p class="field-error" id="map-timezone-error-{{ $map->id }}" role="alert">{{ $errors->first('timezone') }}</p>
+                                        @endif
+                                    </div>
+
+                                    <div class="map-field{{ $isEditing && $errors->has('shop_editor_mall_id') ? ' has-error' : '' }}">
+                                        <label for="map-shop-editor-{{ $map->id }}">Shop editor mall ID</label>
+                                        <input
+                                            type="text"
+                                            id="map-shop-editor-{{ $map->id }}"
+                                            name="shop_editor_mall_id"
+                                            class="mono-input"
+                                            value="{{ $shopEditorValue }}"
+                                            data-saved-value="{{ $map->shop_editor_mall_id ?? '' }}"
+                                            maxlength="64"
+                                            list="mall-ids"
+                                            aria-describedby="map-shop-editor-hint-{{ $map->id }}{{ $isEditing && $errors->has('shop_editor_mall_id') ? ' map-shop-editor-error-'.$map->id : '' }}"
+                                            @if ($isEditing && $errors->has('shop_editor_mall_id')) aria-invalid="true" @endif
+                                        >
+                                        <p class="field-hint" id="map-shop-editor-hint-{{ $map->id }}">
+                                            Smart Mall database ID of the mall allowed to manage this map's shop list (distinct from the map ID shown above).
+                                            @if ($map->shop_editor_mall_id === null)
+                                                Currently unset: the first mall to attach a shop claims the list automatically.
+                                            @else
+                                                Shops edited by {{ implode(', ', $mallNames[$map->shop_editor_mall_id] ?? ['mall '.$map->shop_editor_mall_id]) }}; other malls view them. Handing over preserves existing shops and entrances.
+                                            @endif
+                                        </p>
+                                        @if ($isEditing && $errors->has('shop_editor_mall_id'))
+                                            <p class="field-error" id="map-shop-editor-error-{{ $map->id }}" role="alert">{{ $errors->first('shop_editor_mall_id') }}</p>
+                                        @endif
+                                    </div>
+                                </div>
+
+                                <div class="map-settings-actions">
+                                    <button type="submit" class="primary">Save changes</button>
+                                    <button type="button" data-map-edit-cancel="{{ $map->id }}">Cancel</button>
+                                </div>
+                            </form>
+
+                            <div class="map-secondary-actions" aria-label="More actions for {{ $map->name }}">
+                                <div class="map-secondary-links">
+                                    <a class="button" href="{{ route('admin.maps.qr-codes', $map) }}">QR codes</a>
+                                    <a class="button" href="{{ route('admin.maps.closures', $map) }}">Closures</a>
+                                </div>
+                                <div class="map-lifecycle-actions">
+                                    <form method="post" action="{{ route('admin.maps.status', $map) }}" class="inline"
+                                        @if ($replaces[$map->id]) data-confirm="Publish {{ $map->name }} for mall {{ $map->mall_ref }}? {{ $replaces[$map->id] }} goes back to draft." @endif>
+                                        @csrf @method('patch')
+                                        <input type="hidden" name="q" value="{{ $search }}" data-sync-search>
+                                        <input type="hidden" name="status" value="{{ $map->isPublished() ? 'draft' : 'published' }}">
+                                        <button type="submit">{{ $map->isPublished() ? 'Unpublish' : 'Publish' }}</button>
+                                    </form>
+                                    <form method="post" action="{{ route('admin.maps.destroy', $map) }}" class="inline" data-confirm="Delete {{ $map->name }} and all its signs, advertisements, points and paths?">
+                                        @csrf @method('delete')
+                                        <input type="hidden" name="q" value="{{ $search }}" data-sync-search>
+                                        <button class="danger" type="submit">Delete</button>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
                     </td>
                 </tr>
             @endforeach

@@ -4,6 +4,10 @@
 
 Shops, facilities, and ads and signs are kept in the Smart Mall app and placed in the map service's 3D editor; a mall works before it has a map. Plan, findings, field ownership, API design, slices, checklist and verification log: [MAP_CONTENT_REGISTRATION_PROGRESS.md](MAP_CONTENT_REGISTRATION_PROGRESS.md). Branch `feature/ISM-197-map-content-registration`.
 
+## 2026-12-04: mobile WebXR implementation handoff
+
+Added [WEBXR_MOBILE_PIPELINE.md](WEBXR_MOBILE_PIPELINE.md) as the implementation and deployment handoff for the Android Chrome live-camera route flow. It covers ownership, service/API and HTTPS wiring, map and QR prerequisites, route delivery, WebXR capability and permission checks, 3D floor loading, QR anchoring, tracking, multi-floor relocalization, recovery and acceptance checks. Linked from the documentation entry point and MapsNavigation module. Documentation only; no application behavior changed.
+
 ## 2026-10-06: folder architecture
 
 Laravel exists at the project root. Thirteen `app/Modules` directories and the requested `app/Core` folders were created and verified during the earlier folder-only task. Module READMEs are placeholders. This does not establish implemented business functionality, registered module routes or providers.
@@ -588,3 +592,10 @@ After the ISM-192 and ISM-191 merges the visitor map was hard to use. At desktop
 ## 2026-12-04 · AccountsAccess overview layout
 
 The customer account page aligns profile details with a dedicated **Edit profile** action and groups links under **Shopping**, **Account settings**, and **Mall services**. At phone widths the cards stack and profile values can wrap. The account controller tests passed (43 tests). A signed-in Edge check at widths from 320 to 1440 CSS pixels confirmed the layout, link count, and profile link destination. Manual check 02 covers the customer workflow.
+
+## 2026-12-07 · End-to-end visitor map workflow from raw GLB to 2D/3D, routes, and Android WebXR AR
+
+- **Per-floor 2D plans on raw GLB import (`GlbPlanRenderer`, `GlbImporter`):** Every raw `.glb` upload now renders one ceiling-free top-down 2D plan PNG per detected floor (`floors/{CODE}_plan.png`) using the shared `ism-mall-local-v1` `plan_transform` (floor polygons in `#F4F1EA`, horizontal wall slices below the upper-floor cut in `#3A3F47`, downward-facing ceilings omitted). Benchmark on the 21.4 MB, 333,965-triangle `Lsh45` scan: 0.27 s detection + 0.59 s 2D plan rendering for both `G` and `F1`, 84 MB peak memory. Authored Blender packages retain their own declared floors and plans unchanged.
+- **Multi-floor connectors in the map editor (`add_connector`):** Added `add_connector` (`stairs`, `elevator`, `escalator`) to `MapGraphEdit`, `MapEditService`, `GraphController`, `end-points.blade.php`, and the 3D editor (`viewer.js`), enabling administrators to link landing nodes on two different floors with undo and rebuild persistence while keeping `connect` strictly same-floor.
+- **Visitor 2D/3D/route/AR continuity (`embed.js`, `EmbedService`, `MallMapController`, `ar.js`, `CodeScanner`):** Added clear unavailable-directions messaging on zero-walkway maps while keeping 2D/3D floor switching and zoom active; restricted **View in AR** to active, matching computed routes; added `shop:` and `facility-id:` support across `MallMapController`, `EmbedService::assertPlaceSyntax()`, and `ar.js::placeLabel()`; added explicit camera-permission-denied guidance, `pagehide` XR session release, and `CodeScanner.dispose()`.
+- **Checks:** `map-service` PHPUnit (`GlbPlanRendererTest`, `GlbStoreyImportTest`, `MultiFloorWorkflowTest`, `GraphEditTest`, `EmbedTest`, `ArDirectionsTest`, `FloorEditTest`), `map-service` Node/Chromium tests (`visitor-map.test.mjs`, `ar.test.mjs`), Smart Mall `MallMapPageTest`, and `DOCS/maintenance/validate_docs.py` verified; manual guide [57](../guide/TestByYourself/57_visitor_map_glb_to_android_ar.md) added. Real Android ARCore hardware alignment/drift checks remain pending on-site device testing (`adb devices` check recorded in final handoff).

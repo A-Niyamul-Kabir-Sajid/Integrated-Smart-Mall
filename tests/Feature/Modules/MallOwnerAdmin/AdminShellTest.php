@@ -12,6 +12,7 @@ use App\Modules\MallOwnerAdmin\Services\WorkOrderService;
 use App\Modules\MallShopDirectory\Models\Floor;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\ParkingFacilities\Models\ParkingZone;
+use App\Modules\SharedPlatform\Notifications\SystemNotice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -93,5 +94,36 @@ class AdminShellTest extends TestCase
     {
         $this->get(route('mall-admin.floors.index', $this->mall))->assertRedirect(route('login'));
         $this->actingAs(User::factory()->create())->get(route('mall-admin.floors.index', $this->mall))->assertForbidden();
+    }
+
+    public function test_the_header_notification_bell_renders_a_dropdown_with_waiting_items_and_recent_notices(): void
+    {
+        $emptyPage = $this->actingAs($this->admin)->get(route('mall-admin.floors.index', $this->mall))->assertOk();
+        $emptyPage->assertSee('data-notification-dropdown', false)
+            ->assertSee('All caught up')
+            ->assertSee('Nothing needs your attention right now.')
+            ->assertSee('href="'.route('mall-admin.dashboard', $this->mall).'#attention"', false);
+
+        $customer = User::factory()->create();
+        app(ComplaintService::class)->file($customer, $this->mall, null, [
+            'category' => 'noise',
+            'subject' => 'Loud music',
+            'description' => 'The music near the atrium is far too loud.',
+        ]);
+        $this->admin->notifyNow(new SystemNotice(
+            title: 'Map sync ready',
+            body: 'New mall hours have been published.',
+            actionUrl: route('mall-admin.floors.index', $this->mall),
+        ));
+
+        $activePage = $this->actingAs($this->admin)->get(route('mall-admin.floors.index', $this->mall))->assertOk();
+        $activePage->assertSee('data-notification-dropdown', false)
+            ->assertSee('3 waiting')
+            ->assertSee('Waiting for review')
+            ->assertSee('Recent notices')
+            ->assertSee('Loud music')
+            ->assertSee('Map sync ready')
+            ->assertSee('New mall hours have been published.')
+            ->assertSee('View all on overview');
     }
 }

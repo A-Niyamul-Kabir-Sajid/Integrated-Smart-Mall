@@ -30,7 +30,7 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>:
 ### Create the data this file needs
 
 1. As O open `CAFE_WS`/maintenance. Title `Leaking tap`, category `Plumbing`, priority `Urgent`, details `The tap in the back room leaks.`, **Send to the mall**. Note the number `MNT-XXXXXXXX`.
-2. For the moderation step: follow step 1 of [12_report_and_moderation.md](12_report_and_moderation.md) so that one review has an open report; if you skip this, step 6 shows `Reported reviews 0` and nothing to moderate.
+2. For the moderation step: follow step 1 of [12_report_and_moderation.md](12_report_and_moderation.md) so that one more review has an open report. The demo data already holds two reported reviews (a Fresh Mart review with two reports and a Gadget Hub product review), so step 6 is never empty.
 
 ## Steps
 
@@ -38,7 +38,7 @@ Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>:
 
 1. Sign in as M and open `ADMIN`.
 
-**Expect:** the `Waiting for you` section lists `Shop applications`, `Maintenance requests` (1), `Complaints`, `Open work orders` and `Reported reviews`, each with a count and a link.
+**Expect:** the `Waiting for you` section lists `Shop applications` (4), `Maintenance requests` (6: five from the demo data and `Leaking tap`), `Complaints`, `Open work orders` (6) and `Reported reviews`, each with a count and a link. The demo data's requests and work orders (such as `Sink drain blocked behind the counter` and `Ground floor washroom tap leaking`) stay as they are; this file works only on `Leaking tap` and the work orders it creates.
 
 ### 2. The mall side of a request (M)
 

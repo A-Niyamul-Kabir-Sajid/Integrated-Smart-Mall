@@ -44,6 +44,7 @@ class ApiKeyIssuer
                 'mall_id' => $mallId,
                 'prefix' => substr($plain, 0, 12),
                 'key_hash' => ApiKey::hashOf($plain),
+                'key_encrypted' => $plain,
                 'abilities' => $abilities,
                 'allowed_origins' => $origins,
                 'expires_at' => $expiresAt,
@@ -55,26 +56,110 @@ class ApiKeyIssuer
     }
 
     /**
-     * A new key with the same mall name, maps, abilities and origins as a
-     * revoked or expired key. The old key stays as it is; the new secret is
-     * shown once. Its expiry runs as long from now as the old key's did.
-     *
-     * @return array{0: ApiKey, 1: string}
+     * Re-issue a revoked or expired key in place so the previous API key works
+     * again with the same mall name, mall id, maps, abilities and origins. No
+     * new key row or secret is created. If the key had expired, its expiry runs
+     * as long from now as it originally did.
      *
      * @throws InvalidArgumentException when the key is still active
      */
-    public function reissue(ApiKey $old): array
+    public function reissue(ApiKey $key): ApiKey
     {
-        if ($old->isActive()) {
-            throw new InvalidArgumentException("“{$old->name}” is still active: revoke it first, or extend it.");
+        if ($key->isActive()) {
+            throw new InvalidArgumentException("“{$key->name}” is still active: revoke it first, or extend it.");
         }
-        $lifetime = $old->expires_at === null ? null : max(1, (int) round($old->created_at->diffInDays($old->expires_at)));
 
-        return DB::transaction(function () use ($old, $lifetime): array {
-            [$key, $plain] = $this->issue($old->name, $old->abilities, $lifetime === null ? null : now()->addDays($lifetime), $old->origins(), $old->grantedMapIds(), $old->mall_id);
-            $key->forceFill(['reissued_from_id' => $old->id])->save();
+        $expiresAt = $key->expires_at;
+        if ($key->isExpired()) {
+            $lifetime = max(1, (int) round($key->created_at->diffInDays($key->expires_at)));
+            $expiresAt = now()->addDays($lifetime);
+        }
 
-            return [$key, $plain];
+        $key->forceFill([
+            'revoked_at' => null,
+            'expires_at' => $expiresAt,
+        ])->save();
+
+        return $key;
+    }
+
+    /**
+     * Replace the secret of an existing key in place (useful for legacy
+     * hash-only keys so admins can copy a fresh 44-character secret while
+     * keeping the key's name, mall id, maps, abilities, expiry and origins).
+     */
+    public function regenerateSecret(ApiKey $key): string
+    {
+        $plain = 'ism_'.Str::random(40);
+        $key->forceFill([
+            'prefix' => substr($plain, 0, 12),
+            'key_hash' => ApiKey::hashOf($plain),
+            'key_encrypted' => $plain,
+        ])->save();
+
+        return $plain;
+    }
+
+    /**
+     * Atomically validate and update an existing key's settings in one
+     * transaction without rotating, revoking, or reactivating the key.
+     *
+     * When $mapIds is null, existing map grants are preserved (keeping a
+     * legacy "all maps" key unrestricted until maps are explicitly chosen).
+     *
+     * @param  list<string>  $abilities
+     * @param  list<string>  $allowedOrigins
+     * @param  list<string>|null  $mapIds
+     * @param  'keep'|'never'|int  $expiryChange
+     *
+     * @throws InvalidArgumentException
+     */
+    public function update(
+        ApiKey $key,
+        string $name,
+        ?string $mallId,
+        array $abilities,
+        array $allowedOrigins,
+        ?array $mapIds,
+        string|int $expiryChange = 'keep',
+    ): ApiKey {
+        $cleanName = $this->checkName($name);
+
+        if ($key->isRevoked()) {
+            $key->forceFill(['name' => $cleanName])->save();
+
+            return $key;
+        }
+
+        $cleanAbilities = $this->checkAbilities($abilities);
+        $cleanMallId = $this->checkMallId($mallId, $cleanAbilities);
+        $cleanOrigins = $this->normaliseOrigins($allowedOrigins);
+        $cleanMapIds = $mapIds === null ? null : $this->checkMaps($mapIds, required: true);
+
+        if ($expiryChange === 'keep') {
+            $expiresAt = $key->expires_at;
+        } elseif ($expiryChange === 'never') {
+            $expiresAt = null;
+        } else {
+            $from = $key->expires_at !== null && $key->expires_at->isFuture() ? $key->expires_at : now();
+            $expiresAt = $from->copy()->addDays((int) $expiryChange);
+        }
+
+        return DB::transaction(function () use ($key, $cleanName, $cleanMallId, $cleanAbilities, $cleanOrigins, $cleanMapIds, $expiresAt): ApiKey {
+            $key->forceFill([
+                'name' => $cleanName,
+                'mall_id' => $cleanMallId,
+                'abilities' => $cleanAbilities,
+                'allowed_origins' => $cleanOrigins,
+                'expires_at' => $expiresAt,
+            ])->save();
+
+            if ($cleanMapIds !== null) {
+                $key->maps()->sync($cleanMapIds);
+                $key->forgetGrants();
+            }
+
+            return $key;
         });
     }
 

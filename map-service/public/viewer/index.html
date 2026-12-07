@@ -4,6 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>ISM Map Viewer</title>
+    <link rel="icon" href="/favicon.svg?v=1" type="image/svg+xml">
+    <link rel="icon" href="/favicon.ico?v=1" sizes="any">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1">
     <style>
         * { box-sizing: border-box; }
         [hidden] { display: none !important; }
@@ -38,13 +41,30 @@
         #panel-divider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
         aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
         main { position: relative; overflow: hidden; }
-        .panel-section > summary { cursor: pointer; }
-        .panel-section > summary h2 { display: inline; }
-        .panel-section[open] > summary { margin-bottom: 8px; }
         #canvas-host, canvas { width: 100%; height: 100%; display: block; }
         h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
         h2 { font-size: 12px; margin: 0 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
-        section { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+        /* Sidebar sections: a solid card each, with a header row (icon, title, count, open/closed arrow) set apart from its body. */
+        section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 0; overflow: hidden; flex: none; }
+        .panel-section > summary { display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; list-style: none; background: var(--panel-2); user-select: none; }
+        .panel-section > summary::-webkit-details-marker { display: none; }
+        .panel-section > summary:hover { background: var(--bg); }
+        .panel-section > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+        .panel-section > summary::after { content: ""; margin-left: auto; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); flex: none; }
+        .panel-section[open] > summary::after { transform: rotate(45deg); margin-top: -4px; }
+        .panel-section[open] > summary { border-bottom: 1px solid var(--line); }
+        .panel-section > summary h2 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.3; color: var(--text); text-transform: none; letter-spacing: 0; }
+        .panel-section > summary h2 .muted { font-size: 13px; font-weight: 500; margin-left: 4px; }
+        .panel-section { padding: 0 14px; }
+        .panel-section > summary { margin: 0 -14px; }
+        .panel-section[open] > summary { margin-bottom: 12px; }
+        .panel-section[open] { padding-bottom: 14px; }
+        .sec-icon { width: 30px; height: 30px; display: grid; place-items: center; flex: none; border-radius: 8px; color: var(--sec-accent, var(--text)); background: color-mix(in srgb, var(--sec-accent, #64748b) 12%, #fff); border: 1px solid color-mix(in srgb, var(--sec-accent, #64748b) 30%, #fff); }
+        .sec-icon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+        #section-catalogue { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+        #section-catalogue button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; background: var(--panel); border: 1px solid var(--line); color: var(--text); }
+        #section-catalogue button:hover { border-color: var(--pill-accent, var(--accent)); color: var(--pill-accent, var(--accent)); }
+        #section-catalogue .sec-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--pill-accent, var(--muted)); flex: none; }
         .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
         .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
         label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
@@ -79,20 +99,20 @@
         #list li.selected { border-color: var(--accent); }
         #list .swatch { width: 14px; height: 14px; border-radius: 3px; flex: none; border: 1px solid #0006; }
         #list .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        #status { position: absolute; left: 12px; bottom: 12px; background: rgba(255, 255, 255, .9); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); pointer-events: none; max-width: calc(100% - 24px); }
-        #points, #paths, #graph-edits, #hidden-items, #qr-codes, #closures { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
-        #points li, #paths li, #graph-edits li, #hidden-items li, #qr-codes li, #closures li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 6px 8px; border-radius: 6px; background: var(--bg); cursor: pointer; }
+        #status { position: absolute; left: 12px; bottom: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); pointer-events: none; max-width: calc(100% - 24px); }
+        #points, #paths, #graph-edits, #hidden-items, #qr-codes, #closures, #shops, #facilities, #displays { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
+        #points li, #paths li, #graph-edits li, #hidden-items li, #qr-codes li, #closures li, #shops li, #facilities li, #displays li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--bg); cursor: pointer; }
         #points .key, #paths .key, #graph-edits .key, .point-new .key { font: 600 14px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--in-point); letter-spacing: .04em; user-select: all; }
-        #points li.open, #paths li.open, #graph-edits li.open, #hidden-items li.open, #qr-codes li.open, #closures li.open { outline: 2px solid var(--accent); outline-offset: -2px; }
-        #points > .edit-form, #paths > .edit-form, #graph-edits > .edit-form, #hidden-items > .edit-form, #qr-codes > .edit-form, #closures > .edit-form { margin: 0 0 4px; }
-        #points:has(> .edit-form:not([hidden])), #paths:has(> .edit-form:not([hidden])), #graph-edits:has(> .edit-form:not([hidden])), #hidden-items:has(> .edit-form:not([hidden])), #qr-codes:has(> .edit-form:not([hidden])), #closures:has(> .edit-form:not([hidden])) { max-height: 70vh; }
-        #points .actions, #paths .actions, #graph-edits .actions, #hidden-items .actions, #qr-codes .actions, #closures .actions { grid-row: span 2; display: flex; gap: 4px; align-items: center; }
-        #points .actions button, #paths .actions button, #graph-edits .actions button, #hidden-items .actions button, #qr-codes .actions button, #closures .actions button { padding: 3px 7px; font-size: 12px; }
+        #points li.open, #paths li.open, #graph-edits li.open, #hidden-items li.open, #qr-codes li.open, #closures li.open, #shops li.open, #facilities li.open, #displays li.open { outline: 2px solid var(--accent); outline-offset: -2px; }
+        #points > .edit-form, #paths > .edit-form, #graph-edits > .edit-form, #hidden-items > .edit-form, #qr-codes > .edit-form, #closures > .edit-form, #shops > .edit-form, #facilities > .edit-form, #displays > .edit-form { margin: 0 0 4px; }
+        #points:has(> .edit-form:not([hidden])), #paths:has(> .edit-form:not([hidden])), #graph-edits:has(> .edit-form:not([hidden])), #hidden-items:has(> .edit-form:not([hidden])), #qr-codes:has(> .edit-form:not([hidden])), #closures:has(> .edit-form:not([hidden])), #shops:has(> .edit-form:not([hidden])), #facilities:has(> .edit-form:not([hidden])), #displays:has(> .edit-form:not([hidden])) { max-height: 70vh; }
+        #points .actions, #paths .actions, #graph-edits .actions, #hidden-items .actions, #qr-codes .actions, #closures .actions, #shops .actions, #facilities .actions, #displays .actions { grid-row: span 2; display: flex; gap: 4px; align-items: center; }
+        #points .actions button, #paths .actions button, #graph-edits .actions button, #hidden-items .actions button, #qr-codes .actions button, #closures .actions button, #shops .actions button, #facilities .actions button, #displays .actions button { padding: 4px 10px; font-size: 12px; border-radius: 999px; }
         .actions a.small { padding: 3px 7px; font-size: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); text-decoration: none; white-space: nowrap; }
         .actions a.small:hover { border-color: var(--accent); }
         .list-note { margin: 8px 0 0; }
         .warn { color: var(--warn); }
-        #view-gizmo { position: absolute; right: 12px; bottom: 12px; z-index: 4; width: 200px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 9px; background: rgba(255, 255, 255, .94); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 18px rgba(15, 23, 42, .12); }
+        #view-gizmo { position: absolute; right: 12px; bottom: 12px; z-index: 4; width: 200px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 9px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 6px rgba(15, 23, 42, .08); }
         #gizmo-globe { width: 120px; height: 120px; cursor: grab; touch-action: none; border-radius: 50%; }
         #gizmo-globe:active { cursor: grabbing; }
         #gizmo-globe:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -117,7 +137,7 @@
         .edit-form [hidden] { display: none; }
         .edit-error { background: var(--in-red-soft); border: 1px solid var(--line); color: var(--danger); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
         .point-new { display: flex; flex-direction: column; gap: 2px; }
-        h3.sub { font-size: 12px; margin: 10px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
+        h3.sub { font-size: 13px; margin: 14px 0 6px; color: var(--text); font-weight: 650; padding-top: 10px; border-top: 1px solid var(--line); }
         .point-new { border: 1px dashed #d946ef; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
         .point-new .key { font-size: 20px; display: block; margin: 2px 0; }
         #map-controls { position: absolute; inset: 12px 12px auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; pointer-events: none; }
@@ -142,7 +162,7 @@
         }
     </style>
     <meta name="color-scheme" content="light">
-    <link rel="stylesheet" href="../theme/indoor.css?v=5">
+    <link rel="stylesheet" href="../theme/indoor.css?v=11">
     <script>
         if (location.protocol === 'file:') {
             document.addEventListener('DOMContentLoaded', () => {
@@ -174,11 +194,12 @@
                 <a id="home-link" class="home-link"><span class="brand-mark"><svg class="icon" aria-hidden="true" focusable="false"><use href="../theme/icons.svg?v=1#pin"></use></svg></span>ISM Map Viewer</a>
             </h1>
             <div class="muted" id="package-name">No map package loaded</div>
+            <nav id="section-catalogue" aria-label="Jump to section" hidden></nav>
         </div>
 
-        <section id="authoring-tools">
+        <section id="authoring-tools" style="--sec-accent:#2563eb" data-section-label="Add in 3D">
             <details class="panel-section" open>
-                <summary><h2>Add in 3D</h2></summary>
+                <summary><span class="sec-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><h2>Add in 3D</h2></summary>
                 <div class="row">
                     <button id="add-sign">＋ Shop sign</button>
                     <button id="add-ad">＋ Advertisement</button>
@@ -193,9 +214,9 @@
             </details>
         </section>
 
-        <section>
+        <section id="package-section" style="--sec-accent:#64748b" data-section-label="Package">
             <details class="panel-section" open>
-                <summary><h2 id="stats-title">Map package</h2></summary>
+                <summary><span class="sec-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></span><h2 id="stats-title">Map package</h2></summary>
                 <div class="row">
                     <button id="open-folder" class="primary">Open package folder…</button>
                     <input id="folder-input" type="file" webkitdirectory multiple hidden>
@@ -204,12 +225,24 @@
             </details>
         </section>
 
-        <section>
+        <section id="view-section" style="--sec-accent:#0284c7" data-section-label="View">
             <details class="panel-section" open>
-                <summary><h2>View</h2></summary>
+                <summary><span class="sec-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><h2>View</h2></summary>
                 <label>Floor
                     <select id="floor-select"></select>
                 </label>
+                <details id="floor-details" style="margin-top:8px" hidden>
+                    <summary>Floor details <span id="floor-details-code" class="muted"></span></summary>
+                    <p id="floor-details-lock" class="muted" style="margin:6px 0" hidden>This map is published: only the name can change. Unpublish it on the Maps page to change the code or height.</p>
+                    <div style="display:flex; flex-direction:column; gap:6px; margin-top:6px">
+                        <label>Code <input type="text" id="floor-code" maxlength="20" autocomplete="off" spellcheck="false" title="1 to 20 letters, digits or hyphens, such as B1, G or F1. Use the codes the Smart Mall app uses."></label>
+                        <label>Name <input type="text" id="floor-name" maxlength="60" autocomplete="off"></label>
+                        <label>Height of the walking surface (m) <input type="text" id="floor-height" inputmode="decimal" autocomplete="off"></label>
+                    </div>
+                    <p id="floor-effect" class="muted" style="margin:6px 0" hidden></p>
+                    <div id="floor-error" class="edit-error" style="margin:6px 0" hidden></div>
+                    <button id="floor-save" type="button" class="primary" style="margin-top:6px">Save floor</button>
+                </details>
                 <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px">
                     <label class="check"><input type="checkbox" id="show-graph" checked> Navigation graph</label>
                     <label class="check"><input type="checkbox" id="show-points" checked> Points</label>
@@ -226,14 +259,21 @@
                         <option value="none">None</option>
                     </select>
                 </label>
+                <div id="visitor-unlinked-block" style="margin-top:10px; padding-top:10px; border-top:1px solid var(--line)" hidden>
+                    <label class="check">
+                        <input type="checkbox" id="hide-unlinked-items">
+                        <span>Hide map-only items not in Smart Mall from visitors</span>
+                    </label>
+                    <p class="muted" id="hide-unlinked-note" style="margin:4px 0 0">Hides map-only facilities, unlinked shop signs, and unlinked shop entrances from visitors. Advertisements are never auto-hidden — hide individual advertisements manually if needed.</p>
+                </div>
             </details>
         </section>
 
 
 
-        <section id="edits-section" hidden>
+        <section id="edits-section" style="--sec-accent:#4f46e5" data-section-label="Points & graph" hidden>
             <details class="panel-section" open>
-                <summary><h2>Map points and edits</h2></summary>
+                <summary><span class="sec-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6h7M7.8 7.8l8.4 8.4M18 8.5v7"/></svg></span><h2>Map points and edits</h2></summary>
                 <p class="muted" style="margin:0 0 8px"><b>All</b> lists every point on the map, from the scan or added here. <b>Recently edited</b> and <b>Previously edited</b> list what an administrator added or changed, in the last 24 hours or before.</p>
                 <div id="edit-error" class="edit-error" hidden></div>
                 <div id="edit-form" class="edit-form" hidden></div>
@@ -257,10 +297,11 @@
             </details>
         </section>
 
-        <section id="editor" hidden>
+        <section id="editor" style="--sec-accent:#0f766e" hidden>
             <details class="panel-section" open>
-                <summary><h2>Selected</h2></summary>
+                <summary><span class="sec-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span><h2>Selected</h2></summary>
                 <div style="display:flex; flex-direction:column; gap:8px">
+                    <p id="f-display-note" class="muted" style="margin:0" hidden></p>
                     <div class="grid2">
                         <label>Kind
                             <select id="f-kind">
@@ -277,7 +318,19 @@
                     </div>
                     <label>Text <input type="text" id="f-text" maxlength="60"></label>
                     <label>Second line <input type="text" id="f-subtitle" maxlength="80"></label>
-                    <label>Shop unit code (optional) <input type="text" id="f-unit" maxlength="40" placeholder="e.g. G-101"></label>
+                    <div id="f-shop-block" class="shop-selector">
+                        <label for="f-shop-select">Shop / unit code (optional)</label>
+                        <input type="search" id="f-shop-search" placeholder="Search shops by name or unit code" aria-label="Search mall shops by name or unit code" autocomplete="off" hidden>
+                        <select id="f-shop-select" aria-describedby="f-shop-note f-shop-status"></select>
+                        <div id="f-new-unit-block" class="shop-selector" hidden>
+                            <label for="f-new-unit">New shop unit code</label>
+                            <input type="text" id="f-new-unit" maxlength="40" placeholder="e.g. F1-205" autocomplete="off" aria-describedby="f-shop-problem">
+                            <div id="f-shop-problem" class="warn" role="alert" hidden></div>
+                        </div>
+                        <div id="f-shop-note" class="muted" hidden></div>
+                        <div id="f-shop-status" class="muted" hidden></div>
+                    </div>
+                    <label id="f-unit-block" hidden>Shop unit code (optional) <input type="text" id="f-unit" maxlength="40" placeholder="e.g. G-101"></label>
                     <div id="f-node-block" class="node-tie" hidden>
                         <label>Tied to node <span id="v-node" class="muted"></span><select id="f-node" aria-describedby="v-node"></select></label>
                         <div class="row"><button id="go-node" type="button">Go to node</button></div>
@@ -310,9 +363,9 @@
             </details>
         </section>
 
-        <section>
+        <section id="signs-section" style="--sec-accent:#0d9488" data-section-label="Signs & ads">
             <details class="panel-section" open>
-                <summary><h2>Signs and advertisements <span id="count" class="muted"></span></h2></summary>
+                <summary><span class="sec-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M5 6h12l3 3-3 3H5z"/></svg></span><h2>Signs and advertisements <span id="count" class="muted"></span></h2></summary>
                 <div class="edit-filter">
                     <input id="sign-search" type="search" placeholder="Search text, unit, node, floor…" aria-label="Search signs and advertisements" autocomplete="off">
                     <div class="row">
@@ -339,9 +392,9 @@
             </details>
         </section>
 
-        <section id="qr-section" hidden>
+        <section id="qr-section" style="--sec-accent:#0891b2" data-section-label="QR codes" hidden>
             <details class="panel-section" open>
-                <summary><h2>QR codes <span id="qr-count" class="muted"></span></h2></summary>
+                <summary><span class="sec-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/></svg></span><h2>QR codes <span id="qr-count" class="muted"></span></h2></summary>
                 <div id="qr-error" class="edit-error" hidden></div>
                 <div class="edit-filter">
                     <input id="qr-search" type="search" placeholder="Search code, place, floor…" aria-label="Search QR codes" autocomplete="off">
@@ -351,9 +404,9 @@
             </details>
         </section>
 
-        <section id="closures-section" hidden>
+        <section id="closures-section" style="--sec-accent:#dc2626" data-section-label="Closures" hidden>
             <details class="panel-section" open>
-                <summary><h2>Closures <span id="closures-count" class="muted"></span></h2></summary>
+                <summary><span class="sec-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7 12h10"/></svg></span><h2>Closures <span id="closures-count" class="muted"></span></h2></summary>
                 <p class="muted" style="margin:0 0 8px">Close a walkway, lift or escalator for a while: routes go around it at once. Reopen it when it is clear.</p>
                 <div id="closure-error" class="edit-error" hidden></div>
                 <div class="edit-filter">
@@ -365,15 +418,42 @@
             </details>
         </section>
 
-        <section id="facilities-section" hidden>
+        <section id="shops-section" style="--sec-accent:#059669" data-section-label="Mall shops" hidden>
             <details class="panel-section" open>
-                <summary><h2>Mall facilities <span id="facilities-count" class="muted"></span></h2></summary>
+                <summary><span class="sec-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9h16M10 20v-6h4v6"/></svg></span><h2>Mall shops <span id="shops-count" class="muted"></span></h2></summary>
+                <p class="muted" style="margin:0 0 8px">Shops synced from the Smart Mall app and shop entrances placed on this map. Assign a shop to a door by clicking a shop entrance node and choosing it under <b>Shop</b>.</p>
+                <div id="shop-error" class="edit-error" hidden></div>
+                <div class="edit-filter">
+                    <input id="shop-search" type="search" placeholder="Search shop name, unit code, node, floor…" aria-label="Search mall shops" autocomplete="off">
+                    <div id="shop-filter" class="edit-category" role="group" aria-label="Filter mall shops"></div>
+                </div>
+                <ul id="shops"></ul>
+            </details>
+        </section>
+
+        <section id="facilities-section" style="--sec-accent:#d97706" data-section-label="Mall facilities" hidden>
+            <details class="panel-section" open>
+                <summary><span class="sec-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></span><h2>Mall facilities <span id="facilities-count" class="muted"></span></h2></summary>
                 <p class="muted" style="margin:0 0 8px">Toilets, prayer rooms and other facilities the Smart Mall app keeps. Place one by opening a node on its floor and choosing it under <b>Facility</b>. Its name, type, floor and status come from the Smart Mall app.</p>
                 <div id="facility-error" class="edit-error" hidden></div>
                 <div class="edit-filter">
                     <input id="facility-search" type="search" placeholder="Search name, type, floor, placed…" aria-label="Search facilities" autocomplete="off">
+                    <div id="facility-filter" class="edit-category" role="group" aria-label="Filter mall facilities"></div>
                 </div>
                 <ul id="facilities"></ul>
+            </details>
+        </section>
+
+        <section id="displays-section" style="--sec-accent:#7c3aed" data-section-label="Mall ads & signs" hidden>
+            <details class="panel-section" open>
+                <summary><span class="sec-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l7 4V6l-7 4z"/><path d="M17.5 9a4 4 0 010 6"/></svg></span><h2>Mall ads and signs <span id="displays-count" class="muted"></span></h2></summary>
+                <p class="muted" style="margin:0 0 8px">Ads and signs the Smart Mall app keeps. Choose one that is not placed, then click a wall or the floor. Its text, picture, hours and hidden state come from the Smart Mall app; you set where it stands, its size and colours. Delete it in <b>Selected</b> to unplace it.</p>
+                <div id="display-error" class="edit-error" hidden></div>
+                <div class="edit-filter">
+                    <input id="display-search" type="search" placeholder="Search text, kind, placed…" aria-label="Search mall ads and signs" autocomplete="off">
+                    <div id="display-filter" class="edit-category" role="group" aria-label="Filter mall ads and signs"></div>
+                </div>
+                <ul id="displays"></ul>
             </details>
         </section>
     </aside>
@@ -405,6 +485,6 @@
     </main>
 </div>
 <script src="./sidebar.js?v=1"></script>
-<script type="module" src="./viewer.js?v=13"></script>
+<script type="module" src="./viewer.js?v=25"></script>
 </body>
 </html>

@@ -222,6 +222,7 @@ class MallMapPageTest extends TestCase
         $shop = Shop::factory()->create(['mall_id' => $this->mall->getKey(), 'name' => 'Gadget Hub', 'description' => 'Phones and chargers.']);
         ShopUnit::factory()->create(['shop_id' => $shop->getKey(), 'floor_id' => $ground->getKey(), 'unit_code' => 'G-201']);
         Facility::factory()->create(['floor_id' => $ground->getKey(), 'name' => 'Washroom', 'facility_type' => 'toilet']);
+        Facility::factory()->create(['floor_id' => $ground->getKey(), 'name' => 'Drinking Water Point', 'facility_type' => 'other']);
         ParkingZone::factory()->count(2)->create(['floor_id' => $basement->getKey(), 'capacity' => 70]);
 
         return $shop;
@@ -241,8 +242,12 @@ class MallMapPageTest extends TestCase
             ->assertSee('data-floor="B1" aria-pressed="false"', false)
             ->assertSee('data-floor-missing hidden', false)
             ->assertSee("type === 'ism-map:ready'", false)
-            ->assertSeeInOrder(['Facilities', 'Washrooms', 'Parking', '2 zones · 140 spaces'])
-            ->assertSee(e(route('maps.show', ['publicMall' => 'demo-mall', 'to' => 'facility-type:toilet'])), false);
+            ->assertSeeInOrder(['Facilities', 'Washrooms'])
+            ->assertSee(e(route('maps.show', ['publicMall' => 'demo-mall', 'to' => 'facility-type:toilet'])), false)
+            // Parking is no map tile (it is on the facilities page), and "other" facilities are no "nearest" destination.
+            ->assertDontSee(route('facilities.index', ['publicMall' => 'demo-mall']).'#parking', false)
+            ->assertDontSee('Other facilities')
+            ->assertDontSee('facility-type%3Aother', false);
     }
 
     public function test_find_on_the_map_lists_matching_shops_and_facilities_that_keep_the_scanned_start(): void
@@ -294,5 +299,21 @@ class MallMapPageTest extends TestCase
                 'Basement Parking',
             ], false)
             ->assertDontSee('href="'.route('shops.index', ['publicMall' => 'demo-mall', 'floor' => 'F2']).'"', false);
+    }
+
+    public function test_shop_and_facility_id_destinations_are_passed_to_the_embed_link(): void
+    {
+        $this->fakeEmbed();
+
+        $this->get(route('maps.show', ['publicMall' => 'demo-mall', 'to' => 'shop:01a24c63-shop']))
+            ->assertOk()
+            ->assertDontSee('That place is not on the map.');
+        Http::assertSent(fn (Request $request): bool => $request['to'] === ['shop:01a24c63-shop']);
+
+        $this->fakeEmbed();
+        $this->get(route('maps.show', ['publicMall' => 'demo-mall', 'to' => 'facility-id:01a24c63-fac']))
+            ->assertOk()
+            ->assertDontSee('That place is not on the map.');
+        Http::assertSent(fn (Request $request): bool => $request['to'] === ['facility-id:01a24c63-fac']);
     }
 }

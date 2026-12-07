@@ -42,7 +42,7 @@ class DemoKnowledgeSeederTest extends TestCase
         $this->assertSame([DemoEvaluationSet::RULES, DemoEvaluationSet::HANDBOOK, DemoEvaluationSet::FAQ], $written->pluck('title')->all());
         $this->assertSame(['public', 'mall_admin', 'public'], $written->map(fn (KnowledgeDocument $document): string => $document->access_scope->value)->all());
         $this->assertSame(1, KnowledgeDocument::query()->where('source_locator', 'system:floors')->count());
-        $this->assertSame(13, KnowledgeDocument::query()->where('source_kind', 'shop_profile')->count(), 'One profile per listed shop; the draft shop has none.');
+        $this->assertSame(16, KnowledgeDocument::query()->where('source_kind', 'shop_profile')->count(), 'One profile per listed shop.');
         $this->assertGreaterThan(20, KnowledgeDocument::query()->where('source_kind', 'product_listing')->count());
         $this->assertSame(0, KnowledgeDocument::query()->systemManaged()->where('access_scope', '!=', 'public')->count());
     }

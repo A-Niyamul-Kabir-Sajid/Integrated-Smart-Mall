@@ -29,6 +29,8 @@
     <a href="#ar">AR directions</a>
     <a href="#closures">Closures</a>
     <a href="#shops">Shops (shops:sync)</a>
+    <a href="#facilities">Facilities (facilities:sync)</a>
+    <a href="#displays">Ads and signs (displays:sync)</a>
     <a href="#errors">Errors and limits</a>
     <a href="#frame">Coordinates</a>
 </nav>
@@ -56,10 +58,12 @@
 <x-scroll-table label="API endpoints">
     <thead><tr><th>Request</th><th>Ability</th><th>Answer</th></tr></thead>
     <tbody>
+        <tr><td><span class="method">GET</span><code>/key</code></td><td>any active key</td><td>The calling key's own metadata (<code>prefix</code>, <code>name</code>, <code>mall_id</code>, <code>abilities</code>, <code>allowed_origins</code>, <code>expires_at</code>, map scope and editable-map count); with <code>?mall_ref=&lt;slug&gt;</code>, visitor-map readiness for maps this key may access</td></tr>
         <tr><td><span class="method">GET</span><code>/malls/{mall}</code></td><td><code>maps:read</code></td><td>The mall's published map (<code>id</code>, <code>name</code>, <code>floor_codes</code>, <code>stats</code>) and its <code>places</code>: floors, units, facilities, facility types, end points, QR codes</td></tr>
         <tr><td><span class="method">GET POST</span><code>/malls/{mall}/routes</code></td><td><code>maps:read</code></td><td>A <a href="#routes">route</a> on the mall's published map</td></tr>
         <tr><td><span class="method">GET</span><code>/checkpoints/{slug}</code></td><td><code>maps:read</code></td><td>Where a scanned <a href="#checkpoints">QR code</a> puts the visitor</td></tr>
-        <tr><td><span class="method">POST</span><code>/embed-links</code></td><td><code>maps:read</code></td><td>A signed link for the <a href="#embed">embedded map</a> (201)</td></tr>
+        <tr><td><span class="method">POST</span><code>/embed-links</code></td><td><code>maps:read</code></td><td>A signed link for the <a href="#embed">embedded map</a> (201); accepts optional <code>hidden_floors</code> (floor codes hidden from visitors in 2D, 3D, routes and AR)</td></tr>
+        <tr><td><span class="method">POST</span><code>/viewer-links</code></td><td>mall-bound write/sync key</td><td>A short-lived signed link that opens the 3D ISM Map Viewer (<code>/viewer/index.html?map=&lt;id&gt;</code>) scoped strictly to one map this mall may configure (201)</td></tr>
         <tr><td><span class="method">GET</span><code>/maps</code></td><td><code>maps:read</code></td><td>Every published map</td></tr>
         <tr><td><span class="method">GET</span><code>/maps/{id}</code></td><td><code>maps:read</code></td><td>The whole map package with signed file links (<code>file_urls</code>, valid {{ $fileMinutes }} minutes)</td></tr>
         <tr><td><span class="method">GET</span><code>/maps/{id}/places</code></td><td><code>maps:read</code></td><td>The <a href="#places">places</a> of one map</td></tr>
@@ -76,6 +80,9 @@
         <tr><td><span class="method">GET</span><code>/maps/{map}/facilities</code></td><td><code>facilities:sync</code></td><td>The <a href="#facilities">facilities</a> listed on the map, each with <code>placement</code> (<code>placed</code>, <code>not_placed</code> or <code>moved</code>) and <code>node_code</code></td></tr>
         <tr><td><span class="method">PUT</span><code>/facilities/{facilityId}</code></td><td><code>facilities:sync</code></td><td>Register a facility: its details, listed on every map of the key that its mall edits (safe to repeat)</td></tr>
         <tr><td><span class="method">PUT DELETE</span><code>/maps/{map}/facilities/{facilityId}</code></td><td><code>facilities:sync</code></td><td>List a facility on this map explicitly (201, then 200) or take it off (204; 409 <code>still_linked</code> while it is placed)</td></tr>
+        <tr><td><span class="method">GET</span><code>/maps/{map}/displays</code></td><td><code>displays:sync</code></td><td>The <a href="#displays">ads and signs</a> listed on the map, each with <code>placement</code> (<code>placed</code> or <code>not_placed</code>) and <code>annotation_id</code></td></tr>
+        <tr><td><span class="method">PUT DELETE</span><code>/displays/{displayId}</code></td><td><code>displays:sync</code></td><td>Register an ad or sign: its content, listed on every map of the key that its mall edits (safe to repeat); or remove it from every map (204)</td></tr>
+        <tr><td><span class="method">PUT DELETE</span><code>/maps/{map}/displays/{displayId}</code></td><td><code>displays:sync</code></td><td>List an ad or sign on this map explicitly (201, then 200) or take it off (204; 409 <code>still_placed</code> while it is placed)</td></tr>
         <tr><td><span class="method">PATCH</span><code>/shops/{shopId}</code></td><td><code>shops:sync</code></td><td>New name, codes and opening schedule for every map of the key where the shop is attached</td></tr>
     </tbody>
 </x-scroll-table>
@@ -191,7 +198,7 @@ window.addEventListener('message', (event) => {
 <p><code>status</code> is <code>closed</code> or <code>open</code>; <code>both_ways</code> defaults to true. Node codes come from the map package. 422 when the two nodes are not joined by a walkway.</p>
 
 <h2 id="shops">Shops (shops:sync)</h2>
-<p>The Smart Mall app owns each shop: its stable id within its mall, its name, its codes and its opening schedule. The map service owns where the entrances are, their walkways and which entrance belongs to which shop. A key with <code>shops:sync</code> serves one mall, named by the app's stable mall id on the API keys page; it sends only that mall's shops and only on the maps given to it. One mall edits a map's shop list: the first to change it, or the one an administrator chose with <b>Set shop editor</b> on the Maps page. Every other key given the map only views the shops; the editor attaches its own shops and assigns, clears and detaches any shop of the list. It cannot move entrances, change walkways or touch signs, and <code>maps:read</code>, <code>annotations:write</code> and <code>graph:write</code> do not include it. Names and codes are never used to match a shop to a door.</p>
+<p>The Smart Mall app owns each shop: its stable id within its mall, its name, its codes and its opening schedule. The map service owns where the entrances are, their walkways and which entrance belongs to which shop. A key with <code>shops:sync</code> serves one mall, named by the app's stable mall id on the API keys page; it sends only that mall's shops and only on the maps given to it. One mall edits a map's shop list: the first to change it, or the one an administrator chose under <b>Edit</b> (Shop editor mall ID) on the Maps page. Every other key given the map only views the shops; the editor attaches its own shops and assigns, clears and detaches any shop of the list. It cannot move entrances, change walkways or touch signs, and <code>maps:read</code>, <code>annotations:write</code> and <code>graph:write</code> do not include it. Names and codes are never used to match a shop to a door.</p>
 <pre><code>PUT {{ $base }}/shops/5f1c2a77-…                   register: attach to every map the mall edits (safe to repeat)
 → {"data": {…}, "details": "created", "maps": ["60c6efd9-…"], "attached": ["60c6efd9-…"], "skipped": []}
 
@@ -225,6 +232,20 @@ DELETE {{ $base }}/maps/{map}/shops/5f1c2a77-…      detach; 409 with "entrance
     <li><b>Unlinking</b> in the editor removes only the link: the node, its walkways and facilities imported with the map stay.</li>
 </ul>
 
+<h2 id="displays">Ads and signs (displays:sync)</h2>
+<p>The Smart Mall app owns the content of each ad or sign: its stable id within its mall, its kind (<code>advertisement</code> or <code>shop_sign</code>), text (up to 60 characters), second line (up to 80), picture (a PNG, JPEG or WebP data URL under 1 MB, or <code>null</code>), <code>schedule</code> (the format of the annotations above, or <code>null</code> for always) and <code>hidden</code>. Registering lists it on every map of the key whose directory its mall edits; one detached on purpose stays off that map until it is attached there explicitly. Only an administrator in the 3D editor places it, on a wall or the floor: no key can. The key needs a mall id, and <code>displays:sync</code> is never implied by another ability.</p>
+<pre><code>PUT {{ $base }}/displays/3f0b7c1e-2a4d-4f7a-9d61-0c5e8a1b2c3d
+{"kind": "advertisement", "text": "Winter sale", "subtitle": "Level 1, all week", "picture": null,
+ "schedule": {"type": "daily", "opens": "10:00", "closes": "21:00"}, "hidden": false, "version": 1}
+→ {"data": {"display_id": "3f0b…", "placement": "not_placed", …}, "details": "created", "maps": ["60c6efd9-…"], "attached": ["60c6efd9-…"], "skipped": []}</code></pre>
+<ul>
+    <li><b>Not placed</b> means no visitor sees it: it has no annotation. The editor lists it under <b>Mall ads and signs</b>.</li>
+    <li><b>Placed</b>, it is an annotation with its <code>display_id</code>. Its content always comes from the Smart Mall app: an editor save never changes it, and a new version from the app changes what visitors see without moving it. Size, facing, height, colours and unit code stay with the editor.</li>
+    <li><b>Pictures.</b> Every update sends the whole picture; the same bytes keep the stored file, a new one replaces it and gets a new signed link, and <code>null</code> removes it.</li>
+    <li><b>Hidden</b> or outside its schedule, visitors do not see it; it keeps its place.</li>
+    <li><b>Removed</b> (<code>DELETE /displays/{displayId}</code>): it leaves every map with its placements and picture, and registering it again answers 409 <code>removed</code>.</li>
+</ul>
+
 <h2 id="errors">Errors and limits</h2>
 <x-scroll-table label="HTTP statuses">
     <thead><tr><th>Status</th><th>Means</th></tr></thead>
@@ -232,7 +253,7 @@ DELETE {{ $base }}/maps/{map}/shops/5f1c2a77-…      detach; 409 with "entrance
         <tr><td>401</td><td>No key, or a key that is unknown, revoked or expired</td></tr>
         <tr><td>403</td><td>The key lacks the ability (<code>reason: missing_ability</code>; or, for <code>shops:sync</code>, it serves no mall or its mall does not edit the map's shops); or a tampered or expired embed link</td></tr>
         <tr><td>404</td><td>Unknown or unpublished map, a map not given to the key, a mall without a published map (or whose map is not given to the key), an unknown QR code</td></tr>
-        <tr><td>409, 410</td><td>A QR code not on the current map, or retired</td></tr>
+        <tr><td>409, 410</td><td>A QR code not on the current map, or retired; detaching a shop, facility or ad or sign still assigned, linked or placed on the map (<code>still_assigned</code>, <code>still_linked</code>, <code>still_placed</code>); registering an ad or sign that was removed (<code>removed</code>)</td></tr>
         <tr><td>422</td><td>Validation failed (<code>errors</code> per field), with <code>reason</code> <code>unknown_place</code>, <code>unreachable</code>, <code>closed</code> (the destination is hidden, or closed now and hidden when closed) or <code>no_origins</code> where it applies</td></tr>
         <tr><td>429</td><td>Too many requests: {{ $perMinute }} per minute per key</td></tr>
     </tbody>

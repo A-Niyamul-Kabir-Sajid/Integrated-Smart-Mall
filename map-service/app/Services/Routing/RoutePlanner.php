@@ -24,17 +24,18 @@ class RoutePlanner
     /**
      * @param  list<string>  $stops  one or more destinations, visited in order
      * @param  'time'|'distance'  $cost
+     * @param  list<string>  $hiddenFloors  floor codes hidden from visitors
      * @return array<string, mixed>
      *
      * @throws RouteNotPossible
      */
-    public function plan(MallMap $map, string $from, array $stops, bool $stepFree = false, string $cost = 'time'): array
+    public function plan(MallMap $map, string $from, array $stops, bool $stepFree = false, string $cost = 'time', array $hiddenFloors = []): array
     {
-        $graph = RouteGraph::load($map);
-        $start = $this->places->resolve($map, $graph, $from, 'from');
+        $graph = RouteGraph::load($map, $hiddenFloors);
+        $start = $this->places->resolve($map, $graph, $from, 'from', $hiddenFloors);
         $targets = [];
         foreach (array_values($stops) as $index => $stop) {
-            $targets[] = $this->places->resolve($map, $graph, $stop, count($stops) === 1 ? 'to' : "to.{$index}");
+            $targets[] = $this->places->resolve($map, $graph, $stop, count($stops) === 1 ? 'to' : "to.{$index}", $hiddenFloors);
         }
 
         $nodes = [];
