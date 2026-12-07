@@ -77,23 +77,36 @@
                         @endif
                     </td>
                     <td class="actions">
-                        <a class="button" href="{{ route('admin.maps.qr-codes.show', [$map, $code]) }}">Open</a>
-                        @if ($printable)
-                            <button type="button" data-qr-action="print" title="Print this code's sign at real size">Print</button>
-                            <button type="button" data-qr-action="svg" title="Download the code as SVG, real size">SVG</button>
-                            <button type="button" data-qr-action="png" title="Download the code as PNG">PNG</button>
-                            @if ($row['placement']['state'] !== 'checked')
-                                <form method="post" action="{{ route('admin.maps.qr-codes.check', [$map, $code]) }}" class="inline">@csrf<button type="submit">Mark checked</button></form>
-                            @endif
-                        @endif
-                        @if ($checkpoint !== null)
-                            @if ($checkpoint->isActive())
-                                <form method="post" action="{{ route('admin.checkpoints.retire', $checkpoint) }}" class="inline">@csrf<button type="submit">Retire</button></form>
-                            @else
-                                <form method="post" action="{{ route('admin.checkpoints.reactivate', $checkpoint) }}" class="inline">@csrf<button type="submit">Reactivate</button></form>
-                            @endif
-                            <form method="post" action="{{ route('admin.checkpoints.replace', $checkpoint) }}" class="inline" onsubmit="return confirm('Give {{ $code }} a new address? Codes printed with the old one stop working.')">@csrf<button class="danger" type="submit">New address</button></form>
-                        @endif
+                        <div class="qr-row-actions">
+                            <a class="button" href="{{ route('admin.maps.qr-codes.show', [$map, $code]) }}">Open</a>
+                            <details class="qr-menu" data-qr-menu>
+                                <summary class="button" aria-label="More actions for {{ $code }}">Actions <span aria-hidden="true">▾</span></summary>
+                                <div class="qr-menu-list" role="menu">
+                                    @if ($printable)
+                                        <button type="button" role="menuitem" data-qr-action="print" title="Print this code's sign at real size">Print</button>
+                                        <button type="button" role="menuitem" data-qr-action="svg" title="Download the code as SVG, real size">Download SVG</button>
+                                        <button type="button" role="menuitem" data-qr-action="png" title="Download the code as PNG">Download PNG</button>
+                                        @if ($row['placement']['state'] !== 'checked')
+                                            <form method="post" action="{{ route('admin.maps.qr-codes.check', [$map, $code]) }}">@csrf<button type="submit" role="menuitem">Mark checked</button></form>
+                                        @endif
+                                        <div class="qr-menu-sep" role="separator"></div>
+                                    @endif
+                                    @if ($checkpoint !== null)
+                                        @if ($checkpoint->isActive())
+                                            <form method="post" action="{{ route('admin.checkpoints.retire', $checkpoint) }}">@csrf<button type="submit" role="menuitem">Retire</button></form>
+                                        @else
+                                            <form method="post" action="{{ route('admin.checkpoints.reactivate', $checkpoint) }}">@csrf<button type="submit" role="menuitem">Reactivate</button></form>
+                                        @endif
+                                        <form method="post" action="{{ route('admin.checkpoints.replace', $checkpoint) }}" onsubmit="return confirm('Give {{ $code }} a new address? Codes printed with the old one stop working.')">@csrf<button class="danger" type="submit" role="menuitem">New address</button></form>
+                                        <div class="qr-menu-sep" role="separator"></div>
+                                    @endif
+                                    <form method="post" action="{{ route('admin.maps.qr-codes.destroy', [$map, $code]) }}" onsubmit="return confirm('Delete QR code {{ $code }} from this map? Scanning it will stop working.')">
+                                        @csrf @method('DELETE')
+                                        <button class="danger" type="submit" role="menuitem">Delete</button>
+                                    </form>
+                                </div>
+                            </details>
+                        </div>
                     </td>
                 </tr>
             @endforeach
@@ -118,6 +131,30 @@
         document.body.classList.add('print-signs');
         window.print();
         document.body.classList.remove('print-signs');
+    });
+
+    const menus = [...document.querySelectorAll('details[data-qr-menu]')];
+    menus.forEach((menu) => {
+        menu.addEventListener('toggle', () => {
+            if (!menu.open) return;
+            menus.forEach((other) => { if (other !== menu) other.open = false; });
+        });
+        menu.querySelectorAll('[data-qr-action]').forEach((btn) => {
+            btn.addEventListener('click', () => { menu.open = false; });
+        });
+    });
+    document.addEventListener('click', (event) => {
+        menus.forEach((menu) => {
+            if (menu.open && !menu.contains(event.target)) menu.open = false;
+        });
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        menus.forEach((menu) => {
+            if (!menu.open) return;
+            menu.open = false;
+            menu.querySelector('summary')?.focus();
+        });
     });
 </script>
 @endsection

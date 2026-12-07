@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Checkpoint;
 use App\Models\MallMap;
 use App\Models\MapCheckpointAnchor;
+use App\Models\MapEndPoint;
 use App\Rules\ReadableQrBackground;
 use App\Services\Availability;
 use App\Services\CheckpointRegistry;
+use App\Services\MapEditService;
 use App\Services\NodeCatalog;
 use App\Services\PackagePresenter;
 use Illuminate\Http\JsonResponse;
@@ -16,6 +18,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use InvalidArgumentException;
@@ -31,7 +34,12 @@ use InvalidArgumentException;
  */
 class CheckpointController extends Controller
 {
-    public function __construct(private CheckpointRegistry $registry, private NodeCatalog $catalog, private Availability $availability) {}
+    public function __construct(
+        private CheckpointRegistry $registry,
+        private NodeCatalog $catalog,
+        private Availability $availability,
+        private MapEditService $edits,
+    ) {}
 
     /**
      * The QR codes placed in one map. A code gets its printed address when
@@ -193,6 +201,49 @@ class CheckpointController extends Controller
         $this->registry->replaceSlug($checkpoint);
 
         return back()->with('status', "QR code {$checkpoint->checkpoint_code} has a new address. Print it again (the old code no longer works) and mark it checked once it hangs.");
+    }
+
+    /**
+     * Permanently remove a QR code from this map (deleting its editor point or
+     * recording a forced node removal in the map's graph edits, and deleting
+     * its mall checkpoint address when no other map of that mall still uses it).
+     */
+    public function destroy(MallMap $mallMap, string $code): RedirectResponse
+    {
+        $row = $this->row($mallMap, $code);
+        $anchor = $row['anchor'];
+        $node = $anchor->node;
+        $checkpoint = $row['checkpoint'];
+
+        $point = $node->map_end_point_id !== null
+            ? MapEndPoint::query()->where('mall_map_id', $mallMap->id)->whereKey($node->map_end_point_id)->first()
+            : MapEndPoint::query()->where('mall_map_id', $mallMap->id)->where('kind', 'checkpoint')->where('checkpoint_code', $code)->first();
+
+        if ($point !== null) {
+            $this->edits->deletePoint($point);
+        } else {
+            $this->edits->createGraphEdit($mallMap, [
+                'action' => 'remove_node',
+                'node_code' => $node->node_code,
+                'force' => true,
+            ]);
+        }
+
+        if ($checkpoint !== null && $mallMap->mall_ref !== null) {
+            $usedElsewhere = DB::table('map_checkpoint_anchors as a')
+                ->join('mall_maps as m', 'm.id', '=', 'a.mall_map_id')
+                ->where('m.mall_ref', $mallMap->mall_ref)
+                ->where('a.checkpoint_code', $code)
+                ->exists();
+
+            if (! $usedElsewhere) {
+                $checkpoint->delete();
+            }
+        }
+
+        return redirect()
+            ->route('admin.maps.qr-codes', $mallMap)
+            ->with('status', "Deleted QR code {$code} from “{$mallMap->name}”.");
     }
 
     /**

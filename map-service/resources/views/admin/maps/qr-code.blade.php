@@ -84,7 +84,7 @@
 
     <div class="card no-print">
         <h2>Address</h2>
-        <p class="muted"><b>Retire</b> a code that was taken down: scanning it then says it is no longer in use. <b>New address</b> when a printed code must stop working: print it again and mark it checked once it hangs.</p>
+        <p class="muted"><b>Retire</b> a code that was taken down: scanning it then says it is no longer in use. <b>New address</b> when a printed code must stop working: print it again and mark it checked once it hangs. <b>Delete</b> removes this QR code from the map.</p>
         <div class="actions">
             @if ($checkpoint->isActive())
                 <form method="post" action="{{ route('admin.checkpoints.retire', $checkpoint) }}" class="inline">@csrf<button type="submit">Retire</button></form>
@@ -92,6 +92,15 @@
                 <form method="post" action="{{ route('admin.checkpoints.reactivate', $checkpoint) }}" class="inline">@csrf<button type="submit">Reactivate</button></form>
             @endif
             <form method="post" action="{{ route('admin.checkpoints.replace', $checkpoint) }}" class="inline" onsubmit="return confirm('Give {{ $code }} a new address? Codes printed with the old one stop working.')">@csrf<button class="danger" type="submit">New address</button></form>
+            <form method="post" action="{{ route('admin.maps.qr-codes.destroy', [$map, $code]) }}" class="inline" onsubmit="return confirm('Delete QR code {{ $code }} from this map? Scanning it will stop working.')">@csrf @method('DELETE')<button class="danger" type="submit">Delete</button></form>
+        </div>
+    </div>
+@else
+    <div class="card no-print">
+        <h2>Remove from map</h2>
+        <p class="muted">Remove this QR code from the map permanently.</p>
+        <div class="actions">
+            <form method="post" action="{{ route('admin.maps.qr-codes.destroy', [$map, $code]) }}" class="inline" onsubmit="return confirm('Delete QR code {{ $code }} from this map?')">@csrf @method('DELETE')<button class="danger" type="submit">Delete</button></form>
         </div>
     </div>
 @endif

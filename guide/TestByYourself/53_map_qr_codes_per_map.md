@@ -138,13 +138,14 @@ Invoke-RestMethod -Headers $h "$api/checkpoints/$slug" | ConvertTo-Json -Depth 5
 6. Click **Print sign at real size**. **Expect:** the print preview has **one** page: the code on light blue, **G-C02**, its name and "Printed at 100 %, the black square is 18 cm wide …". Cancel the print.
 7. Click **Use the mall's colour**. **Expect:** "QR code G-C02 prints on the mall's colour again." and the code on cream.
 
-### 5. Print and download from a row
+### 5. Print, download, and manage from the row Actions menu
 
-1. Click **All QR codes of QR mall v2** at the top. On the row `1-C02` click **Print**.
+1. Click **All QR codes of QR mall v2** at the top. Confirm each row shows only two buttons (**Open** and **Actions ▾**).
+2. On the row `1-C02`, open **Actions ▾** and click **Print**.
 
 **Expect:** a print preview of one page with only `1-C02`. Cancel. **Print signs at real size** still gives four pages, one per code.
 
-2. On the row `1-C02` click **SVG** and **PNG**. **Expect:** `qr-check53-mall-1-C02.svg` and `.png`, on cream.
+3. Open **Actions ▾** on row `1-C02` and click **Download SVG** and **Download PNG**. **Expect:** `qr-check53-mall-1-C02.svg` and `.png`, on cream. Opening another row's **Actions ▾** closes the first menu, and pressing **Escape** closes an open menu.
 
 ### 6. Rename a code
 
@@ -159,7 +160,7 @@ Invoke-RestMethod -Headers $h "$api/checkpoints/$slug" | ConvertTo-Json -Depth 5
 3. In the editor click the row `1-C01`; in its node form type `Lift lobby, west wall` and click **Save name**. Reload the QR codes page of "QR mall v2". **Expect:** `1-C01` is "Lift lobby, west wall".
 4. Back on the page of `G-C02`, empty **Name** and click **Save name**. **Expect:** "QR code G-C02 is now called “Side corridor, west wall by the lift”." (the name from the map package).
 
-### 7. Retire, reactivate, new address
+### 7. Retire, reactivate, new address, and delete
 
 1. On the page of `G-C02` click **Retire**.
 
@@ -170,12 +171,16 @@ Invoke-RestMethod -Headers $h "$api/checkpoints/$slug" | ConvertTo-Json -Depth 5
 
 **Expect:** "QR code G-C02 has a new address. Print it again (the old code no longer works) and mark it checked once it hangs.", a new address, the badge **new**. PowerShell step 3.4 with the old slug: 404.
 
+4. Return to **All QR codes of QR mall v2**, open **Actions ▾** on row `1-C02`, click **Delete**, and confirm **OK**.
+
+**Expect:** "Deleted QR code 1-C02 from “QR mall v2”." Row `1-C02` is removed from the list and stays removed after reloading the page. (Cancelling the confirmation dialog leaves the row untouched.)
+
 ### 8. A map without a mall
 
 1. In the second window: `php artisan map:import $package --name="QR loose"` (no mall, draft).
 2. Open **QR codes** of "QR loose" on the Maps page.
 
-**Expect:** the **no mall** note, no **Checked signs** or **Background colour** card, rows with **no address** and only **Open**. **Open** on `G-C01` says "This code gets its printed address when the map has a mall" and offers no print, download or colour.
+**Expect:** the **no mall** note, no **Checked signs** or **Background colour** card, rows with **no address** and only **Open** and **Actions ▾** (containing only **Delete**). **Open** on `G-C01` says "This code gets its printed address when the map has a mall" and offers no print, download or colour.
 
 ## Things that must be refused
 
@@ -187,7 +192,7 @@ Invoke-RestMethod -Headers $h "$api/checkpoints/$slug" | ConvertTo-Json -Depth 5
 | admin | **Mark all checked** then **Cancel** | nothing is marked |
 | admin | **Mark checked** on a retired code | not offered (the server also refuses: "… is retired: reactivate it before you check it.") |
 | admin | empty name on a code placed in the 3D editor (**＋ QR code**) | "… a point always has a name."; the name stays |
-| admin | colour, check or print on a map without a mall | not offered: give the map a mall with **Set mall** first |
+| admin | colour, check or print on a map without a mall | not offered: open **Edit** on the Maps page and set **Mall slug** first |
 
 ## If something looks wrong
 

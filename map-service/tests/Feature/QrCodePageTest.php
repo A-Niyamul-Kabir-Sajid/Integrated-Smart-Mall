@@ -320,6 +320,7 @@ class QrCodePageTest extends TestCase
         $this->patch(route('admin.maps.qr-codes.rename', [$this->map, 'G-C01']), ['name' => 'Taken'])->assertRedirect(route('login'));
         $this->patch(route('admin.maps.qr-codes.background', [$this->map, 'G-C01']), ['qr_background' => '#fff4d6'])->assertRedirect(route('login'));
         $this->patch(route('admin.maps.qr-background', $this->map), ['qr_background' => '#fff4d6'])->assertRedirect(route('login'));
+        $this->delete(route('admin.maps.qr-codes.destroy', [$this->map, 'G-C01']))->assertRedirect(route('login'));
 
         $checkpoint = $this->checkpoint('G-C01');
         $this->assertNull($checkpoint->checked_at);
@@ -327,5 +328,58 @@ class QrCodePageTest extends TestCase
         $this->assertSame('Main entrance, pillar facing the doors', $checkpoint->label);
         $this->assertSame(0, MallSetting::query()->count());
         $this->assertSame(0, MapNodeName::query()->count());
+    }
+
+    public function test_qr_code_rows_group_secondary_actions_in_menu_and_deleting_removes_package_and_editor_codes(): void
+    {
+        [, $apiKey] = $this->apiKey();
+        $slug1 = $this->checkpoint('1-C01')->public_slug;
+
+        // Compact row actions: Open + Actions menu containing print/download/retire/new address/delete
+        $page = $this->actingAs($this->admin)->get(route('admin.maps.qr-codes', $this->map))->assertOk();
+        $page->assertSee('data-qr-menu', false)
+            ->assertSee('aria-label="More actions for 1-C01"', false)
+            ->assertSee(route('admin.maps.qr-codes.destroy', [$this->map, '1-C01']), false);
+
+        // Delete a package-imported QR code (1-C01)
+        $this->delete(route('admin.maps.qr-codes.destroy', [$this->map, '1-C01']))
+            ->assertRedirect(route('admin.maps.qr-codes', $this->map))
+            ->assertSessionHas('status', "Deleted QR code 1-C01 from “{$this->map->name}”.");
+
+        // Reloading the QR codes page does not bring it back, and its old scan URL is unknown
+        $this->get(route('admin.maps.qr-codes', $this->map))
+            ->assertOk()
+            ->assertDontSee('id="qr-1-C01"', false)
+            ->assertSee('id="qr-G-C01"', false);
+        $this->assertNull(Checkpoint::query()->where('mall_ref', 'demo-mall')->where('checkpoint_code', '1-C01')->first());
+        $this->withToken($apiKey)->getJson("/api/v1/checkpoints/{$slug1}")->assertNotFound()->assertJsonPath('reason', 'unknown');
+
+        // Delete an editor-added QR point (G-C10)
+        $point = app(MapEditService::class)->createPoint($this->map, [
+            'kind' => 'checkpoint',
+            'name' => 'Temporary kiosk wall',
+            'checkpoint_code' => 'G-C10',
+            'floor_code' => 'G',
+            'x' => 12.0,
+            'y' => -0.5,
+            'qr_height' => 1.4,
+            'qr_yaw' => 90,
+        ]);
+        $this->assertNotNull($this->checkpoint('G-C10'));
+
+        $this->delete(route('admin.maps.qr-codes.destroy', [$this->map, 'G-C10']))
+            ->assertRedirect(route('admin.maps.qr-codes', $this->map))
+            ->assertSessionHas('status', "Deleted QR code G-C10 from “{$this->map->name}”.");
+
+        $this->assertDatabaseMissing('map_end_points', ['id' => $point->id]);
+        $this->assertNull(Checkpoint::query()->where('mall_ref', 'demo-mall')->where('checkpoint_code', 'G-C10')->first());
+
+        // When another map of the same mall also uses G-C01, deleting G-C01 from a draft keeps the mall's Checkpoint intact
+        $draft = $this->pilotMap(publish: false);
+        $gSlug = $this->checkpoint('G-C01')->public_slug;
+        $this->delete(route('admin.maps.qr-codes.destroy', [$draft, 'G-C01']))
+            ->assertRedirect(route('admin.maps.qr-codes', $draft));
+        $this->assertNotNull(Checkpoint::query()->where('mall_ref', 'demo-mall')->where('checkpoint_code', 'G-C01')->first());
+        $this->withToken($apiKey)->getJson("/api/v1/checkpoints/{$gSlug}")->assertOk();
     }
 }
