@@ -5,6 +5,7 @@ namespace App\Modules\MallOwnerAdmin\Models;
 use App\Modules\AccountsAccess\Models\User;
 use App\Modules\MallOwnerAdmin\Enums\MapDisplayKind;
 use App\Modules\MallShopDirectory\Models\Mall;
+use App\Modules\MallShopDirectory\Models\Shop;
 use Database\Factories\MapDisplayFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Table;
@@ -24,6 +25,7 @@ use LogicException;
  *
  * @property string $display_id
  * @property string $mall_id
+ * @property string|null $shop_id
  * @property MapDisplayKind $kind
  * @property string $text
  * @property string $subtitle
@@ -35,7 +37,7 @@ use LogicException;
  * @property string $created_by_user_id
  */
 #[Table(name: 'map_displays', key: 'display_id')]
-#[Fillable(['mall_id', 'kind', 'text', 'subtitle', 'picture_path', 'schedule', 'hidden', 'created_by_user_id'])]
+#[Fillable(['mall_id', 'shop_id', 'kind', 'text', 'subtitle', 'picture_path', 'schedule', 'hidden', 'created_by_user_id'])]
 #[UseFactory(MapDisplayFactory::class)]
 class MapDisplay extends Model
 {
@@ -82,6 +84,14 @@ class MapDisplay extends Model
     public function mall(): BelongsTo
     {
         return $this->belongsTo(Mall::class, 'mall_id');
+    }
+
+    /**
+     * @return BelongsTo<Shop, $this>
+     */
+    public function shop(): BelongsTo
+    {
+        return $this->belongsTo(Shop::class, 'shop_id');
     }
 
     /**

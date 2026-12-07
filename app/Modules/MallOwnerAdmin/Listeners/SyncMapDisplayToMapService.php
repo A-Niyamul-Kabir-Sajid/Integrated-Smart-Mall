@@ -51,7 +51,7 @@ class SyncMapDisplayToMapService implements ShouldQueue
     {
         $details = $this->displays->mapDetails($event->displayId);
 
-        if ($details === null || $details['version'] > $event->version) {
+        if ($details === null || $details['version'] > $event->version || ! $this->maps->hasMallKey($details['mall_id'])) {
             return;
         }
 
@@ -62,8 +62,8 @@ class SyncMapDisplayToMapService implements ShouldQueue
                 $this->maps->registerDisplay($details['mall_id'], $event->displayId, $details['content']);
             }
         } catch (MapServiceUnavailable $error) {
-            // The mall's key only views its map, or the map service already removed the display.
-            if (in_array($error->reason, ['missing_ability', 'removed'], true)) {
+            // Disconnected, the mall's key only views its map, or the map service already removed the display.
+            if (in_array($error->reason, ['missing_ability', 'removed', 'disconnected', 'no_mall_key'], true)) {
                 return;
             }
 

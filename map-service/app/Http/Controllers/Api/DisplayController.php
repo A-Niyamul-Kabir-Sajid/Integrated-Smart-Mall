@@ -128,6 +128,7 @@ class DisplayController extends Controller
     {
         $data = $request->validate([
             'kind' => ['required', Rule::in(Annotation::KINDS)],
+            'shop_id' => ['nullable', 'string', 'regex:/^'.ApiKey::ID_PATTERN.'$/'],
             'text' => ['required', 'string', 'max:60'],
             'subtitle' => ['present', 'nullable', 'string', 'max:80'],
             'picture' => ['present', 'nullable', 'string', 'max:1400000'],
@@ -143,9 +144,11 @@ class DisplayController extends Controller
             throw ValidationException::withMessages(['schedule' => $error->getMessage()]);
         }
         $picture = $data['picture'] ?? null;
+        $shopId = trim((string) ($data['shop_id'] ?? ''));
 
         return [[
             'kind' => $data['kind'],
+            'shop_id' => $shopId === '' ? null : $shopId,
             'text' => trim($data['text']),
             'subtitle' => trim((string) ($data['subtitle'] ?? '')),
             'picture' => $picture === null || $picture === '' ? null : AnnotationStore::decodePicture($picture, 'picture'),

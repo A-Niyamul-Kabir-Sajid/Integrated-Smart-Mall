@@ -37,7 +37,7 @@ class MapDisplay extends Model
     /** @use HasFactory<MapDisplayFactory> */
     use HasFactory;
 
-    protected $fillable = ['mall_id', 'display_id', 'kind', 'text', 'subtitle', 'picture_path', 'picture_sha256', 'schedule', 'hidden', 'synced_version', 'synced_at', 'removed_at'];
+    protected $fillable = ['mall_id', 'display_id', 'kind', 'shop_id', 'text', 'subtitle', 'picture_path', 'picture_sha256', 'schedule', 'hidden', 'synced_version', 'synced_at', 'removed_at'];
 
     /**
      * @return array<string, string>

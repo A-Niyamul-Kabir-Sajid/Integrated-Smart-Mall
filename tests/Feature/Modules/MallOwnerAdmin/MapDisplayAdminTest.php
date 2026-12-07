@@ -110,6 +110,7 @@ class MapDisplayAdminTest extends TestCase
         $this->assertTrue($request->hasHeader('Authorization', 'Bearer '.self::MALL_KEY));
         $this->assertSame([
             'kind' => 'advertisement',
+            'shop_id' => null,
             'text' => 'Winter sale',
             'subtitle' => 'Level 1, all week',
             'picture' => 'data:image/png;base64,'.base64_encode($this->png()),
