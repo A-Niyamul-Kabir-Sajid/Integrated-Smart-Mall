@@ -25,7 +25,7 @@
     </div>
 
     @if ($isListing && ! $own?->isVerified())
-        <x-form-field name="purchase_code" :label="__('Purchase code (optional)')" :hint="__('Got a code with your receipt? Enter it to show a verified purchase badge. We check it on our side.')" autocomplete="off" class="font-mono text-sm" />
+        <x-form-field name="purchase_code" :label="__('Review verification key (optional)')" :hint="__('Got a review key from the shop or in your purchases? Enter it to show a Verified purchase badge. We check it on our side.')" autocomplete="off" spellcheck="false" placeholder="ismv_…" class="font-mono text-sm" />
     @endif
 
     <div class="flex flex-wrap items-center justify-between gap-3">

@@ -131,7 +131,7 @@ Route::middleware(['auth', 'can:shop-area-orders,shop'])
             Route::post('/', [SaleController::class, 'store'])->name('store');
             Route::get('/{shopPurchase}', [SaleController::class, 'show'])->name('show');
             Route::get('/{shopPurchase}/receipt', [SaleController::class, 'receipt'])->name('receipt');
-            Route::post('/{shopPurchase}/lines/{item}/review-code', [SaleController::class, 'reviewCode'])->whereUuid('item')->name('review-code');
+            Route::post('/{shopPurchase}/lines/{item}/review-key', [SaleController::class, 'reviewKey'])->whereUuid('item')->name('review-key');
             Route::post('/{shopPurchase}/void', [SaleController::class, 'void'])->name('void');
         });
     });

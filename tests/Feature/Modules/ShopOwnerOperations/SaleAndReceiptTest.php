@@ -2,11 +2,13 @@
 
 namespace Tests\Feature\Modules\ShopOwnerOperations;
 
+use App\Core\Exceptions\BusinessRuleViolation;
 use App\Modules\AccountsAccess\Enums\RoleCode;
 use App\Modules\AccountsAccess\Models\User;
 use App\Modules\AccountsAccess\Services\MembershipService;
 use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\ProductsCatalogue\Models\ShopProduct;
+use App\Modules\PurchaseVerification\Contracts\PurchaseVerifier;
 use App\Modules\PurchaseVerification\Enums\PurchaseStatus;
 use App\Modules\PurchaseVerification\Models\Purchase;
 use App\Modules\PurchaseVerification\Models\VerificationToken;
@@ -66,6 +68,17 @@ class SaleAndReceiptTest extends TestCase
         ];
     }
 
+    private function rule(callable $action): ?string
+    {
+        try {
+            $action();
+        } catch (BusinessRuleViolation $violation) {
+            return $violation->rule;
+        }
+
+        return null;
+    }
+
     public function test_the_cashier_records_a_sale_for_a_known_customer_and_gets_a_receipt(): void
     {
         app(StockService::class)->receive($this->owner, $this->coffee, 5);
@@ -82,22 +95,40 @@ class SaleAndReceiptTest extends TestCase
         $receipt = PurchaseReceipt::query()->sole();
 
         $this->get(route('workspace.sales.index', $this->shop))->assertSee($purchase->external_receipt_ref);
-        $this->get(route('workspace.sales.show', [$this->shop, $purchase]))->assertOk()->assertSee($receipt->receipt_number)->assertSee('Issue review code');
+        $this->get(route('workspace.sales.show', [$this->shop, $purchase]))->assertOk()->assertSee($receipt->receipt_number)->assertSee('Ready to use')->assertSee('New key');
         $this->get(route('workspace.sales.receipt', [$this->shop, $purchase]))->assertOk()->assertSee($receipt->receipt_number)->assertSee('৳190.00')->assertSee('Cafe Brew');
     }
 
-    public function test_a_walk_in_sale_needs_no_customer_and_cannot_get_review_codes(): void
+    public function test_the_sale_form_shows_stock_on_hand_and_caps_tracked_quantities(): void
     {
-        $this->actingAs($this->owner)->post(route('workspace.sales.store', $this->shop), $this->saleForm(['buyer_contact' => '', 'receipt_ref' => 'POS-77']))->assertRedirect();
+        app(StockService::class)->receive($this->owner, $this->coffee, 5);
+
+        $this->actingAs($this->cashier)->get(route('workspace.sales.create', $this->shop))->assertOk()
+            ->assertSee('In stock')
+            ->assertSee('max="5"', false)
+            ->assertSee('Not tracked')
+            ->assertDontSee('max="0"', false);
+    }
+
+    public function test_a_walk_in_sale_needs_no_customer_and_gets_a_key_the_first_holder_can_use(): void
+    {
+        $this->actingAs($this->owner)->post(route('workspace.sales.store', $this->shop), $this->saleForm(['buyer_contact' => '', 'receipt_ref' => 'POS-77']))
+            ->assertRedirect()->assertSessionHas('review_keys');
 
         $purchase = Purchase::query()->sole();
         $this->assertNull($purchase->buyer_user_id);
         $this->assertSame('POS-77', $purchase->external_receipt_ref);
 
-        $item = $purchase->items->first();
-        $this->post(route('workspace.sales.review-code', [$this->shop, $purchase, $item]))->assertSessionHasErrors('business');
-        $this->assertSame(0, VerificationToken::query()->count());
+        $secret = session('review_keys')[0]['secret'];
+        $this->assertNull(VerificationToken::query()->sole()->getRawOriginal('buyer_secret'), 'a walk-in key is never kept');
+        $this->get(route('workspace.sales.show', [$this->shop, $purchase]))->assertSee($secret)->assertSee('give it only to the buyer');
+
+        $walkInBuyer = User::factory()->create();
+        app(PurchaseVerifier::class)->redeem($walkInBuyer->getKey(), $secret, $this->coffee->getKey());
+        $this->assertSame('verification.already_redeemed', $this->rule(fn () => app(PurchaseVerifier::class)->redeem($this->customer->getKey(), $secret)));
+
         $this->post(route('workspace.sales.store', $this->shop), $this->saleForm(['receipt_ref' => 'POS-77', 'buyer_contact' => '']))->assertSessionHasErrors('business');
+        $this->assertSame(1, VerificationToken::query()->count());
     }
 
     public function test_invalid_sales_save_nothing(): void
@@ -113,23 +144,75 @@ class SaleAndReceiptTest extends TestCase
 
         $this->assertSame(0, Purchase::query()->count());
         $this->assertSame(0, PurchaseReceipt::query()->count());
+        $this->assertSame(0, VerificationToken::query()->count(), 'a refused sale issues no review keys');
         $this->assertSame(1, ListingStock::query()->sole()->on_hand);
     }
 
-    public function test_a_review_code_is_issued_once_and_shown_once(): void
+    public function test_recording_a_sale_issues_one_review_key_per_line_shown_once_with_copy_and_qr(): void
+    {
+        app(StockService::class)->receive($this->owner, $this->coffee, 5);
+        $form = $this->saleForm(['lines' => [
+            $this->coffee->getKey() => ['quantity' => 2],
+            $this->tea->getKey() => ['quantity' => 1],
+        ]]);
+
+        $this->actingAs($this->cashier)->post(route('workspace.sales.store', $this->shop), $form)->assertRedirect()->assertSessionHas('review_keys');
+        $purchase = Purchase::query()->sole();
+        $keys = session('review_keys');
+
+        $this->assertCount(2, $keys);
+        $this->assertSame(2, VerificationToken::query()->count());
+        $this->assertSame(3, ListingStock::query()->sole()->on_hand, 'stock still goes down');
+
+        foreach (VerificationToken::query()->get() as $token) {
+            $this->assertSame(64, strlen($token->getRawOriginal('token_digest')));
+            $this->assertStringNotContainsString($keys[0]['secret'], (string) $token->getRawOriginal('buyer_secret'), 'the kept copy is encrypted');
+        }
+
+        $page = $this->get(route('workspace.sales.show', [$this->shop, $purchase]))->assertOk();
+        foreach ($keys as $key) {
+            $page->assertSee($key['secret']);
+        }
+        $page->assertSee('Review verification keys (shown only now)')
+            ->assertSee('data-copy-target', false)
+            ->assertSee('role="img"', false)
+            ->assertSee('<svg xmlns="http://www.w3.org/2000/svg"', false)
+            ->assertSee('also finds the keys in their purchases');
+
+        $this->get(route('workspace.sales.show', [$this->shop, $purchase]))->assertSee('Ready to use')->assertDontSee($keys[0]['secret'])->assertDontSee($keys[1]['secret']);
+    }
+
+    public function test_staff_replace_a_lost_key_and_the_old_one_stops_working(): void
     {
         $this->actingAs($this->cashier)->post(route('workspace.sales.store', $this->shop), $this->saleForm());
         $purchase = Purchase::query()->sole();
         $item = $purchase->items->first();
+        $lost = session('review_keys')[0]['secret'];
 
-        $this->post(route('workspace.sales.review-code', [$this->shop, $purchase, $item]))->assertRedirect()->assertSessionHas('review_code');
-        $secret = session('review_code.secret');
-        $this->assertSame(64, strlen(VerificationToken::query()->sole()->token_digest));
-        $this->assertStringNotContainsString($secret, (string) VerificationToken::query()->sole()->token_digest);
+        $this->post(route('workspace.sales.review-key', [$this->shop, $purchase, $item]))->assertRedirect()->assertSessionHas('review_keys');
+        $replacement = session('review_keys')[0]['secret'];
+        $this->assertNotSame($lost, $replacement);
+        $this->assertSame(1, VerificationToken::query()->count());
 
-        $this->get(route('workspace.sales.show', [$this->shop, $purchase]))->assertSee($secret);
-        $this->get(route('workspace.sales.show', [$this->shop, $purchase]))->assertSee('Code issued')->assertDontSee($secret);
-        $this->post(route('workspace.sales.review-code', [$this->shop, $purchase, $item]))->assertSessionHasErrors('business');
+        $this->assertSame('verification.unknown_credential', $this->rule(fn () => app(PurchaseVerifier::class)->redeem($this->customer->getKey(), $lost)));
+        app(PurchaseVerifier::class)->redeem($this->customer->getKey(), $replacement, $this->coffee->getKey());
+
+        $this->post(route('workspace.sales.review-key', [$this->shop, $purchase, $item]))->assertSessionHasErrors('business');
+        $this->get(route('workspace.sales.show', [$this->shop, $purchase]))->assertSee('Used for a review')->assertDontSee('New key');
+
+        $otherSale = Purchase::factory()->for($this->shop)->withLine($this->tea)->create();
+        $this->post(route('workspace.sales.review-key', [$this->shop, $purchase, $otherSale->items->first()]))->assertNotFound();
+    }
+
+    public function test_a_line_without_a_key_can_be_given_one(): void
+    {
+        $legacy = Purchase::factory()->for($this->shop)->forBuyer($this->customer)->withLine($this->coffee)->create();
+
+        $this->actingAs($this->cashier)->get(route('workspace.sales.show', [$this->shop, $legacy]))->assertSee('Issue key');
+        $this->post(route('workspace.sales.review-key', [$this->shop, $legacy, $legacy->items->first()]))->assertRedirect()->assertSessionHas('review_keys');
+
+        $this->assertSame(1, VerificationToken::query()->count());
+        $this->assertSame(session('review_keys')[0]['secret'], VerificationToken::query()->sole()->buyer_secret);
     }
 
     public function test_voiding_a_sale_puts_the_goods_back_and_stops_its_codes(): void
@@ -146,17 +229,29 @@ class SaleAndReceiptTest extends TestCase
         $this->assertSame(5, ListingStock::query()->sole()->on_hand);
         $this->post(route('workspace.sales.void', [$this->shop, $purchase]), ['reason' => 'Again'])->assertSessionHasErrors('business');
         $this->assertSame(5, ListingStock::query()->sole()->on_hand);
+
+        $this->assertNull(VerificationToken::query()->sole()->getRawOriginal('buyer_secret'));
+        $this->get(route('workspace.sales.show', [$this->shop, $purchase]))->assertSee('Sale voided or refunded')->assertDontSee('New key');
+        $this->post(route('workspace.sales.review-key', [$this->shop, $purchase, $purchase->items->first()]))->assertSessionHasErrors('business');
     }
 
     public function test_the_customer_reads_only_their_own_purchases_and_receipts(): void
     {
         $this->actingAs($this->cashier)->post(route('workspace.sales.store', $this->shop), $this->saleForm());
+        $key = session('review_keys')[0]['secret'];
         $this->post(route('workspace.sales.store', $this->shop), $this->saleForm(['buyer_contact' => '', 'receipt_ref' => 'WALKIN-1']));
         $mine = Purchase::query()->where('buyer_user_id', $this->customer->getKey())->sole();
         $walkIn = Purchase::query()->where('external_receipt_ref', 'WALKIN-1')->sole();
+        $this->get(route('workspace.sales.receipt', [$this->shop, $mine]))->assertOk()->assertDontSee($key)->assertDontSee('Review verification keys');
 
         $this->actingAs($this->customer)->get(route('account.purchases.index'))->assertOk()->assertSee('Cafe Brew')->assertSee('৳190.00');
-        $this->get(route('account.purchases.show', $mine))->assertOk()->assertSee('RC-');
+        $reviewLink = route('listings.reviews.index', ['publicMall' => $this->shop->mall->slug, 'publicListing' => $this->coffee->getKey()]).'#review-key='.$key;
+        $this->get(route('account.purchases.show', $mine))->assertOk()->assertSee('RC-')
+            ->assertSee('Review verification keys')
+            ->assertSee('value="'.$key.'"', false)
+            ->assertSee('data-copy-target', false)
+            ->assertSee('<svg xmlns="http://www.w3.org/2000/svg"', false)
+            ->assertSee('href="'.$reviewLink.'"', false);
         $this->get(route('account.purchases.show', $walkIn))->assertNotFound();
 
         $stranger = User::factory()->create();

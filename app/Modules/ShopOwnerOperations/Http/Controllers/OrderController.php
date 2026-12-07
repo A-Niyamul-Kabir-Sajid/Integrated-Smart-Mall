@@ -65,6 +65,6 @@ class OrderController extends Controller
 
         $this->orders->complete($request->user(), $shopOrder->setRelation('shop', $shop), $data['pickup_code']);
 
-        return back()->with('status', __('The goods were handed over and the sale was recorded.'));
+        return back()->with('status', __('The goods were handed over and the sale was recorded. The customer finds the review keys in their account.'));
     }
 }

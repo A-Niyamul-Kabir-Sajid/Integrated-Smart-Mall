@@ -11,11 +11,24 @@
 
         @error('business') <p class="mt-4 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">{{ $message }}</p> @enderror
 
-        @if (session('review_code'))
-            <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
-                <p class="font-medium">{{ __('Review code for line :line (shown only now)', ['line' => session('review_code.line')]) }}</p>
-                <p class="mt-1 break-all font-mono text-base">{{ session('review_code.secret') }}</p>
-            </div>
+        @if (session('review_keys'))
+            <section class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4" aria-labelledby="new-keys-heading">
+                <h2 id="new-keys-heading" class="font-semibold text-amber-950">{{ trans_choice('Review verification key (shown only now)|Review verification keys (shown only now)', count(session('review_keys'))) }}</h2>
+                <p class="mt-1 text-sm text-amber-900">
+                    {{ __('Let the customer scan the QR code or copy the key. Each key verifies one review of its product, once.') }}
+                    @if ($purchase->buyer_user_id)
+                        {{ __('The customer also finds the keys in their purchases.') }}
+                    @else
+                        {{ __('This is a walk-in sale: whoever presents a key first can use it, so give it only to the buyer.') }}
+                    @endif
+                </p>
+                <div class="mt-3 space-y-3">
+                    @foreach (session('review_keys') as $newKey)
+                        <x-review-key :secret="$newKey['secret']" :label="$newKey['label']" :mall-slug="$mallSlug" :listing-id="$newKey['listing']"
+                            :expires-at="\Carbon\CarbonImmutable::parse($newKey['expires_at'])" :review-link="false" />
+                    @endforeach
+                </div>
+            </section>
         @endif
 
         <div class="mt-6 overflow-x-auto rounded-xl border border-slate-200 bg-white">
@@ -26,7 +39,7 @@
                         <th scope="col" class="px-4 py-2 text-right">{{ __('Qty') }}</th>
                         <th scope="col" class="px-4 py-2 text-right">{{ __('Price') }}</th>
                         <th scope="col" class="px-4 py-2 text-right">{{ __('Total') }}</th>
-                        <th scope="col" class="px-4 py-2"><span class="sr-only">{{ __('Review code') }}</span></th>
+                        <th scope="col" class="px-4 py-2">{{ __('Review key') }}</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
@@ -36,17 +49,24 @@
                             <td class="px-4 py-2 text-right tabular-nums">{{ $item->quantity }}</td>
                             <td class="px-4 py-2 text-right tabular-nums">৳{{ number_format((float) $item->unit_price_amount, 2) }}</td>
                             <td class="px-4 py-2 text-right tabular-nums">৳{{ number_format((float) $item->line_total_amount, 2) }}</td>
-                            <td class="px-4 py-2 text-right">
-                                @if ($completed && $purchase->buyer_user_id)
-                                    @if ($item->verificationToken)
-                                        <span class="text-xs text-slate-500">{{ __('Code issued') }}</span>
-                                    @else
-                                        <form method="POST" action="{{ route('workspace.sales.review-code', [$shop, $purchase, $item]) }}">
+                            <td class="px-4 py-2">
+                                @php($key = $reviewKeys[$item->getKey()] ?? null)
+                                @php($keyTone = ['active' => 'success', 'used' => 'brand'][$key?->state->value] ?? 'neutral')
+                                <div class="flex flex-wrap items-center gap-2">
+                                    @if ($key)
+                                        <x-badge :tone="$keyTone">{{ $key->state->label() }}</x-badge>
+                                        @if ($key->state->value === 'active')
+                                            <span class="text-xs text-slate-500">{{ __('until :date', ['date' => $key->expiresAt->timezone('Asia/Dhaka')->format('d M Y')]) }}</span>
+                                        @endif
+                                    @endif
+                                    @if ($completed && ($key === null || $key->state->canBeReplaced()))
+                                        <form method="POST" action="{{ route('workspace.sales.review-key', [$shop, $purchase, $item]) }}">
                                             @csrf
-                                            <button type="submit" class="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium hover:bg-slate-50" aria-label="{{ __('Issue a review code for :name', ['name' => $item->product_label_snapshot]) }}">{{ __('Issue review code') }}</button>
+                                            <button type="submit" class="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium hover:bg-slate-50"
+                                                aria-label="{{ $key ? __('Replace the review key for :name', ['name' => $item->product_label_snapshot]) : __('Issue a review key for :name', ['name' => $item->product_label_snapshot]) }}">{{ $key ? __('New key') : __('Issue key') }}</button>
                                         </form>
                                     @endif
-                                @endif
+                                </div>
                             </td>
                         </tr>
                     @endforeach

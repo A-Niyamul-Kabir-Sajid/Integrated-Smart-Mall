@@ -27,13 +27,13 @@ enum VerificationFailure: string
     public function message(): string
     {
         return match ($this) {
-            self::UnknownCredential => __('This purchase code is not valid.'),
-            self::WrongScope => __('This purchase code is for a different product.'),
-            self::Expired => __('This purchase code has expired.'),
-            self::Revoked => __('This purchase code is no longer valid.'),
-            self::AlreadyRedeemed => __('This purchase code has already been used.'),
-            self::PurchaseNotCompleted => __('The purchase behind this code is not completed.'),
-            self::CustomerNotAllowed => __('Your account cannot use purchase codes.'),
+            self::UnknownCredential => __('This review key is not valid.'),
+            self::WrongScope => __('This review key is for a different product.'),
+            self::Expired => __('This review key has expired.'),
+            self::Revoked => __('This review key is no longer valid.'),
+            self::AlreadyRedeemed => __('This review key has already been used.'),
+            self::PurchaseNotCompleted => __('The sale behind this review key was voided or refunded.'),
+            self::CustomerNotAllowed => __('Your account cannot use review keys.'),
         };
     }
 }
