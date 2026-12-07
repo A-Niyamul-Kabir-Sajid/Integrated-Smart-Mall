@@ -300,4 +300,20 @@ class MallMapPageTest extends TestCase
             ], false)
             ->assertDontSee('href="'.route('shops.index', ['publicMall' => 'demo-mall', 'floor' => 'F2']).'"', false);
     }
+
+    public function test_shop_and_facility_id_destinations_are_passed_to_the_embed_link(): void
+    {
+        $this->fakeEmbed();
+
+        $this->get(route('maps.show', ['publicMall' => 'demo-mall', 'to' => 'shop:01a24c63-shop']))
+            ->assertOk()
+            ->assertDontSee('That place is not on the map.');
+        Http::assertSent(fn (Request $request): bool => $request['to'] === ['shop:01a24c63-shop']);
+
+        $this->fakeEmbed();
+        $this->get(route('maps.show', ['publicMall' => 'demo-mall', 'to' => 'facility-id:01a24c63-fac']))
+            ->assertOk()
+            ->assertDontSee('That place is not on the map.');
+        Http::assertSent(fn (Request $request): bool => $request['to'] === ['facility-id:01a24c63-fac']);
+    }
 }

@@ -256,9 +256,9 @@
 
             {{-- Facilities --}}
             @if ($mapFacilities->isNotEmpty())
-                <section class="order-6 flex flex-col gap-4 rounded-[22px] border border-slate-200 bg-white p-5" aria-labelledby="map-facilities-heading">
-                    <h2 id="map-facilities-heading" class="text-xl font-semibold">{{ __('Facilities') }}</h2>
-                    <ul class="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr))]">
+                <section class="order-6 flex flex-col gap-3.5 rounded-2xl border border-slate-200 bg-white p-4 sm:gap-4 sm:rounded-[22px] sm:p-5" aria-labelledby="map-facilities-heading">
+                    <h2 id="map-facilities-heading" class="text-lg font-semibold sm:text-xl">{{ __('Facilities') }}</h2>
+                    <ul class="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,200px),1fr))] sm:gap-3">
                         @foreach ($mapFacilities as $facility)
                             @php($type = $facilityTypes[$facility['type']] ?? ['label' => str_replace('_', ' ', $facility['type']), 'icon' => 'facility'])
                             <li><a href="{{ $mapUrl(['to' => 'facility-type:'.$facility['type']]) }}" class="flex h-full items-center gap-3 rounded-[14px] border border-slate-200 bg-surface p-3.5 hover:border-brand-500"><span class="grid size-10 shrink-0 place-items-center rounded-[10px] bg-white text-brand-600"><x-icon :name="$type['icon']" class="size-5" /></span><span class="flex min-w-0 flex-col"><span class="text-[15px] font-semibold">{{ $type['label'] }}</span><span class="text-[13px] text-muted">{{ count($facility['floors']) === 1 ? __($facility['floors'][0]) : trans_choice(':count on :floors floors|:count on :floors floors', $facility['count'], ['count' => $facility['count'], 'floors' => count($facility['floors'])]) }}</span></span></a></li>
