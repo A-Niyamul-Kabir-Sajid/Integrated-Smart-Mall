@@ -33,7 +33,7 @@ class MallMap extends Model
     /** @use HasFactory<MallMapFactory> */
     use HasFactory, HasUuids;
 
-    protected $fillable = ['name', 'mall_ref', 'status', 'format_version', 'package_generated_at', 'storage_dir', 'stats', 'floor_codes', 'timezone', 'shop_editor_mall_id'];
+    protected $fillable = ['name', 'mall_ref', 'status', 'format_version', 'package_generated_at', 'storage_dir', 'stats', 'floor_codes', 'timezone', 'shop_editor_mall_id', 'hide_unlinked_items'];
 
     /**
      * @return array<string, string>
@@ -46,6 +46,7 @@ class MallMap extends Model
             'package_generated_at' => 'datetime',
             'stats' => 'array',
             'floor_codes' => 'array',
+            'hide_unlinked_items' => 'boolean',
         ];
     }
 
