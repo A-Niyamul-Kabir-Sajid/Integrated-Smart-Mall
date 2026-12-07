@@ -10,6 +10,7 @@ use App\Models\MapNodeName;
 use App\Models\MapShop;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -238,6 +239,67 @@ class ShopDirectory
     public function attachedShop(MallMap $map, string $shopId): ?MapShop
     {
         return $map->shops()->where('map_shops.shop_id', $shopId)->first();
+    }
+
+    /**
+     * One eligible synced shop of the map's designated shop-editor mall, by
+     * the Smart Mall app's shop id. Returns null when the map has no
+     * designated mall, when the shop belongs to another mall, or when it was
+     * explicitly detached from this map.
+     */
+    public function directoryShop(MallMap $map, string $shopId): ?MapShop
+    {
+        if ($map->shop_editor_mall_id === null) {
+            return null;
+        }
+
+        return MapShop::query()
+            ->where('mall_id', $map->shop_editor_mall_id)
+            ->where('shop_id', $shopId)
+            ->whereNotIn('shop_id', DB::table('map_content_detachments')
+                ->where('mall_map_id', $map->id)
+                ->where('mall_id', $map->shop_editor_mall_id)
+                ->where('kind', ContentDetachments::SHOP)
+                ->select('content_id'))
+            ->first();
+    }
+
+    /**
+     * All eligible synced shops of the map's designated shop-editor mall,
+     * including shops with no entrance placed yet and shops synced to the mall
+     * before being attached to this map. Never mutates attachments or
+     * detachments.
+     *
+     * @return Collection<int, MapShop>
+     */
+    public function directoryModels(MallMap $map): Collection
+    {
+        if ($map->shop_editor_mall_id === null) {
+            return collect();
+        }
+
+        return MapShop::query()
+            ->where('mall_id', $map->shop_editor_mall_id)
+            ->whereNotIn('shop_id', DB::table('map_content_detachments')
+                ->where('mall_map_id', $map->id)
+                ->where('mall_id', $map->shop_editor_mall_id)
+                ->where('kind', ContentDetachments::SHOP)
+                ->select('content_id'))
+            ->orderBy('name')
+            ->orderBy('shop_id')
+            ->get();
+    }
+
+    /**
+     * The designated mall's eligible synced shops, presented for the editor's
+     * shop-sign picker. Distinct from list(), which returns only shops
+     * already attached to this map for entrance assignment.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function directory(MallMap $map): array
+    {
+        return $this->directoryModels($map)->map(fn (MapShop $shop): array => $this->present($shop))->values()->all();
     }
 
     public function isAttached(MallMap $map, MapShop $shop): bool

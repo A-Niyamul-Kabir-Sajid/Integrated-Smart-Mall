@@ -18,7 +18,15 @@ use Illuminate\Support\Str;
  */
 class PackagePresenter
 {
-    public function __construct(private AnnotationNodeTie $tie, private Availability $availability, private CheckpointRegistry $checkpoints, private EntranceShops $entranceShops, private FacilityDirectory $facilityDirectory, private DisplayDirectory $displayDirectory) {}
+    public function __construct(
+        private AnnotationNodeTie $tie,
+        private Availability $availability,
+        private CheckpointRegistry $checkpoints,
+        private EntranceShops $entranceShops,
+        private FacilityDirectory $facilityDirectory,
+        private DisplayDirectory $displayDirectory,
+        private FloorPlanSync $planSync,
+    ) {}
 
     /** Width in metres of a printed QR code (the code itself, without its white margin) when the package names none. */
     public const QR_PRINT_WIDTH_M = 0.18;
@@ -49,12 +57,13 @@ class PackagePresenter
      */
     public function package(MallMap $map): array
     {
-        $package = $map->package();
+        $package = $this->planSync->ensureUpToDate($map, $map->package());
         $urls = [];
         foreach ($package['floors'] as $index => $floor) {
+            $planVersion = isset($floor['plan']['model_fingerprint']) ? substr((string) $floor['plan']['model_fingerprint'], 0, 10) : null;
             foreach (['plan' => $floor['plan']['file'] ?? null, 'model' => $floor['model']['file'] ?? null] as $key => $file) {
                 if ($file !== null) {
-                    $package['floors'][$index][$key]['url'] = $urls[$file] = $this->fileUrl($map, $file);
+                    $package['floors'][$index][$key]['url'] = $urls[$file] = $this->fileUrl($map, $file, $key === 'plan' ? $planVersion : null);
                 }
             }
             if (isset($floor['graph_preview_file'])) {
@@ -77,10 +86,14 @@ class PackagePresenter
     public function annotation(Annotation $annotation): array
     {
         $display = $annotation->map_display_id === null ? null : $annotation->display;
+        $shop = $annotation->map_shop_id === null ? null : $annotation->shop;
 
         return [
             'id' => $annotation->code,
             'display_id' => $display?->display_id,
+            'shop_id' => $shop?->shop_id,
+            'shop_name' => $shop?->name,
+            'ad_scope' => $annotation->kind === 'advertisement' ? ($shop !== null ? 'shop' : 'mall') : null,
             'kind' => $annotation->kind,
             'floor_code' => $annotation->floor_code,
             'unit_code' => $annotation->unit_code,
@@ -128,48 +141,72 @@ class PackagePresenter
     /**
      * Places a route can start or end at, each with its "kind:value" form.
      *
+     * When $hideUnlinked is true (map's hide_unlinked_items setting enabled in
+     * the 3D Viewer), map-only facilities and unlinked shop entrances/units not
+     * in Smart Mall are omitted from visitor destinations.
+     * When $includeUnplacedMallItems is true (visitor embed), synced Smart Mall
+     * shops and facilities not yet placed on the map are also returned under
+     * unplaced_shops and unplaced_facilities so visitors see them marked as
+     * "Not on map yet · no direction yet".
+     *
+     * @param  list<string>  $hiddenFloors  floor codes hidden from visitors
      * @return array<string, mixed>
      */
-    public function places(MallMap $map): array
+    public function places(MallMap $map, array $hiddenFloors = [], bool $hideUnlinked = false, bool $includeUnplacedMallItems = false): array
     {
         $map->loadMissing(['floors', 'shopEntrances.node', 'facilityAnchors.node']);
         $states = $this->availability->nodeStates($map);
-        $visible = fn ($anchor): bool => $states[$anchor->node->node_code]['visible'] ?? true;
+        $floorVisible = fn (string $floorCode): bool => ! EmbedService::isFloorHidden($floorCode, $hiddenFloors);
+        $visible = fn ($anchor): bool => ($states[$anchor->node->node_code]['visible'] ?? true) && $floorVisible($anchor->node->floor_code);
         $openNow = fn ($anchor): bool => $states[$anchor->node->node_code]['open_now'] ?? true;
         $entrances = $map->shopEntrances->filter($visible);
-        $facilities = $map->facilityAnchors->filter($visible);
-        $appFacilities = collect($this->facilityDirectory->placed($map))->filter(fn (array $placed): bool => $states[$placed['node_code']]['visible'] ?? true);
+        $facilities = $hideUnlinked ? collect() : $map->facilityAnchors->filter($visible);
+        $appFacilities = collect($this->facilityDirectory->placed($map))->filter(fn (array $placed): bool => ($states[$placed['node_code']]['visible'] ?? true) && $floorVisible($placed['floor_code']));
         $checkpoints = $map->mall_ref === null ? collect() : Checkpoint::query()->where('mall_ref', $map->mall_ref)->where('status', 'active')->pluck('public_slug', 'checkpoint_code');
         $labels = $this->checkpoints->labels($map);
         $shops = $this->entranceShops->byNodeId($map);
         $shopOf = fn ($anchor) => $shops[$anchor->map_node_id] ?? null;
 
-        return [
-            'floors' => $map->floors->map(fn ($floor): array => ['floor_code' => $floor->floor_code, 'name' => $floor->name, 'elevation_m' => $floor->elevation_m])->values()->all(),
-            // Entrances with a unit code, linked to a shop or not (ISM-197: a linked unit names its shop).
-            'units' => $entrances->whereNotNull('unit_code')->groupBy('unit_code')->map(fn ($doors, $unit): array => [
-                'unit_code' => $unit,
-                'floor_code' => $doors->first()->node->floor_code,
+        $placedShops = $entrances->filter($shopOf)->groupBy(fn ($door): int => $shopOf($door)->id)->map(function ($doors) use ($shopOf, $openNow): array {
+            $shop = $shopOf($doors->first());
+
+            return [
+                'shop_id' => $shop->shop_id,
+                'name' => $shop->name,
+                'codes' => array_values($shop->codes ?? []),
+                'floor_codes' => $doors->map(fn ($door): string => $door->node->floor_code)->unique()->sort()->values()->all(),
                 'entrances' => $doors->count(),
                 'open_now' => $doors->contains($openNow),
-                'shop_id' => $doors->map($shopOf)->filter()->first()?->shop_id,
-                'place' => 'unit:'.$unit,
-            ])->sortKeys()->values()->all(),
-            // The Smart Mall app's shops with an entrance shown now, with their synced names and hours (ISM-197).
-            'shops' => $entrances->filter($shopOf)->groupBy(fn ($door): int => $shopOf($door)->id)->map(function ($doors) use ($shopOf, $openNow): array {
-                $shop = $shopOf($doors->first());
+                'hours' => Availability::describeShop($shop->schedule),
+                'place' => 'shop:'.$shop->shop_id,
+            ];
+        })->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values()->all();
 
-                return [
-                    'shop_id' => $shop->shop_id,
-                    'name' => $shop->name,
-                    'codes' => array_values($shop->codes ?? []),
-                    'floor_codes' => $doors->map(fn ($door): string => $door->node->floor_code)->unique()->sort()->values()->all(),
+        // On the map is not the same as shown now: a shop or facility closed now and hidden while closed is
+        // still placed, so it is never listed as "Not on map yet".
+        $placedShopIds = $map->shopEntrances->filter(fn ($door): bool => $floorVisible($door->node->floor_code))
+            ->map(fn ($door): ?string => $shopOf($door)?->shop_id)->filter()->unique()->values()->all();
+        $placedFacilityIds = collect($this->facilityDirectory->placed($map))->filter(fn (array $placed): bool => $floorVisible($placed['floor_code']))
+            ->map(fn (array $placed): string => $placed['facility']->facility_id)->all();
+
+        $result = [
+            'floors' => $map->floors
+                ->filter(fn ($floor): bool => $floorVisible($floor->floor_code))
+                ->map(fn ($floor): array => ['floor_code' => $floor->floor_code, 'name' => $floor->name, 'elevation_m' => $floor->elevation_m])
+                ->values()->all(),
+            // Entrances with a unit code (when hideUnlinked, only those linked to a Smart Mall shop).
+            'units' => $entrances->whereNotNull('unit_code')
+                ->when($hideUnlinked, fn ($doors) => $doors->filter($shopOf))
+                ->groupBy('unit_code')->map(fn ($doors, $unit): array => [
+                    'unit_code' => $unit,
+                    'floor_code' => $doors->first()->node->floor_code,
                     'entrances' => $doors->count(),
                     'open_now' => $doors->contains($openNow),
-                    'hours' => Availability::describeShop($shop->schedule),
-                    'place' => 'shop:'.$shop->shop_id,
-                ];
-            })->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values()->all(),
+                    'shop_id' => $doors->map($shopOf)->filter()->first()?->shop_id,
+                    'place' => 'unit:'.$unit,
+                ])->sortKeys()->values()->all(),
+            // The Smart Mall app's shops with an entrance shown now, with their synced names and hours (ISM-197).
+            'shops' => $placedShops,
             'facilities' => $facilities->sortBy('facility_name')->map(fn ($facility): array => [
                 'name' => $facility->facility_name,
                 'type' => $facility->facility_type,
@@ -196,7 +233,8 @@ class PackagePresenter
             'end_points' => $map->endPoints()->with('node')->whereNotNull('map_node_id')->whereNull('problem')->get()
                 // An unassigned shop entrance without a unit code is no named destination (ISM-197).
                 ->reject(fn (MapEndPoint $point): bool => $point->kind === 'shop_entrance' && $point->unit_code === null && ! isset($shops[$point->map_node_id]))
-                ->filter(fn (MapEndPoint $point): bool => $point->node === null || $visible($point))
+                ->when($hideUnlinked, fn ($points) => $points->reject(fn (MapEndPoint $point): bool => $point->kind === 'facility' || ($point->kind === 'shop_entrance' && ! isset($shops[$point->map_node_id]))))
+                ->filter(fn (MapEndPoint $point): bool => $floorVisible($point->floor_code) && ($point->node === null || $visible($point)))
                 ->map(fn (MapEndPoint $point): array => [
                     'key' => $point->key,
                     'kind' => $point->kind,
@@ -206,7 +244,7 @@ class PackagePresenter
                     'place' => $point->place(),
                 ])->values()->all(),
             'checkpoints' => $map->checkpointAnchors()->with('node')->orderBy('checkpoint_code')->get()
-                ->filter(fn (MapCheckpointAnchor $anchor): bool => isset($checkpoints[$anchor->checkpoint_code]))
+                ->filter(fn (MapCheckpointAnchor $anchor): bool => isset($checkpoints[$anchor->checkpoint_code]) && $floorVisible($anchor->node->floor_code))
                 ->map(fn (MapCheckpointAnchor $anchor): array => [
                     'checkpoint_code' => $anchor->checkpoint_code,
                     'label' => $labels[$anchor->checkpoint_code] ?? null,
@@ -215,6 +253,35 @@ class PackagePresenter
                     'place' => 'checkpoint:'.$checkpoints[$anchor->checkpoint_code],
                 ])->values()->all(),
         ];
+
+        if ($includeUnplacedMallItems) {
+            $result['unplaced_shops'] = $map->shops()->get()
+                ->reject(fn ($shop): bool => in_array($shop->shop_id, $placedShopIds, true))
+                ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+                ->map(fn ($shop): array => [
+                    'shop_id' => $shop->shop_id,
+                    'name' => $shop->name,
+                    'codes' => array_values($shop->codes ?? []),
+                    'placed' => false,
+                    'place' => 'unplaced-shop:'.$shop->shop_id,
+                ])->values()->all();
+
+            $result['unplaced_facilities'] = collect($this->facilityDirectory->list($map))
+                ->filter(fn (array $item): bool => ($item['status'] ?? null) !== 'archived'
+                    && ! in_array($item['facility_id'], $placedFacilityIds, true)
+                    && (($item['floor_code'] ?? '') === '' || $floorVisible((string) $item['floor_code'])))
+                ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+                ->map(fn (array $item): array => [
+                    'facility_id' => $item['facility_id'],
+                    'name' => $item['name'],
+                    'type' => $item['facility_type'],
+                    'floor_code' => $item['floor_code'],
+                    'placed' => false,
+                    'place' => 'unplaced-facility:'.$item['facility_id'],
+                ])->values()->all();
+        }
+
+        return $result;
     }
 
     /**
@@ -222,15 +289,16 @@ class PackagePresenter
      * directions page lines the camera up with them (ISM-65). A code without
      * a printed width in its package is taken as the default print size.
      *
+     * @param  list<string>  $hiddenFloors
      * @return list<array{slug: string, checkpoint_code: string, label: string|null, floor_code: string, node_code: string, qr: array{x: float, y: float, z: float, yaw: float, height: float|null, width: float}}>
      */
-    public function qrCodes(MallMap $map): array
+    public function qrCodes(MallMap $map, array $hiddenFloors = []): array
     {
         $slugs = $map->mall_ref === null ? collect() : Checkpoint::query()->where('mall_ref', $map->mall_ref)->where('status', 'active')->pluck('public_slug', 'checkpoint_code');
         $labels = $this->checkpoints->labels($map);
 
         return $map->checkpointAnchors()->with('node')->orderBy('checkpoint_code')->get()
-            ->filter(fn (MapCheckpointAnchor $anchor): bool => isset($slugs[$anchor->checkpoint_code]))
+            ->filter(fn (MapCheckpointAnchor $anchor): bool => isset($slugs[$anchor->checkpoint_code]) && ! EmbedService::isFloorHidden($anchor->node->floor_code, $hiddenFloors))
             ->map(fn (MapCheckpointAnchor $anchor): array => [
                 'slug' => $slugs[$anchor->checkpoint_code],
                 'checkpoint_code' => $anchor->checkpoint_code,
@@ -261,9 +329,14 @@ class PackagePresenter
         ];
     }
 
-    public function fileUrl(MallMap $map, string $file): string
+    public function fileUrl(MallMap $map, string $file, ?string $version = null): string
     {
-        return URL::temporarySignedRoute('files.show', now()->addMinutes($this->lifetime()), ['mallMap' => $map->id, 'path' => $file]);
+        $params = ['mallMap' => $map->id, 'path' => $file];
+        if ($version !== null && $version !== '') {
+            $params['v'] = $version;
+        }
+
+        return URL::temporarySignedRoute('files.show', now()->addMinutes($this->lifetime()), $params);
     }
 
     private function lifetime(): int

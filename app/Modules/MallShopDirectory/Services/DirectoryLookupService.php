@@ -97,6 +97,41 @@ class DirectoryLookupService implements DirectoryLookup
     }
 
     /**
+     * @return array<string, array{mall_id: string, name: string, codes: list<string>, schedule: array<string, mixed>|null, timezone: string, version: int, active: bool}>
+     */
+    public function mapDetailsForMall(string $mallId): array
+    {
+        $shops = Shop::query()
+            ->where('mall_id', $mallId)
+            ->where('status', ShopStatus::Active->value)
+            ->with([
+                'mall',
+                'units' => fn ($query) => $query->where('status', '!=', 'archived')->orderBy('unit_code'),
+            ])
+            ->orderBy('name')
+            ->orderBy('shop_id')
+            ->get();
+
+        $result = [];
+        foreach ($shops as $shop) {
+            if ($shop->mall === null) {
+                continue;
+            }
+            $result[$shop->getKey()] = [
+                'mall_id' => $shop->mall_id,
+                'name' => $shop->name,
+                'codes' => $shop->units->pluck('unit_code')->unique()->values()->all(),
+                'schedule' => $shop->opening_schedule,
+                'timezone' => $shop->mall->timezone,
+                'version' => (int) $shop->directory_version,
+                'active' => true,
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
      * @return array{mall_id: string, name: string, facility_type: string, floor_code: string, is_accessible: bool, status: string, location_note: string|null, version: int}|null
      */
     public function facilityMapDetails(string $facilityId): ?array
@@ -117,6 +152,39 @@ class DirectoryLookupService implements DirectoryLookup
             'location_note' => $facility->location_note,
             'version' => (int) $facility->directory_version,
         ];
+    }
+
+    /**
+     * @return array<string, array{mall_id: string, name: string, facility_type: string, floor_code: string, is_accessible: bool, status: string, location_note: string|null, version: int}>
+     */
+    public function facilityMapDetailsForMall(string $mallId): array
+    {
+        $facilities = Facility::query()
+            ->whereHas('floor', fn ($floor) => $floor->where('mall_id', $mallId))
+            ->where('status', '!=', FacilityStatus::Archived->value)
+            ->with('floor')
+            ->orderBy('name')
+            ->orderBy('facility_id')
+            ->get();
+
+        $result = [];
+        foreach ($facilities as $facility) {
+            if ($facility->floor === null) {
+                continue;
+            }
+            $result[$facility->getKey()] = [
+                'mall_id' => $facility->floor->mall_id,
+                'name' => $facility->name,
+                'facility_type' => $facility->facility_type->value,
+                'floor_code' => $facility->floor->code,
+                'is_accessible' => (bool) $facility->is_accessible,
+                'status' => $facility->status->value,
+                'location_note' => $facility->location_note,
+                'version' => (int) $facility->directory_version,
+            ];
+        }
+
+        return $result;
     }
 
     /**

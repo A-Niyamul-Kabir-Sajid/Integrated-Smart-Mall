@@ -7,6 +7,7 @@ use App\Models\Checkpoint;
 use App\Models\MallMap;
 use App\Models\MapFacility;
 use App\Services\Availability;
+use App\Services\EmbedService;
 use App\Services\EntranceShops;
 use App\Services\FacilityDirectory;
 use Illuminate\Support\Facades\DB;
@@ -37,11 +38,12 @@ class PlaceResolver
     public const KINDS = ['checkpoint', 'node', 'unit', 'shop', 'facility', 'facility-type', 'facility-id', 'point'];
 
     /**
+     * @param  list<string>  $hiddenFloors  floor codes hidden from visitors
      * @return array{place: string, kind: string, value: string, label: string, node_ids: list<int>}
      *
      * @throws RouteNotPossible
      */
-    public function resolve(MallMap $map, RouteGraph $graph, string $place, string $field): array
+    public function resolve(MallMap $map, RouteGraph $graph, string $place, string $field, array $hiddenFloors = []): array
     {
         [$kind, $value] = array_pad(explode(':', $place, 2), 2, '');
         if (! in_array($kind, self::KINDS, true) || $value === '') {
@@ -50,8 +52,8 @@ class PlaceResolver
 
         [$label, $nodeIds] = match ($kind) {
             'checkpoint' => $this->checkpoint($map, $value),
-            'node' => $this->node($graph, $value),
-            'unit' => ["Shop {$value}", $this->unit($map, $value)],
+            'node' => $this->node($map, $graph, $value, $hiddenFloors),
+            'unit' => $this->unitPlace($map, $value),
             'shop' => $this->shop($map, $value),
             'facility' => [$value, $this->ids([...DB::table('map_facility_anchors')->where('mall_map_id', $map->id)->where('facility_name', $value)->pluck('map_node_id'), ...$this->openFacilityNodes($map, fn ($facility): bool => $facility->name === $value)])],
             'facility-type' => ['the nearest '.str_replace('_', ' ', $value), $this->ids([...DB::table('map_facility_anchors')->where('mall_map_id', $map->id)->where('facility_type', $value)->pluck('map_node_id'), ...$this->openFacilityNodes($map, fn ($facility): bool => $facility->facility_type === $value)])],
@@ -62,16 +64,40 @@ class PlaceResolver
         if ($nodeIds === []) {
             throw new RouteNotPossible('unknown_place', "{$place} is not on this map.", $field);
         }
+
+        if ($hiddenFloors !== []) {
+            $visible = array_values(array_filter($nodeIds, fn (int $id): bool => isset($graph->nodes[$id])));
+            if ($visible === []) {
+                throw new RouteNotPossible('floor_hidden', 'That floor is not available to visitors right now.', $field);
+            }
+            $nodeIds = $visible;
+        }
+
         if ($field !== 'from' && $kind !== 'checkpoint') {
             // A hidden door or facility, or one closed now and hidden when closed, is no destination.
             $open = array_values(array_diff($nodeIds, $this->availability->unavailableNodeIds($map)));
             if ($open === []) {
-                throw new RouteNotPossible('closed', "{$place} is closed or hidden now.", $field);
+                throw new RouteNotPossible('closed', ($label !== '' ? $label : $place).' is closed or hidden now.', $field);
             }
             $nodeIds = $open;
         }
 
         return ['place' => $place, 'kind' => $kind, 'value' => $value, 'label' => $label, 'node_ids' => $nodeIds];
+    }
+
+    /**
+     * A unit's doors, named after the Smart Mall shop on them when there is
+     * one ("Gadget Hub (G-03)"), else "Shop G-03".
+     *
+     * @return array{0: string, 1: list<int>}
+     */
+    private function unitPlace(MallMap $map, string $unit): array
+    {
+        $nodeIds = $this->unit($map, $unit);
+        $shops = $this->entranceShops->byNodeId($map);
+        $shop = collect($nodeIds)->map(fn (int $id) => $shops[$id] ?? null)->filter()->first();
+
+        return [$shop !== null ? "{$shop->name} ({$unit})" : "Shop {$unit}", $nodeIds];
     }
 
     /**
@@ -160,7 +186,7 @@ class PlaceResolver
             return ['', []];
         }
         if ($field !== 'from' && $placed['facility']->status !== 'open') {
-            throw new RouteNotPossible('closed', "{$place} is closed or hidden now.", $field);
+            throw new RouteNotPossible('closed', "{$placed['facility']->name} is closed now.", $field);
         }
 
         return [$placed['facility']->name, [$placed['node_id']]];
@@ -177,13 +203,27 @@ class PlaceResolver
     }
 
     /**
+     * @param  list<string>  $hiddenFloors
      * @return array{0: string, 1: list<int>}
      */
-    private function node(RouteGraph $graph, string $code): array
+    private function node(MallMap $map, RouteGraph $graph, string $code, array $hiddenFloors = []): array
     {
         $id = $graph->nodeIdOf($code);
+        if ($id !== null) {
+            return [$code, [$id]];
+        }
 
-        return [$code, $id === null ? [] : [$id]];
+        if ($hiddenFloors !== []) {
+            $hiddenNode = DB::table('map_nodes')
+                ->where('mall_map_id', $map->id)
+                ->where('node_code', $code)
+                ->first(['id', 'floor_code']);
+            if ($hiddenNode !== null && EmbedService::isFloorHidden((string) $hiddenNode->floor_code, $hiddenFloors)) {
+                return [$code, [(int) $hiddenNode->id]];
+            }
+        }
+
+        return [$code, []];
     }
 
     /**
