@@ -24,13 +24,16 @@ class MapShopController extends Controller
 
     /**
      * The attached shops (name, codes, hours, entrances) and every shop
-     * entrance of the map with its assignment.
+     * entrance of the map with its assignment, plus the designated mall's
+     * eligible synced shop directory for shop-sign linking.
      */
     public function index(MallMap $mallMap): JsonResponse
     {
         return response()->json([
             'data' => $this->shops->list($mallMap),
             'entrances' => $this->shops->entrances($mallMap),
+            'directory' => $this->shops->directory($mallMap),
+            'editor_mall_id' => $mallMap->shop_editor_mall_id,
         ]);
     }
 

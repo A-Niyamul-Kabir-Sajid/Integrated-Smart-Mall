@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $id
  * @property string $mall_map_id
  * @property int|null $map_display_id The Smart Mall app ad or sign it places (ISM-198): its content comes from there
+ * @property int|null $map_shop_id The Smart Mall app shop linked to a shop sign, when chosen from the mall directory
  * @property string $code
  * @property string $kind
  * @property string|null $floor_code
@@ -83,5 +84,15 @@ class Annotation extends Model
     public function display(): BelongsTo
     {
         return $this->belongsTo(MapDisplay::class, 'map_display_id');
+    }
+
+    /**
+     * The Smart Mall app shop linked to this shop sign, if chosen from the mall directory.
+     *
+     * @return BelongsTo<MapShop, $this>
+     */
+    public function shop(): BelongsTo
+    {
+        return $this->belongsTo(MapShop::class, 'map_shop_id');
     }
 }

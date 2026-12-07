@@ -1,7 +1,7 @@
 # 54 Shops on the map: directory sync, entrance assignment and shared opening hours
 
 **Covers:** EPIC-15, Jira ISM-197, decisions D-032 and D-033: MallShopDirectory (shop hours), ShopOwnerOperations (the owner's hours form), MapsNavigation (sync to the map service) and the separate app `map-service/` (attached shops, the 3D editor's **Shop** selector, the `shops:sync` API)
-**Automated tests:** Smart Mall app: `tests/Feature/Modules/MallShopDirectory/Services/ShopScheduleTest.php` (the shared schedule contract, saved weekly hours converted), `ShopDirectoryVersionTest.php` (versions raised and announced after commit), `OpeningStatusServiceTest.php`, `ShopOpeningHoursTest.php`, `tests/Feature/Modules/MallShopDirectory/Models/OpeningScheduleMigrationTest.php`, `tests/Feature/Modules/ShopOwnerOperations/ShopProfileTest.php` (the five types and refusals), `tests/Feature/Modules/MallShopDirectory/Http/ShopDetailTest.php`, `MallHomeTest.php`, `tests/Feature/Modules/MapsNavigation/ShopSyncTest.php` (queued sync, retries, late jobs, refusals, a view-only key, the gateway, `maps:shops`, registering approved and activated shops, `maps:register`), `MallMapPageTest.php` (each mall's own key). Map service: `map-service/tests/Feature/ShopSyncApiTest.php`, `ShopEntranceEditorTest.php`, `ApiKeyGrantTest.php`, `map-service/tests/Unit/ScheduleContractTest.php`, `map-service/tests/js/schedule.test.mjs` and `map-lists.test.mjs`
+**Automated tests:** Smart Mall app: `tests/Feature/Modules/MallShopDirectory/Services/ShopScheduleTest.php` (the shared schedule contract, saved weekly hours converted), `ShopDirectoryVersionTest.php` (versions raised and announced after commit), `OpeningStatusServiceTest.php`, `ShopOpeningHoursTest.php`, `tests/Feature/Modules/MallShopDirectory/Models/OpeningScheduleMigrationTest.php`, `tests/Feature/Modules/ShopOwnerOperations/ShopProfileTest.php` (the five types and refusals), `tests/Feature/Modules/MallShopDirectory/Http/ShopDetailTest.php`, `MallHomeTest.php`, `tests/Feature/Modules/MapsNavigation/ShopSyncTest.php` (queued sync, retries, late jobs, refusals, a view-only key, the gateway, `maps:shops`, registering approved and activated shops, `maps:register`), `MallMapPageTest.php` (each mall's own key). Map service: `map-service/tests/Feature/ShopSyncApiTest.php`, `ShopEntranceEditorTest.php`, `ShopSignPickerTest.php`, `ApiKeyGrantTest.php`, `map-service/tests/Unit/ScheduleContractTest.php`, `map-service/tests/js/schedule.test.mjs`, `map-lists.test.mjs`, `annotations.test.mjs` and `editor-layout.test.mjs`
 **Needs:** nothing else; this file is self-contained
 **Time:** about 60 minutes
 
@@ -10,6 +10,7 @@
 - The Smart Mall app attaches its mall's shops to a map of the map service. Each shop is known by its stable id; names and unit codes are only labels.
 - An approved shop is registered by itself: it appears in the 3D editor's **Shop** list before it has an entrance, but only on a map its mall edits. A shop detached on purpose stays off until it is attached again, and `maps:register` sends the existing shops and is safe to run twice.
 - In the 3D editor a shop entrance gets its shop from a searchable **Shop** list of the attached shops, or stays **Unassigned**. An empty list says so. Several entrances can share a shop and several can be its main door; a route to the shop goes to whichever door is nearest. An old entrance with only a unit code shows "unit G-101 (not linked)" and keeps working.
+- In the 3D editor's **Selected** panel, when **Kind** is **Shop sign**, **Shop / unit code (optional)** offers **No shop linked**, one entry per shop-and-unit pair from the map's designated mall directory (including shops with no placed entrance yet, and explicit "No unit code" entries for shops without a code, with no cross-mall leak), and **+ New (not in mall yet)** for provisional unit codes. Choosing a shop copies its name from the Smart Mall app into the sign's **Text**; changing the selection keeps the second line, placement, colours, visibility, schedule and tied node; legacy manual codes and unavailable selections survive unrelated edits.
 - One mall edits a map's shop list; another mall's key given the same map only views it, until the map service's administrator hands the list over. Each mall of the Smart Mall app uses its own key, and that key's abilities decide whether the mall only views its map or also sends its shops.
 - A shop owner keeps opening hours in one of five forms (always, one time, every day, weekly, each day its own), up to four intervals a day, or none (closed). After the save, a queued job sends the name, unit codes, hours, time zone and a version to the map service, which works out open or closed when visitors ask.
 - Renames and new hours keep the assignments; retries, repeats and late, older updates do no harm; clearing and detaching keep the entrance and its walkways; keys without `shops:sync`, for other maps or for a mall that does not edit the map are refused. A closure on one date is the mall suspending the shop. The hours form speaks Bangla.
@@ -104,21 +105,21 @@ Accounts: Smart Mall app `owner@demo.test` (owner of Cafe Brew) and `mall.admin@
 
 1. In a new window at the repository root: `php artisan maps:shops attach <MAP_ID> niagara-city-mall`.
 
-**Expect:** "Mall “Niagara City Mall”, id <MALL_ID>" and a table of 13 shops (every listed shop; Tech Galaxy, still a draft, is not there), each `attached` and `created`.
+**Expect:** "Mall “Niagara City Mall”, id <MALL_ID>" and a table of 16 shops (every listed shop), each `attached` and `created`.
 
 2. Run the same command again.
 
-**Expect:** the same 13 shops, each `already attached` and `unchanged`. Nothing is duplicated.
+**Expect:** the same 16 shops, each `already attached` and `unchanged`. Nothing is duplicated.
 
 3. `php artisan maps:shops list <MAP_ID> niagara-city-mall`.
 
-**Expect:** "This mall edits this map's shops." (the first mall to attach became the editor), then the 13 shops with unit codes, hours (for example Cafe Brew "Every day 08:00–23:00", Food Court "Every day 11:00–15:00, 17:00–23:30", Pharma Care "Always open", Sports Zone "No opening hours (closed)"), version 1 and 0 entrances.
+**Expect:** "This mall edits this map's shops." (the first mall to attach became the editor), then the 16 shops with unit codes, hours (for example Cafe Brew "Every day 08:00–23:00", Food Court "Every day 11:00–15:00, 17:00–23:30", Pharma Care "Always open", Sports Zone "No opening hours (closed)"), version 1 and 0 entrances.
 
 ### 3. Assign entrances in the 3D editor
 
 1. Reload the editor page and open `E-G-101` again as in step 1.
 
-**Expect:** a search box "Search shops by name or code" and a list: **Unassigned**, then the 13 shops by name with their codes, such as "Book Nook (F1-01)" and "Cafe Brew (G-01)".
+**Expect:** a search box "Search shops by name or code" and a list: **Unassigned**, then the 16 shops by name with their codes, such as "Book Nook (F1-01)" and "Cafe Brew (G-01)".
 
 2. Type `cafe` in the search box, choose **Cafe Brew (G-01)**, click **Save shop**.
 
@@ -178,7 +179,9 @@ foreach ($start in 'node:E-G-101', 'node:E-G-101-B') { (Invoke-RestMethod "$api/
 
 3. Window 4: repeat the `places.shops` command from step 4.1.
 
-**Expect:** Cafe Brew is gone from the list (its doors are hidden while closed, the map's default). The route of step 4.2 to `shop:<CAFE_ID>` answers 422 with `reason` `closed`.
+**Expect:** Cafe Brew is gone from the list (its doors are hidden while closed, the map's default). `(Invoke-RestMethod "$api/malls/niagara-city-mall" -Headers $read).data.places.unplaced_shops | Select-Object name` does **not** list Cafe Brew: it is still on the map, only closed. In Chrome, <http://127.0.0.1:8000/malls/niagara-city-mall/map> does not show Cafe Brew as "Not on map yet".
+
+**Must be refused:** the route of step 4.2 to `shop:<CAFE_ID>` answers 422 with `reason` `closed` and the message "Cafe Brew is closed or hidden now." (by name, never `shop:<CAFE_ID>`); with `to = 'unit:G-101'` it says "Cafe Brew (G-101) is closed or hidden now.".
 
 4. In the editor, open `E-G-101`. **Expect:** "Opening hours: No opening hours (closed) · from the shop “Cafe Brew” in the Smart Mall app" and "Closed now · hidden from visitors". Set **Outside its hours** to **Show it as closed**, **Save visibility**; do the same on `E-G-101-B`. Repeat step 4.1.
 
@@ -264,11 +267,11 @@ $old = @{ name = 'Old name'; codes = @('G-01'); schedule = $null; timezone = 'As
 
 **Must be refused:** 403 with `reason` `not_editor` ("Mall <MALL_ID> edits the shops of this map; this key may only view them. …"). The gate keeps Food Court (check in the editor).
 
-3. In the map service open <http://127.0.0.1:8100/admin/maps>. On "Sync mall map" the line under **Set shop editor** says "Shops edited by Niagara City Mall; other malls view them" (the names of the mall's keys). Write `other-mall` in that field, click **Set shop editor**.
+3. In the map service open <http://127.0.0.1:8100/admin/maps> and click **Edit** on "Sync mall map". Under **Shop editor mall ID**, the hint says "Shops edited by Niagara City Mall; other malls view them" (the names of the mall's keys). Write `other-mall` in **Shop editor mall ID** and click **Save changes**.
 
-**Expect:** "Mall other-mall now edits the shops of “Sync mall map”; its shops and their entrances stayed. Other keys only view them." `php artisan maps:shops list <MAP_ID> niagara-city-mall` now starts with "Mall other-mall edits this map's shops; this mall only views them." and still lists the shops; `php artisan maps:shops attach <MAP_ID> niagara-city-mall --shop=cafe-brew` prints "The API key lacks permission for this request: Mall other-mall edits the shops of this map; this key may only view them. …" and changes nothing.
+**Expect:** "Saved settings for “Sync mall map”: shop editor set to other-mall (shops and entrances kept)." `php artisan maps:shops list <MAP_ID> niagara-city-mall` now starts with "Mall other-mall edits this map's shops; this mall only views them." and still lists the shops; `php artisan maps:shops attach <MAP_ID> niagara-city-mall --shop=cafe-brew` prints "The API key lacks permission for this request: Mall other-mall edits the shops of this map; this key may only view them. …" and changes nothing.
 
-4. Write `<MALL_ID>` in the field again, **Set shop editor**. **Expect:** "Mall <MALL_ID> now edits the shops of “Sync mall map”; …", and `maps:shops list` says "This mall edits this map's shops." again.
+4. Click **Edit** on "Sync mall map", write `<MALL_ID>` in **Shop editor mall ID** again, and click **Save changes**. **Expect:** "Saved settings for “Sync mall map”: shop editor set to <MALL_ID> (shops and entrances kept).", and `maps:shops list` says "This mall edits this map's shops." again.
 
 ### 11. A mall whose key may only view
 
@@ -303,9 +306,29 @@ Before this step the map's shop list is edited by Niagara City Mall (step 10.4) 
 
 6. Bring it back explicitly: `php artisan maps:shops attach <MAP_ID> niagara-city-mall --shop=register-check-books`. **Expect:** `attached`. Run `php artisan maps:register niagara-city-mall` again: Register Check Books now says `already on 1 map`.
 
-7. A grant alone is not enough. Open <http://127.0.0.1:8100/admin/maps>, write `other-mall` under **Set shop editor** on "Sync mall map", click **Set shop editor**. Run `php artisan maps:register niagara-city-mall`.
+7. A grant alone is not enough. Open <http://127.0.0.1:8100/admin/maps>, click **Edit** on "Sync mall map", write `other-mall` in **Shop editor mall ID**, and click **Save changes**. Run `php artisan maps:register niagara-city-mall`.
 
-**Expect:** every shop says `already on 1 map` and nothing new is attached; a shop approved now would show `on no map: the mall edits no map yet (Set shop editor on the map service's Maps page)`. Write `<MALL_ID>` in the field again and click **Set shop editor**.
+**Expect:** every shop says `already on 1 map` and nothing new is attached; a shop approved now would show `on no map: the mall edits no map yet (Set shop editor on the map service's Maps page)`. Open **Edit** on "Sync mall map", write `<MALL_ID>` in **Shop editor mall ID** again, and click **Save changes**.
+
+### 13. Mall-aware shop picker on shop signs in the 3D editor
+
+1. Signed in as `admin@map.test` at <http://127.0.0.1:8100/admin/maps>, click **Open 3D editor** on "Sync mall map" (`http://127.0.0.1:8100/viewer/index.html?map=<MAP_ID>`). Click **＋ Shop sign**, click a wall on floor G, set **Text** to `Food Hall North`, **Second line** to `Level 1`, change **Tied to node** to `G-N0002`, and change **Background** to `#112233`.
+2. Open **Shop / unit code (optional)** and use its search box (for example type `food`).
+
+**Expect:** **No shop linked** first, one choice per shop-and-unit pair for Niagara City Mall's synced shops (such as **Food Court — F1-05** and **Food Court — F1-06**, and **Register Check Books — No unit code** with no fabricated code), and **+ New (not in mall yet)** last. No shop synced under `other-mall` appears.
+
+3. Pick an unplaced shop (a synced shop with no entrance on the map, such as **Book Nook — F1-01** or **Food Court — F1-06**), wait for "Saved …", and reload the page. Re-select the sign.
+
+**Expect:** as soon as you pick the shop, **Text** changes from `Food Hall North` to the shop's name in the Smart Mall app (`Book Nook` or `Food Court`), and the sign in 3D shows it. After reloading, the exact same shop-and-unit choice and that **Text** are restored, **Second line** (`Level 1`), **Tied to node** (`G-N0002`) and **Background** (`#112233`) are unchanged, and no entrance was placed for that shop.
+
+4. Using keyboard navigation (Tab to **Shop / unit code (optional)**, Arrow keys to **+ New (not in mall yet)**), verify **New shop unit code** appears and receives focus. Type `bad code!` first (**Expect:** inline validation message and nothing invalid saved), then type `f1-205`, wait for "Saved …", and reload the page.
+
+**Expect:** the sign restores with **Manual unit code — F1-205** (uppercased), no Smart Mall shop was created or attached, and all unrelated fields survived. Choose **Food Court — F1-06** to replace the provisional code, wait for save and reload (**Expect:** **Food Court — F1-06** restored, **Text** `Food Court`, and all other fields kept). Then choose **No shop linked**, wait for save and reload (**Expect:** **No shop linked**, optional association stays empty while **Text** (still `Food Court`), **Second line** and **Tied to node** remain intact). A manual unit code (**+ New**) never changes **Text**.
+
+5. Unrelated edit preservation and unavailable/empty states:
+   - On a sign with an older free-text manual unit code (e.g. `G 01`) or a previously linked shop whose mall editor later changes to `other-mall` (via **Edit** on <http://127.0.0.1:8100/admin/maps>), reload the editor, change only **Text colour**, wait for save and reload. **Expect:** the exact stored unit code or unavailable selection survives untouched and remains editable.
+   - Temporarily clear **Shop editor mall ID** on <http://127.0.0.1:8100/admin/maps> and reload the editor (**Expect:** the field explains that the map has no designated mall yet and keeps **+ New (not in mall yet)** working); set **Shop editor mall ID** back to `<MALL_ID>` afterwards.
+   - With DevTools blocking `/admin/maps/<MAP_ID>/shops` (failed lookup), reload the editor and select an existing linked sign (**Expect:** a warning explains that the directory failed to load, the existing selection is not erased, and **+ New (not in mall yet)** remains available).
 
 ## Things that must be refused
 
@@ -319,8 +342,9 @@ Before this step the map's shop list is edited by Niagara City Mall (step 10.4) 
 | Window 4, `SYNC_KEY` | `Invoke-RestMethod "$api/maps/$map/entrances/E-1-205/shop" -Method Put -Headers $sync -ContentType 'application/json' -Body (@{ shop_id = 'not-attached-shop' } | ConvertTo-Json)` | 422 `not_attached`; E-1-205 stays not linked |
 | Window 4, `SYNC_KEY` | `PATCH $api/shops/$cafe` with `schedule = @{ type = 'daily'; opens = '10:00'; closes = '10:00' }` | 422, `errors.schedule` "The opening and closing times must differ …" |
 | `admin@map.test` | <http://127.0.0.1:8100/admin/api-keys>, create a key with `shops:sync` and no mall id | "A key with shops:sync needs the Smart Mall app mall id it serves."; no key |
-| `admin@map.test` | <http://127.0.0.1:8100/admin/maps>, **Set shop editor** with `not a mall id!` | "A mall id is 1 to 64 letters, …"; the editor stays |
+| `admin@map.test` | <http://127.0.0.1:8100/admin/maps>, **Edit** → **Shop editor mall ID** with `not a mall id!` → **Save changes** | "A mall id is 1 to 64 letters, …"; the editor stays |
 | `admin@map.test` | `http://127.0.0.1:8100/admin/maps/<MAP_ID>/end-points`, **Add a point**: What is it `Shop entrance`, Name `Unit door`, Shop unit code `G-101`, **Main door** ticked, Floor `G`, x `21`, y `3` | "Unit G-101 already has a main door on this map. …"; no point added (a door without a shop keeps one main door per unit) |
+| `admin@map.test` | `PUT http://127.0.0.1:8100/admin/maps/<MAP_ID>/annotations` with a shop sign carrying a cross-mall `shop_id`, a mismatched `shop_id`/`unit_code` pair, a fabricated `unit_code` for a shop with no codes, or a malformed provisional code (`BAD CODE!`) | 422 validation error; nothing saved |
 | `owner@demo.test` | Hours form, **Every day**, Opens 1 `10:00` and Closes 1 empty | "Enter both an opening and a closing time, or leave the row empty."; the saved hours stay |
 | `owner@demo.test` | **Every day** 10:00–15:00 and 14:00–20:00 | "The hours of … overlap: 10:00–15:00 and 14:00–20:00."; nothing saved, nothing sent |
 | `owner@demo.test` | **Weekly, on chosen days** with no day ticked | "Choose at least one day of the week." |

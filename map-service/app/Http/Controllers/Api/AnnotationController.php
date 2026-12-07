@@ -34,15 +34,20 @@ class AnnotationController extends Controller
         $all = (bool) ($filters['all'] ?? false);
 
         $annotations = $mallMap->annotations()
-            ->with('mallMap')
+            ->with(['mallMap', 'display', 'shop'])
             ->when($filters['floor'] ?? null, fn ($query, $floor) => $query->where('floor_code', $floor))
             ->when($filters['unit_code'] ?? null, fn ($query, $unit) => $query->where('unit_code', $unit))
             ->when($filters['kind'] ?? null, fn ($query, $kind) => $query->where('kind', $kind))
             ->get();
 
+        $hideUnlinkedShopSigns = ! $all && (bool) $mallMap->hide_unlinked_items;
+
         return response()->json([
             'map_id' => $mallMap->id,
-            'data' => $annotations->map(fn (Annotation $a): array => $this->presenter->annotation($a))
+            'data' => $annotations
+                // When hide_unlinked_items is enabled, hide unlinked map-only shop signs from visitors; never auto-hide advertisements.
+                ->reject(fn (Annotation $a): bool => $hideUnlinkedShopSigns && $a->kind === 'shop_sign' && $a->map_shop_id === null && $a->map_display_id === null)
+                ->map(fn (Annotation $a): array => $this->presenter->annotation($a))
                 ->filter(fn (array $annotation): bool => $all || $annotation['availability']['visible'])->values(),
         ]);
     }
@@ -57,14 +62,14 @@ class AnnotationController extends Controller
         $this->published($mallMap);
         $annotation = $this->store->create($mallMap, $request->validated());
 
-        return response()->json(['data' => $this->presenter->annotation($annotation->load('mallMap'))], 201);
+        return response()->json(['data' => $this->presenter->annotation($annotation->load(['mallMap', 'display', 'shop']))], 201);
     }
 
     public function update(AnnotationRequest $request, MallMap $mallMap, string $code): JsonResponse
     {
         $annotation = $this->store->update($this->find($mallMap, $code), $request->validated());
 
-        return response()->json(['data' => $this->presenter->annotation($annotation)]);
+        return response()->json(['data' => $this->presenter->annotation($annotation->load(['mallMap', 'display', 'shop']))]);
     }
 
     public function destroy(MallMap $mallMap, string $code): Response
@@ -78,7 +83,7 @@ class AnnotationController extends Controller
     {
         $this->published($mallMap);
 
-        return $mallMap->annotations()->with(['mallMap', 'display'])->where('code', $code)->firstOr(fn () => abort(404, 'Annotation not found.'));
+        return $mallMap->annotations()->with(['mallMap', 'display', 'shop'])->where('code', $code)->firstOr(fn () => abort(404, 'Annotation not found.'));
     }
 
     private function published(MallMap $mallMap): void
