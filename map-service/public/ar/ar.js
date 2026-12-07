@@ -7,7 +7,7 @@
  *  - Live 2D corner mini-map radar showing current step position on the floor
  *  - Floating turn-by-turn HUD with Prev / Steps / Next controls
  */
-import * as M from './ar-math.js';
+import * as M from './ar-math.js?v=2';
 import { CodeScanner } from './code-scanner.js';
 import { XrSceneRenderer } from './xr-renderer.js';
 
@@ -38,6 +38,9 @@ const TEXT = {
         noCamera: 'Camera is unavailable on this device. Follow the 3D guide below.',
         permissionDenied: 'Camera access was denied. Tap Enable camera or follow the 3D guide below.',
         cameraFailed: 'Camera could not start ({reason}). Follow the 3D guide below.',
+        inAppBrowser: 'This page is open inside {app}, which often blocks the camera. Open it in Chrome to use AR. The steps below work here too.',
+        inAppBrowserGeneric: 'This page is open inside another app, which often blocks the camera. Open it in Chrome to use AR. The steps below work here too.',
+        openInChrome: 'Open in Chrome',
         previewNote: 'AR preview mode — use Prev/Next or arrow keys.',
         noDestination: 'No destination was chosen. Go back to the map and choose where to go.',
         expired: 'This AR link has expired. Go back to the map and tap AR Navigation again.',
@@ -116,6 +119,9 @@ const TEXT = {
         noCamera: 'এই ডিভাইসে ক্যামেরা পাওয়া যায়নি। নিচের থ্রিডি নির্দেশনা অনুসরণ করুন।',
         permissionDenied: 'ক্যামেরার অনুমতি দেওয়া হয়নি। "ক্যামেরা চালু করুন" চাপুন অথবা নিচের নির্দেশনা দেখুন।',
         cameraFailed: 'ক্যামেরা চালু হয়নি ({reason})। নিচের থ্রিডি নির্দেশনা অনুসরণ করুন।',
+        inAppBrowser: 'পাতাটি {app}-এর ভেতরে খোলা, যা প্রায়ই ক্যামেরা আটকে দেয়। এআর ব্যবহার করতে ক্রোমে খুলুন। নিচের ধাপগুলো এখানেও কাজ করে।',
+        inAppBrowserGeneric: 'পাতাটি অন্য একটি অ্যাপের ভেতরে খোলা, যা প্রায়ই ক্যামেরা আটকে দেয়। এআর ব্যবহার করতে ক্রোমে খুলুন। নিচের ধাপগুলো এখানেও কাজ করে।',
+        openInChrome: 'ক্রোমে খুলুন',
         previewNote: 'এআর প্রিভিউ মোড — আগের/পরের বাটন ব্যবহার করুন।',
         noDestination: 'কোনো গন্তব্য বেছে নেওয়া হয়নি। ম্যাপে ফিরে গিয়ে গন্তব্য বেছে নিন।',
         expired: 'এই এআর পাতার মেয়াদ শেষ। ম্যাপে ফিরে গিয়ে আবার এআর খুলুন।',
@@ -209,6 +215,7 @@ const state = {
     qrTimer: null,
     qrBusy: false,
     cameraActive: false,
+    inAppBrowser: null,  // App whose built-in browser opened the page (see M.inAppBrowser)
     voiceEnabled: false,
     phase: 'starting', // starting | aligning | guiding | lost | floor_change | arrived | failed
     confirmedFloor: null,
@@ -440,6 +447,19 @@ function setPhase(phase, extra = {}) {
     } else {
         panel.hidden = true;
     }
+}
+
+/**
+ * Inside an app's built-in browser the camera is often refused: the camera is not started on its own,
+ * and the visitor is offered Chrome (on Android) or a try anyway with Enable camera.
+ */
+function showInAppBrowserNotice(app) {
+    const link = $('open-chrome');
+    if (link && /Android/i.test(navigator.userAgent)) {
+        link.href = M.chromeIntentUrl(location.href);
+        link.hidden = false;
+    }
+    showCameraPrompt(app === 'app' ? t('inAppBrowserGeneric') : t('inAppBrowser', { app }), true);
 }
 
 async function startCamera() {
@@ -2442,7 +2462,7 @@ function boot() {
         if (document.hidden) {
             stopXrSession();
             stopCamera();
-        } else if (!PREVIEW && !state.xr.session && !state.cameraActive) {
+        } else if (!PREVIEW && !state.inAppBrowser && !state.xr.session && !state.cameraActive) {
             startCamera();
         }
     });
@@ -2452,8 +2472,11 @@ function boot() {
     checkXrSupport();
     startArLoop();
 
+    state.inAppBrowser = PREVIEW ? null : M.inAppBrowser(navigator.userAgent);
     if (PREVIEW) {
         toast(t('previewNote'));
+    } else if (state.inAppBrowser) {
+        showInAppBrowserNotice(state.inAppBrowser);
     } else {
         startCamera();
     }

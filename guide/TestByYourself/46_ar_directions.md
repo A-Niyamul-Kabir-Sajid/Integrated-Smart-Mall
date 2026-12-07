@@ -115,6 +115,36 @@ The test mall is not your building, so its walls will not match your room. The a
 **Expect:**
 - A compact red camera prompt appears with **Enable camera**, while the floating route instructions remain visible and interactive underneath.
 
+### A3. Inside an app's built-in browser
+
+Apps such as Instagram, Facebook and Messenger open links in their own built-in browser, which often refuses the camera. This part pretends to be one by changing the browser's user agent.
+
+1. In PowerShell, in `map-service`: `php artisan tinker ..\guide\TestByYourself\scripts\ar-preview-link.php`. Copy the printed address **without** the `#preview` at its end.
+2. In Chrome on the computer open a new tab, press F12, then in DevTools **⋮** → **More tools** → **Network conditions**. Under **User agent** untick **Use browser default**, choose **Custom…** and paste:
+
+```text
+Mozilla/5.0 (Linux; Android 14; SM-S918B; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 Instagram 361.0.0.35.82 Android
+```
+
+3. Keep DevTools open, paste the address from step 1 into the tab and press Enter.
+
+**Expect:**
+- Chrome does **not** ask for the camera.
+- In red: "This page is open inside Instagram, which often blocks the camera. Open it in Chrome to use AR. The steps below work here too.", with the buttons **Open in Chrome** and **Enable camera**.
+- The instruction card and **Next ›** / **Steps** work as in A2.
+- Hold the mouse over **Open in Chrome**: the address in the bottom corner starts `intent://127.0.0.1:8100/embed/maps/` and contains `package=com.android.chrome`. (Clicking it on a computer does nothing; on a phone it opens Chrome, see B5.)
+
+4. Replace the custom user agent with the same text without `Instagram 361.0.0.35.82 Android` at the end:
+
+```text
+Mozilla/5.0 (Linux; Android 14; SM-S918B; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36
+```
+
+and reload. **Expect:** "This page is open inside another app, which often blocks the camera. Open it in Chrome to use AR. The steps below work here too."
+
+5. Click **Enable camera**. **Expect:** Chrome asks for the camera now (the visitor may still try).
+6. Tick **Use browser default** again and reload. **Expect:** no **Open in Chrome** button; Chrome asks for the camera at once, as in A2.4.
+
 ### A4. Bangla
 
 1. In PowerShell, in `map-service`: `$env:LINK_LANG='bn'; php artisan tinker ..\guide\TestByYourself\scripts\ar-preview-link.php; $env:LINK_LANG=''`. Open the printed address.
@@ -197,6 +227,17 @@ Run these six live-building checks after placing a surveyed checkpoint QR (e.g. 
 | Pause an ad / hide a floor / exit & restart | Hide an ad in **Map ads & signs** or hide a floor; tap **✕** or **Done · Back to map** and reopen AR | Hidden ad/floor disappears immediately; exiting releases the camera without freezing Chrome and a second AR session starts cleanly |
 | 3D Editor companion shop sign | In the 3D viewer, add a new **Shop entrance**, pick a shop, tick **Also create a shop sign**, save, then move the sign higher | The sign inherits the shop ID & name, previews above the door, and moving the sign higher never moves the route endpoint |
 
+### B5. From another app's built-in browser
+
+1. Send yourself the map address `http://127.0.0.1:8000/malls/niagara-city-mall/map` in Facebook Messenger or an Instagram message, and tap it there (not in Chrome). It opens in the app's own browser.
+2. Choose To "Shop 1-105", tap **Show route**, then **AR navigation**.
+
+**Expect:** the AR page does not start the camera on its own and says "This page is open inside Messenger, …" (or Instagram, Facebook, "another app") with **Open in Chrome** and **Enable camera**; the steps work.
+
+3. Tap **Open in Chrome**.
+
+**Expect:** Chrome opens the same AR page (To Shop 1-105) and asks for the camera; after **Allow**, the live camera view of B1.3 appears. If more than 15 minutes passed since step 2, the link has expired: go back to the map in Chrome and tap **AR navigation** again.
+
 ## Things that must be refused
 
 | Who | Try | Expect |
@@ -208,6 +249,7 @@ Run these six live-building checks after placing a surveyed checkpoint QR (e.g. 
 | Any other site | `curl.exe -s -D - -o NUL "<an AR link>"` | `Content-Security-Policy: … frame-ancestors 'none'`: no site may frame the AR page |
 | Visitor | In AR, point the camera at a QR code that is not a sign of this mall (any other QR code) | "This QR code is not on this map." and no line-up |
 | Visitor | Open AR on a floor where an advertisement or shop sign is marked **Hidden** (or placed on another/hidden floor) | That hidden or other-floor ad/sign does **not** appear in the AR overlay or mini-map |
+| Visitor in an app's built-in browser (A3 or B5) | Open an AR link there | The camera is **not** started on its own; "This page is open inside …" with **Open in Chrome** |
 | Visitor on the phone over Wi-Fi by the computer's address (`http://192.168.x.x:8000`, no `adb reverse`) | Open the Map page | No "View in AR" button; an AR link opened that way says "AR needs a secure (https) address. Use the map instead." |
 
 ## If something looks wrong

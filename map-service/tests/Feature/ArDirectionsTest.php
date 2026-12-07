@@ -114,6 +114,7 @@ class ArDirectionsTest extends TestCase
             ->assertSee('<video id="camera"', false)
             ->assertSee('<canvas id="ar-canvas"', false)
             ->assertSee('id="minimap"', false)
+            ->assertSee('<a id="open-chrome"', false)
             ->assertSee('id="hud"', false)
             ->assertSee('id="instruction-card"', false)
             ->assertSee('id="next-step"', false)

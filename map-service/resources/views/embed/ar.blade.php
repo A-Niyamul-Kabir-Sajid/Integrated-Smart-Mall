@@ -9,7 +9,7 @@
     <link rel="icon" href="{{ asset('favicon.svg') }}?v=1" type="image/svg+xml">
     <link rel="icon" href="{{ asset('favicon.ico') }}?v=1" sizes="any">
     <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}?v=1">
-    <link rel="stylesheet" href="{{ asset('ar/ar.css') }}?v=9">
+    <link rel="stylesheet" href="{{ asset('ar/ar.css') }}?v=10">
 </head>
 <body>
 <video id="camera" class="camera" autoplay playsinline muted></video>
@@ -42,6 +42,7 @@
         <div id="camera-prompt" class="camera-prompt" hidden>
             <p id="camera-status" role="status" aria-live="polite"></p>
             <div class="prompt-actions">
+                <a id="open-chrome" class="pill-btn primary" href="#" hidden data-t="openInChrome">Open in Chrome</a>
                 <button type="button" id="start-camera" class="pill-btn primary" data-t="enableCamera">Enable camera</button>
                 <button type="button" id="back-to-map" class="pill-btn" data-t="backToMap">Back to map</button>
             </div>
@@ -111,6 +112,6 @@
 </div>
 
 <script type="application/json" id="ar-config">@json($config)</script>
-<script type="module" src="{{ asset('ar/ar.js') }}?v=12"></script>
+<script type="module" src="{{ asset('ar/ar.js') }}?v=13"></script>
 </body>
 </html>
