@@ -24,8 +24,8 @@ use SensitiveParameter;
  * in place within the edit window, withdrawn rather than deleted.
  *
  * The verified badge is never an input. A product review is verified only by presenting a
- * purchase code, which is redeemed through PurchaseVerification inside the same transaction
- * that saves the review: if the code is refused, nothing is saved.
+ * review key (a purchase credential), which is redeemed through PurchaseVerification inside
+ * the same transaction that saves the review: if the key is refused, nothing is saved.
  */
 class ReviewService
 {
@@ -47,7 +47,7 @@ class ReviewService
 
     /**
      * Writes or updates the author's review of one shop listing, optionally verifying it with a
-     * purchase code from the shop.
+     * review key from the shop.
      *
      * @param  array{rating: int|string, title?: string|null, body: string}  $data
      */
@@ -57,14 +57,14 @@ class ReviewService
     }
 
     /**
-     * Verifies one of the author's existing, unverified product reviews with a purchase code.
+     * Verifies one of the author's existing, unverified product reviews with a review key.
      */
     public function verifyOwnReview(User $author, Review $review, #[SensitiveParameter] string $purchaseCode): Review
     {
         $this->ensureAuthor($author, $review);
 
         if ($review->isShopReview()) {
-            throw new BusinessRuleViolation('review.verification_needs_product', __('Only reviews of a product can be verified with a purchase code.'));
+            throw new BusinessRuleViolation('review.verification_needs_product', __('Only reviews of a product can be verified with a review key.'));
         }
 
         if (! in_array($review->status, [ReviewStatus::Published, ReviewStatus::Pending], true)) {

@@ -57,6 +57,9 @@ class TokenVerificationService implements PurchaseVerifier
                     'redeemed_at' => now(),
                 ]);
 
+                // A used key is spent: the buyer's kept copy is no longer needed.
+                $token->forceFill(['buyer_secret' => null])->save();
+
                 $purchase = $token->purchaseItem->purchase;
                 $this->audit->record('verification.credential_redeemed', $token, [
                     'purchase_item_id' => $token->purchase_item_id,

@@ -10,6 +10,8 @@ use App\Modules\ProductsCatalogue\Models\ShopProduct;
 use App\Modules\PurchaseVerification\Enums\PurchaseStatus;
 use App\Modules\PurchaseVerification\Events\PurchaseStatusChanged;
 use App\Modules\PurchaseVerification\Models\Purchase;
+use App\Modules\PurchaseVerification\Models\PurchaseItem;
+use App\Modules\PurchaseVerification\Models\VerificationToken;
 use App\Modules\SharedPlatform\Enums\Ability;
 use App\Modules\SharedPlatform\Services\AuditLogger;
 use Carbon\CarbonImmutable;
@@ -119,7 +121,18 @@ class PurchaseService
         }
 
         $from = $purchase->status;
-        $purchase->update(['status' => $to]);
+
+        DB::transaction(function () use ($purchase, $to): void {
+            $purchase->update(['status' => $to]);
+
+            if ($to !== PurchaseStatus::Completed) {
+                // The sale's review keys stop working, so the buyer's kept copies go too.
+                VerificationToken::query()
+                    ->whereIn('purchase_item_id', PurchaseItem::query()->select('purchase_item_id')->where('purchase_id', $purchase->getKey()))
+                    ->whereNotNull('buyer_secret')
+                    ->update(['buyer_secret' => null]);
+            }
+        });
 
         $this->audit->record('purchase.status_changed', $purchase, ['from' => $from->value, 'to' => $to->value], $shop->mall_id, $shop->getKey());
         PurchaseStatusChanged::dispatch($purchase->getKey(), $shop->getKey(), $from, $to);

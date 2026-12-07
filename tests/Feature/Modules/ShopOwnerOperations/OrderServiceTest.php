@@ -8,7 +8,11 @@ use App\Modules\AccountsAccess\Models\User;
 use App\Modules\AccountsAccess\Services\MembershipService;
 use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\ProductsCatalogue\Models\ShopProduct;
+use App\Modules\PurchaseVerification\Contracts\PurchaseVerifier;
+use App\Modules\PurchaseVerification\Enums\CredentialState;
 use App\Modules\PurchaseVerification\Models\Purchase;
+use App\Modules\PurchaseVerification\Models\VerificationToken;
+use App\Modules\PurchaseVerification\Services\VerificationCredentialService;
 use App\Modules\SharedPlatform\Notifications\SystemNotice;
 use App\Modules\ShopOwnerOperations\Enums\OrderStatus;
 use App\Modules\ShopOwnerOperations\Enums\ShopFunction;
@@ -189,6 +193,23 @@ class OrderServiceTest extends TestCase
         $this->assertMatchesRegularExpression('/^RC-\d{8}-[A-Z0-9]{6}$/', PurchaseReceipt::query()->sole()->receipt_number);
         $this->assertSame(['requested', 'accepted', 'ready', 'completed'], $order->events->pluck('to_status')->all());
         $this->assertNotNull($order->completed_at);
+
+        // Each line got a review key for the buyer's account, and the buyer is told where to find them.
+        $keys = app(VerificationCredentialService::class)->summariesForBuyer($this->customer, $purchase);
+        $this->assertCount(2, $keys);
+        $this->assertSame(2, VerificationToken::query()->count());
+
+        foreach ($purchase->items as $item) {
+            $this->assertSame(CredentialState::Active, $keys[$item->getKey()]->state);
+            $this->assertMatchesRegularExpression('/^ismv_[A-Za-z0-9_-]{43}$/', (string) $keys[$item->getKey()]->secret);
+            $this->assertTrue(app(PurchaseVerifier::class)->checkEligibility($this->customer->getKey(), $keys[$item->getKey()]->secret, $item->shop_product_id)->eligible);
+        }
+
+        $stranger = User::factory()->create();
+        $this->assertFalse(app(PurchaseVerifier::class)->checkEligibility($stranger->getKey(), $keys[$purchase->items->first()->getKey()]->secret)->eligible, 'an order key is bound to the buyer');
+        Notification::assertSentTo($this->customer, SystemNotice::class, fn (SystemNotice $notice): bool => $notice->title === 'Order collected'
+            && str_contains($notice->body, 'review keys')
+            && $notice->actionUrl === route('account.purchases.show', $purchase));
     }
 
     public function test_a_wrong_pickup_code_hands_nothing_over(): void
@@ -215,6 +236,7 @@ class OrderServiceTest extends TestCase
         $this->assertSame(OrderStatus::Accepted, $order->fresh()->status);
         $this->assertSame(0, Purchase::query()->count());
         $this->assertSame(0, PurchaseReceipt::query()->count());
+        $this->assertSame(0, VerificationToken::query()->count(), 'no review keys without a sale');
         $this->assertSame(1, ListingStock::query()->sole()->on_hand);
     }
 

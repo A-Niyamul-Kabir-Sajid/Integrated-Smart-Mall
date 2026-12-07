@@ -7,6 +7,9 @@ use App\Modules\AccountsAccess\Models\User;
 use App\Modules\AccountsAccess\Services\MembershipService;
 use App\Modules\MallShopDirectory\Models\Shop;
 use App\Modules\ProductsCatalogue\Models\ShopProduct;
+use App\Modules\PurchaseVerification\Models\Purchase;
+use App\Modules\PurchaseVerification\Models\VerificationToken;
+use App\Modules\PurchaseVerification\Services\VerificationCredentialService;
 use App\Modules\ShopOwnerOperations\Enums\OrderStatus;
 use App\Modules\ShopOwnerOperations\Enums\ShopFunction;
 use App\Modules\ShopOwnerOperations\Models\ShopOrder;
@@ -123,8 +126,33 @@ class OrderWorkflowTest extends TestCase
         $this->assertSame(OrderStatus::Completed, $order->status);
 
         $this->get(route('workspace.orders.show', [$this->shop, $order]))->assertSee('Open the recorded sale and receipt');
-        $this->actingAs($this->customer)->get(route('orders.show', $order))->assertSee('Open your receipt');
+        $this->actingAs($this->customer)->get(route('orders.show', $order))->assertSee('Open your receipt')->assertSee('Your review verification keys are there');
         $this->get(route('account.purchases.show', $order->purchase_id))->assertOk()->assertSee('RC-')->assertSee('৳240.00');
+    }
+
+    public function test_the_buyer_takes_the_review_key_from_the_purchase_and_verifies_a_review_once(): void
+    {
+        $order = $this->placeOrder();
+        $this->actingAs($this->cashier)->post(route('workspace.orders.accept', [$this->shop, $order]));
+        $this->post(route('workspace.orders.complete', [$this->shop, $order]), ['pickup_code' => $order->pickup_code])
+            ->assertRedirect()->assertSessionHas('status', 'The goods were handed over and the sale was recorded. The customer finds the review keys in their account.');
+        $purchase = Purchase::query()->sole();
+        $this->assertSame(1, VerificationToken::query()->count());
+
+        $key = app(VerificationCredentialService::class)->summariesForBuyer($this->customer, $purchase)[$purchase->items->first()->getKey()]->secret;
+        $reviewPage = route('listings.reviews.index', ['publicMall' => $this->shop->mall->slug, 'publicListing' => $this->coffee->getKey()]);
+
+        $this->actingAs($this->customer)->get(route('account.purchases.show', $purchase))->assertOk()
+            ->assertSee('Review verification keys')->assertSee('value="'.$key.'"', false)
+            ->assertSee('href="'.$reviewPage.'#review-key='.$key.'"', false);
+
+        $this->get($reviewPage)->assertOk()->assertSee('Review verification key (optional)')->assertSee('data-review-key-notice="filled"', false)->assertSee('review-key=', false);
+        $this->post($reviewPage, ['rating' => 5, 'body' => 'Great coffee, collected on time.', 'purchase_code' => $key])->assertRedirect($reviewPage);
+        $this->get($reviewPage)->assertSee('Verified purchase');
+
+        $this->get(route('account.purchases.show', $purchase))->assertSee('Used for a review')->assertDontSee($key);
+        $this->actingAs(User::factory()->create())->from($reviewPage)->post($reviewPage, ['rating' => 1, 'body' => 'Trying to borrow a key.', 'purchase_code' => $key])
+            ->assertSessionHasErrors();
     }
 
     public function test_declining_shows_the_reason_to_the_customer(): void

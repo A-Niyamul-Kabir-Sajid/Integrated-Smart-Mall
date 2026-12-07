@@ -13,6 +13,7 @@ use App\Modules\PurchaseVerification\Models\PurchaseItem;
 use App\Modules\PurchaseVerification\Services\PurchaseService;
 use App\Modules\PurchaseVerification\Services\VerificationCredentialService;
 use App\Modules\SharedPlatform\Services\AuditLogger;
+use App\Modules\ShopOwnerOperations\DTOs\RecordedSaleData;
 use App\Modules\ShopOwnerOperations\Enums\ShopArea;
 use App\Modules\ShopOwnerOperations\Models\ShopReturn;
 use Illuminate\Support\Facades\DB;
@@ -20,10 +21,11 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 
 /**
- * Sales rung up at the counter (Jira ISM-107/ISM-157): staff with the orders area record
- * a completed sale, optionally for a known customer account, in one transaction that also
- * takes the goods out of stock and issues the receipt. Staff may then issue the one-time
- * review code of a line, and void a sale entered by mistake, which puts the goods back.
+ * Sales rung up at the counter (Jira ISM-107/ISM-157, D-028): staff with the orders area
+ * record a completed sale, optionally for a known customer account, in one transaction
+ * that also takes the goods out of stock, issues the receipt and issues a review key for
+ * every line. Staff may replace a line's lost key, and void a sale entered by mistake,
+ * which puts the goods back and stops its keys.
  */
 class SaleService
 {
@@ -37,9 +39,13 @@ class SaleService
     ) {}
 
     /**
+     * Records the sale. A tracked listing without enough stock refuses the whole sale, and
+     * nothing is saved. A walk-in sale (no customer) also gets review keys: whoever presents
+     * one first may use it, so staff hand it to the buyer only.
+     *
      * @param  array{items: list<array{shop_product_id: string, quantity: int|string, unit_price_amount?: string|float|null, line_discount_amount?: string|float|null}>, buyer_contact?: string|null, receipt_ref?: string|null}  $data
      */
-    public function record(User $staff, Shop $shop, array $data): Purchase
+    public function record(User $staff, Shop $shop, array $data): RecordedSaleData
     {
         Gate::forUser($staff)->authorize(ShopArea::Orders->ability(), $shop);
 
@@ -53,7 +59,7 @@ class SaleService
 
         $reference = trim((string) ($data['receipt_ref'] ?? ''));
 
-        return DB::transaction(function () use ($staff, $shop, $data, $buyer, $reference): Purchase {
+        return DB::transaction(function () use ($staff, $shop, $data, $buyer, $reference): RecordedSaleData {
             $purchase = $this->purchases->recordPurchase($staff, $shop, [
                 'external_receipt_ref' => $reference === '' ? 'W-'.now()->format('Ymd').'-'.Str::upper(Str::random(6)) : $reference,
                 'buyer_user_id' => $buyer?->getKey(),
@@ -66,12 +72,12 @@ class SaleService
 
             $this->receipts->issue($purchase, $staff);
 
-            return $purchase;
+            return new RecordedSaleData($purchase, $this->credentials->issueForPurchase($staff, $purchase));
         });
     }
 
     /**
-     * Cancels a sale entered by mistake: the sale becomes voided, its review codes stop
+     * Cancels a sale entered by mistake: the sale becomes voided, its review keys stop
      * working (through PurchaseVerification) and the goods go back into stock.
      */
     public function void(User $staff, Purchase $purchase, string $reason): Purchase
@@ -103,18 +109,19 @@ class SaleService
     }
 
     /**
-     * Issues the one-time review code of a sale line for a known customer. The raw secret is
-     * in the result once and is never stored.
+     * Gives a sale line a review key: a first one for a line that has none (a sale recorded
+     * before keys were issued automatically), otherwise a new secret that replaces a lost,
+     * expired or revoked key. A used key cannot be replaced. The secret is in the result once.
      */
-    public function issueReviewCode(User $staff, PurchaseItem $item): IssuedCredentialData
+    public function issueReviewKey(User $staff, PurchaseItem $item): IssuedCredentialData
     {
         $purchase = $item->purchase;
         Gate::forUser($staff)->authorize(ShopArea::Orders->ability(), $purchase->shop);
 
-        if ($purchase->buyer_user_id === null) {
-            throw new BusinessRuleViolation('sale.no_buyer', __('A review code needs a known customer account on the sale.'));
-        }
+        $existing = $item->verificationToken()->first();
 
-        return $this->credentials->issueCredential($staff, $item);
+        return $existing === null
+            ? $this->credentials->issueCredential($staff, $item)
+            : $this->credentials->reissueCredential($staff, $existing->setRelation('purchaseItem', $item));
     }
 }
