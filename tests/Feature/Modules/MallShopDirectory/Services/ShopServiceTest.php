@@ -89,4 +89,48 @@ class ShopServiceTest extends TestCase
         $this->assertSame($from, $shop->fresh()->status->value);
         Event::assertNotDispatched(ShopStatusChanged::class);
     }
+
+    public function test_refuses_a_seventeenth_listed_shop_in_one_mall(): void
+    {
+        Event::fake([ShopStatusChanged::class]);
+        $mall = Mall::factory()->create();
+        Shop::factory()->count(ShopService::MAX_LISTED_SHOPS_PER_MALL - 1)->for($mall)->create(['status' => 'active']);
+        Shop::factory()->for($mall)->create(['status' => 'closed']);
+        $draft = Shop::factory()->for($mall)->create(['status' => 'draft']);
+
+        $this->assertRuleViolated('shop.mall_full', fn () => app(ShopService::class)->changeStatus($draft, ShopStatus::Active));
+
+        $this->assertSame('draft', $draft->fresh()->status->value);
+        Event::assertNotDispatched(ShopStatusChanged::class);
+    }
+
+    public function test_drafts_archived_shops_and_other_malls_do_not_use_up_the_spaces(): void
+    {
+        $mall = Mall::factory()->create();
+        Shop::factory()->count(ShopService::MAX_LISTED_SHOPS_PER_MALL - 1)->for($mall)->create(['status' => 'active']);
+        Shop::factory()->count(3)->for($mall)->create(['status' => 'draft']);
+        Shop::factory()->count(3)->for($mall)->create(['status' => 'archived']);
+        Shop::factory()->count(2)->create(['status' => 'active']);
+        $draft = Shop::factory()->for($mall)->create(['status' => 'draft']);
+
+        app(ShopService::class)->changeStatus($draft, ShopStatus::Active);
+
+        $this->assertSame('active', $draft->fresh()->status->value);
+        $this->assertSame(ShopService::MAX_LISTED_SHOPS_PER_MALL, Shop::query()->where('mall_id', $mall->getKey())->whereIn('status', ['active', 'closed'])->count());
+    }
+
+    public function test_a_full_mall_still_closes_reopens_and_archives_its_shops(): void
+    {
+        $mall = Mall::factory()->create();
+        $shops = Shop::factory()->count(ShopService::MAX_LISTED_SHOPS_PER_MALL)->for($mall)->create(['status' => 'active']);
+        $service = app(ShopService::class);
+
+        $service->changeStatus($shops[0], ShopStatus::Closed);
+        $service->changeStatus($shops[0], ShopStatus::Active);
+        $service->changeStatus($shops[1], ShopStatus::Archived);
+        $service->changeStatus($draft = Shop::factory()->for($mall)->create(['status' => 'draft']), ShopStatus::Active);
+
+        $this->assertSame('active', $shops[0]->fresh()->status->value);
+        $this->assertSame('active', $draft->fresh()->status->value);
+    }
 }

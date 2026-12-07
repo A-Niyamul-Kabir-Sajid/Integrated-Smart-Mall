@@ -23,6 +23,12 @@ use Illuminate\Support\Str;
  */
 class ShopService
 {
+    /**
+     * The most listed (active or closed) shops one mall may have: the shop spaces of its indoor
+     * map. Drafts awaiting approval and archived shops hold no space and are not counted.
+     */
+    public const MAX_LISTED_SHOPS_PER_MALL = 16;
+
     public function __construct(
         private AuditLogger $audit,
         private PhoneNumberNormalizer $phones,
@@ -252,6 +258,10 @@ class ShopService
         }
 
         DB::transaction(function () use ($shop, $from, $to, $reason): void {
+            if ($to->isListed() && ! $from->isListed()) {
+                $this->ensureMallHasRoom($shop);
+            }
+
             $shop->update(['status' => $to]);
 
             $this->audit->record('shop.status_changed', $shop, array_filter([
@@ -265,6 +275,26 @@ class ShopService
         });
 
         return $shop;
+    }
+
+    /**
+     * Refuses a shop that would take the mall past its map's shop spaces. The mall row is locked
+     * so two approvals at the same moment cannot both take the last space.
+     *
+     * @throws BusinessRuleViolation shop.mall_full
+     */
+    private function ensureMallHasRoom(Shop $shop): void
+    {
+        Mall::query()->whereKey($shop->mall_id)->lockForUpdate()->first();
+
+        $listed = Shop::query()
+            ->where('mall_id', $shop->mall_id)
+            ->whereIn('status', [ShopStatus::Active->value, ShopStatus::Closed->value])
+            ->count();
+
+        if ($listed >= self::MAX_LISTED_SHOPS_PER_MALL) {
+            throw new BusinessRuleViolation('shop.mall_full', __('This mall already has :max shops, as many as its map has room for. Archive a shop that has left before opening another.', ['max' => self::MAX_LISTED_SHOPS_PER_MALL]));
+        }
     }
 
     /**

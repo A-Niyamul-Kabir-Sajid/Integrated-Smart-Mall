@@ -287,7 +287,7 @@ Before this step the map's shop list is edited by Niagara City Mall (step 10.4) 
 
 **Expect:** the application is pending. Window 3 shows no new job, and `php artisan maps:shops list <MAP_ID> niagara-city-mall` does not list Register Check Books: a pending shop is not sent.
 
-2. Sign out, sign in as `mall.admin@demo.test`, open `http://127.0.0.1:8000/admin/malls/<MALL_ID>/shop-applications`. Next to `Register Check Books` click **Approve**.
+2. Sign out, sign in as `mall.admin@demo.test`. The demo mall already has 16 open or temporarily closed shops, the most it may have, so first open `http://127.0.0.1:8000/admin/malls/<MALL_ID>/shops`, click **Edit** next to `Sports Zone`, write `Moved out of the mall` in **Reason for archiving** and click **Archive the shop** (window 3 shows a job for Sports Zone; that is expected). Then open `http://127.0.0.1:8000/admin/malls/<MALL_ID>/shop-applications`. Next to `Register Check Books` click **Approve**.
 
 **Expect:** window 3 shows one `SyncShopToMapService` job DONE. `php artisan maps:shops list <MAP_ID> niagara-city-mall` now lists Register Check Books with 0 entrances. Note its shop id as `NEW_ID`. Reload the 3D editor and open `E-1-205` as in step 1: its **Shop** list offers **Register Check Books**. Nothing was placed, so a route to it is refused: window 4, `Invoke-RestMethod "$api/maps/$map/routes?from=node:G-C01&to=shop:<NEW_ID>" -Headers $read` gives 422 `unknown_place`.
 

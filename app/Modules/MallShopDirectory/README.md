@@ -35,6 +35,7 @@ Rules a foreign key cannot express (unit floor in the shop's mall, acyclic categ
 ### Lifecycle
 
 - Customers see only **active** malls and **active or closed** shops; drafts are visible to their owners and mall administrators only.
+- A mall has at most `ShopService::MAX_LISTED_SHOPS_PER_MALL` (16) listed (active or closed) shops, the shop spaces of its indoor map (ISM-202). `changeStatus` refuses a shop that would become listed beyond that (`shop.mall_full`), so approving an application or activating a draft is refused; drafts and archived shops are not counted, and a listed shop may still close, reopen or be archived.
 - Archive instead of delete: archived shops, units, floors and malls stay referenced by listings, reviews and history.
 - Opening hours are local times interpreted in the mall's timezone. A weekly day off is a day without hours; a closure on one date is made by the mall's administrators suspending the shop (status closed, so no hours) and reactivating it; a one-time schedule opens a shop only on given dates. A closing time before the opening time runs past midnight; touching intervals read as one stretch.
 - After a change of name, unit codes, hours or status commits, `Events\ShopDirectoryChanged(shopId, mallId, version)` is dispatched; MapsNavigation sends the shop to the map service.
