@@ -429,6 +429,212 @@ test('In Chrome the AR page has no Open in Chrome link', { skip: !browser && 'Se
     assert.deepEqual(result, { chromeHidden: true, gumCalls: 1 });
 });
 
+test('With the camera on, any QR code of the map it sees lines the view up and starts the route there', { skip: !browser && 'Set CHROME_BIN' }, async () => {
+    const cameraWithCodes = mockCameraScript + `
+        window.__qr = [];
+        window.BarcodeDetector = class {
+            static async getSupportedFormats() { return ['qr_code']; }
+            async detect() { return window.__qr; }
+        };
+        Object.defineProperty(HTMLMediaElement.prototype, 'readyState', { configurable: true, get: () => 4 });
+        Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', { configurable: true, get: () => 480 });
+        Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', { configurable: true, get: () => 640 });
+    `;
+    const code = (slug, centreX) => ({
+        rawValue: `https://mall.example/malls/niagara-city-mall/map/qr/${slug}`,
+        cornerPoints: [{ x: centreX - 40, y: 280 }, { x: centreX + 40, y: 280 }, { x: centreX + 40, y: 360 }, { x: centreX - 40, y: 360 }],
+    });
+
+    const result = await visitAr(async function exerciseQrWhileGuiding() {
+        const get = (id) => document.getElementById(id);
+        const ar = window.ismAr;
+        while (get('hud').getAttribute('aria-busy') === 'true') await new Promise((r) => setTimeout(r, 20));
+        window.dispatchEvent(Object.assign(new Event('deviceorientation'), { alpha: 30, beta: 90, gamma: 0 }));
+        await new Promise((r) => setTimeout(r, 60));
+        const facing = () => {
+            const value = Math.atan2(Math.sin(ar.state.sensor.smoothBasis.yaw + ar.state.sensor.mallOffset), Math.cos(ar.state.sensor.smoothBasis.yaw + ar.state.sensor.mallOffset));
+            return Math.round((value * 180) / Math.PI);
+        };
+        const startFrom = ar.state.from;
+        const startSay = get('say').textContent;
+
+        // The camera sees G-C05 (facing +y, yaw 90) in the middle of the picture: the visitor looks at it.
+        window.__qr = [window.__code('gc05slug1234', 240)];
+        for (let i = 0; i < 150 && ar.state.from !== 'checkpoint:gc05slug1234'; i++) await new Promise((r) => setTimeout(r, 20));
+        for (let i = 0; i < 100 && get('say').textContent === startSay; i++) await new Promise((r) => setTimeout(r, 20));
+        window.__qr = [];
+        const watched = { from: ar.state.from, say: get('say').textContent, toast: get('toast').textContent, facing: facing(), floor: ar.state.confirmedFloor };
+
+        // The same code again right away is left alone; six seconds later it lines the view up again.
+        ar.state.sensor.mallOffset = 0;
+        const t0 = ar.state.qrAligned.at;
+        const again = await ar.handleCameraCodes([window.__code('gc05slug1234', 240)], 480, 640, t0 + 1000);
+        const offsetAfterAgain = ar.state.sensor.mallOffset;
+        // Code at the right edge of the 48° portrait picture: the camera looks 24° left of it.
+        const later = await ar.handleCameraCodes([window.__code('gc05slug1234', 480)], 480, 640, t0 + 7000);
+        const facingLater = facing();
+
+        // Back at G-L22 (facing +x, yaw 0): the route starts there again.
+        const back = await ar.handleCameraCodes([window.__code('gl22slug1234', 240)], 480, 640, t0 + 8000);
+        const backFrom = ar.state.from;
+        const facingBack = facing();
+
+        // A QR code that is not on this map changes nothing and says so once.
+        get('toast').textContent = '';
+        const foreign = await ar.handleCameraCodes([{ rawValue: 'https://other.example/qr/foreign999999' }], 480, 640, t0 + 9000);
+        const foreignToast = get('toast').textContent;
+        get('toast').textContent = '';
+        await ar.handleCameraCodes([{ rawValue: 'https://other.example/qr/foreign999999' }], 480, 640, t0 + 9500);
+
+        document.querySelector('output').textContent = JSON.stringify({
+            startFrom, startSay, watched, again, offsetAfterAgain, later, facingLater, back, backFrom, facingBack,
+            foreign, foreignToast, foreignToastAgain: get('toast').textContent, fromAfterForeign: ar.state.from,
+        });
+    }, {
+        headScript: cameraWithCodes + `window.__code = ${code.toString()};`,
+        config: { to: 'shop:style-avenue', from: 'checkpoint:gl22slug1234' },
+        data: {
+            map: { id: 'map-1', name: 'Niagara City Mall', mall_ref: 'niagara-city-mall' },
+            floors: [{ floor_code: 'G', name: 'Ground floor', elevation_m: 0 }],
+            nodes: [
+                { code: 'G-L22', floor: 'G', type: 'checkpoint', x: 0, y: 0, z: 0 },
+                { code: 'G-C05', floor: 'G', type: 'checkpoint', x: 6, y: 0, z: 0 },
+                { code: 'G-STYLE', floor: 'G', type: 'shop_entrance', x: 12, y: 0, z: 0 },
+            ],
+            edges: [['G-L22', 'G-C05', 'G', 'open'], ['G-C05', 'G-STYLE', 'G', 'open']],
+            qr_codes: [
+                { slug: 'gl22slug1234', checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', node_code: 'G-L22', qr: { x: 0, y: 0, z: 1.4, yaw: 0, height: 1.4, width: 0.1 } },
+                { slug: 'gc05slug1234', checkpoint_code: 'G-C05', label: 'Pillar by the lift', floor_code: 'G', node_code: 'G-C05', qr: { x: 6, y: -0.8, z: 1.4, yaw: 90, height: 1.4, width: 0.18 } },
+            ],
+            annotations: [],
+            signs: {},
+            labels: { 'G-STYLE': 'Style Avenue' },
+            places: {
+                checkpoints: [
+                    { checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', place: 'checkpoint:gl22slug1234' },
+                    { checkpoint_code: 'G-C05', label: 'Pillar by the lift', floor_code: 'G', place: 'checkpoint:gc05slug1234' },
+                ],
+                shops: [{ shop_id: 'style-avenue', name: 'Style Avenue', codes: ['G-08'], place: 'shop:style-avenue' }],
+                units: [],
+                facilities: [],
+                end_points: [],
+                facility_types: [],
+            },
+        },
+        onRequest(url, res) {
+            if (url.pathname !== '/route') return false;
+            const fromPillar = url.searchParams.get('from') === 'checkpoint:gc05slug1234';
+            const start = fromPillar ? { label: 'Pillar by the lift', code: 'G-C05', x: 6 } : { label: 'Near room 422', code: 'G-L22', x: 0 };
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({
+                data: {
+                    from: { label: start.label },
+                    to: [{ place: 'shop:style-avenue', label: 'Style Avenue' }],
+                    floors: ['G'],
+                    total: { length_m: 12 - start.x, seconds: 10, minutes: 1 },
+                    steps: [
+                        { type: 'start', instruction: `Start at ${start.label}.`, floor_code: 'G', length_m: 0, path_index: 0 },
+                        { type: 'walk', instruction: `Walk ${12 - start.x} m to Style Avenue.`, floor_code: 'G', length_m: 12 - start.x, path_index: 0 },
+                        { type: 'arrive', instruction: 'Arrive at Style Avenue.', floor_code: 'G', length_m: 0, path_index: 1 },
+                    ],
+                    path: [
+                        { floor_code: 'G', node_code: start.code, position: { x: start.x, y: 0, z: 0 } },
+                        { floor_code: 'G', node_code: 'G-STYLE', position: { x: 12, y: 0, z: 0 } },
+                    ],
+                },
+            }));
+            return true;
+        },
+    });
+
+    assert.equal(result.startFrom, 'checkpoint:gl22slug1234');
+    assert.equal(result.startSay, 'Walk 12 m to Style Avenue.');
+    assert.deepEqual(result.watched, { from: 'checkpoint:gc05slug1234', say: 'Walk 6 m to Style Avenue.', toast: 'Aligned to G-C05.', facing: -90, floor: 'G' });
+    assert.equal(result.again, false);
+    assert.equal(result.offsetAfterAgain, 0, 'the same code within six seconds is left alone');
+    assert.equal(result.later, true);
+    assert.equal(result.facingLater, -66);
+    assert.equal(result.back, true);
+    assert.equal(result.backFrom, 'checkpoint:gl22slug1234');
+    assert.equal(Math.abs(result.facingBack), 180);
+    assert.equal(result.foreign, false);
+    assert.equal(result.foreignToast, 'This QR code is not on this map.');
+    assert.equal(result.foreignToastAgain, '', 'the same foreign code is reported once');
+    assert.equal(result.fromAfterForeign, 'checkpoint:gl22slug1234');
+});
+
+test('In live 6-DoF mode a QR code of the map seen while guiding lines the view up again, once per code for a while', { skip: !browser && 'Set CHROME_BIN' }, async () => {
+    const result = await visitAr(async function exerciseXrGuidingCodes() {
+        const get = (id) => document.getElementById(id);
+        const ar = window.ismAr;
+        while (get('hud').getAttribute('aria-busy') === 'true') await new Promise((r) => setTimeout(r, 20));
+        const M = await import('/ar-math.js');
+
+        // A camera 1 m in front of the code, looking straight at it (WebXR frame, y up).
+        const f = 1 / Math.tan(Math.PI / 6);
+        const projection = new Float32Array(16);
+        Object.assign(projection, { 0: f / 0.75, 5: f, 10: -1.001, 11: -1, 14: -0.1 });
+        const camera = Float64Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.4, 0, 1]);
+        const view = M.invertRigid(camera);
+        const corners = M.codeCorners([0, 1.4, -1], -Math.PI / 2, 0.1).map((corner) => M.projectToNdc(projection, view, corner));
+        const seen = [{ text: 'https://mall.example/malls/niagara-city-mall/map/qr/gl22slug1234', corners }];
+        const snapshot = { projection, transform: camera };
+
+        ar.setPhase('guiding');
+        ar.state.xr.frame = null;
+        const firstLooks = [ar.handleXrCodes(seen, snapshot), ar.handleXrCodes(seen, snapshot)];
+        const frameAfterTwo = ar.state.xr.frame !== null;
+        ar.handleXrCodes(seen, snapshot);
+        const locked = { frame: ar.state.xr.frame !== null, code: ar.state.xr.alignedCode, phase: ar.state.phase, toast: get('toast').textContent };
+
+        // Seen again straight away: left alone, no new sightings.
+        ar.state.xr.frame = null;
+        const skipped = ar.handleXrCodes(seen, snapshot);
+        const afterSkip = { frame: ar.state.xr.frame, sightings: ar.state.xr.sightings.length };
+
+        // After six seconds the same code lines the view up again.
+        ar.state.xr.alignedAt -= 7000;
+        ar.handleXrCodes(seen, snapshot);
+        ar.handleXrCodes(seen, snapshot);
+        ar.handleXrCodes(seen, snapshot);
+
+        document.querySelector('output').textContent = JSON.stringify({ firstLooks, frameAfterTwo, locked, skipped, afterSkip, relocked: ar.state.xr.frame !== null });
+    }, {
+        headScript: mockCameraScript,
+        config: { to: 'shop:style-avenue', from: 'checkpoint:gl22slug1234' },
+        data: {
+            map: { id: 'map-1', name: 'Niagara City Mall', mall_ref: 'niagara-city-mall' },
+            floors: [{ floor_code: 'G', name: 'Ground floor', elevation_m: 0 }],
+            nodes: [
+                { code: 'G-L22', floor: 'G', type: 'checkpoint', x: 0, y: 0, z: 0 },
+                { code: 'G-STYLE', floor: 'G', type: 'shop_entrance', x: 12, y: 0, z: 0 },
+            ],
+            edges: [['G-L22', 'G-STYLE', 'G', 'open']],
+            qr_codes: [
+                { slug: 'gl22slug1234', checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', node_code: 'G-L22', qr: { x: 0, y: 0, z: 1.4, yaw: 0, height: 1.4, width: 0.1 } },
+            ],
+            annotations: [],
+            signs: {},
+            labels: { 'G-STYLE': 'Style Avenue' },
+            places: {
+                checkpoints: [{ checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', place: 'checkpoint:gl22slug1234' }],
+                shops: [{ shop_id: 'style-avenue', name: 'Style Avenue', codes: ['G-08'], place: 'shop:style-avenue' }],
+                units: [],
+                facilities: [],
+                end_points: [],
+                facility_types: [],
+            },
+        },
+    });
+
+    assert.deepEqual(result.firstLooks, [true, true]);
+    assert.equal(result.frameAfterTwo, true, 'two steady sightings are enough');
+    assert.deepEqual(result.locked, { frame: true, code: 'G-L22', phase: 'guiding', toast: 'Aligned to G-L22.' });
+    assert.equal(result.skipped, false);
+    assert.deepEqual(result.afterSkip, { frame: null, sightings: 0 });
+    assert.equal(result.relocked, true);
+});
+
 test('AR page preserves selected shop destination, shows explicit alignment/lost/arrived states, and refuses foreign QR codes', { skip: !browser && 'Set CHROME_BIN' }, async () => {
     const result = await visitAr(async function exerciseStates() {
         const get = (id) => document.getElementById(id);

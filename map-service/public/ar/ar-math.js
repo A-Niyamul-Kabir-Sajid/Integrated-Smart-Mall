@@ -292,6 +292,33 @@ function fitPose(observed, projection, worldToCamera, width, start) {
     return { centre: params.slice(0, 3), heading: params[3], error: Math.sqrt(current / r.length) };
 }
 
+/** The horizontal middle of a code BarcodeDetector found: its corners' average, else its box's middle. */
+export function codeCentreX(detected) {
+    const corners = detected?.cornerPoints || [];
+    if (corners.length) {
+        return corners.reduce((sum, point) => sum + point.x, 0) / corners.length;
+    }
+    const box = detected?.boundingBox;
+
+    return box ? box.x + box.width / 2 : NaN;
+}
+
+/**
+ * Mall heading (radians) of a phone camera that sees a QR code, for the camera and compass mode. The
+ * visitor stands in front of the code, so the camera looks against the code's facing (yaw + 180°),
+ * turned by how far the code sits from the middle of the picture: a code right of the middle means the
+ * camera looks left of it. hFovDeg is the picture's horizontal field of view.
+ */
+export function headingFacingCode(codeYawDeg, centreX, frameWidth, hFovDeg = 60) {
+    const towardWall = (Number(codeYawDeg) || 0) * DEG + Math.PI;
+    if (!(frameWidth > 0) || !Number.isFinite(centreX) || !(hFovDeg > 0 && hFovDeg < 180)) {
+        return wrapAngle(towardWall);
+    }
+    const focal = frameWidth / 2 / Math.tan((hFovDeg * DEG) / 2);
+
+    return wrapAngle(towardWall + Math.atan((centreX - frameWidth / 2) / focal));
+}
+
 /** The slug of a scanned QR code: the last part of its address (…/map/qr/<slug>), or the text itself. */
 export function slugFromCode(text) {
     if (typeof text !== 'string') {

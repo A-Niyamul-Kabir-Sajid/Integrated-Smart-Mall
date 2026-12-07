@@ -10,7 +10,7 @@
  * not specified, so both are tried until a code gives a good pose, and the
  * one that worked is kept.
  */
-import * as M from './ar-math.js?v=2';
+import * as M from './ar-math.js?v=3';
 
 const VERTEX = `#version 300 es
 out vec2 uv;

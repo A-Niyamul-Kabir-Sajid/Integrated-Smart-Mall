@@ -6,7 +6,7 @@
  *  - Static 3D emerald destination beacon (pulsing floor rings, vertical light pillar, floating diamond)
  *  - Gold (AD) and emerald (SHOP) 3D floor-to-sign anchor beams for placed mall annotations
  */
-import * as M from './ar-math.js?v=2';
+import * as M from './ar-math.js?v=3';
 
 const VS_SRC = `
 attribute vec3 aPos;

@@ -7,7 +7,7 @@
 
 ## What you are proving
 
-A visitor on an Android phone taps **AR navigation**. The rear camera opens straight away: no `Start AR` screen, and no QR code is needed first. Over the camera the page draws the walking lane on the floor with chevrons and a moving glow, a pin that stays at the destination, turn cues (`← Turn left`, `Turn right →`, `↶ Turn around`), a red edge with `⚠ Off route — move left/right` when the visitor leaves the lane, a small map in the corner whose cone turns with the phone, **🧭 Align**, a voice on/off button (`🔇`/`🔊`), and boards for the visible ads (`AD`) and shop signs (`SHOP`) on the current floor. On ARCore phones in Chrome, **⚡ Live 6-DoF AR** switches to WebXR tracking (`local-floor`, `hit-test`, `dom-overlay`), so walking moves the view without pressing **Next ›**. Lining up on a QR code of the mall still corrects the position. Hidden ads and signs, and anything on a hidden floor, never appear. Computers and iPhones never show the AR button, and tampered, expired or revoked AR links are refused. Part B also records how well the AR view lines up, which conflict C-07 still needs.
+A visitor on an Android phone taps **AR navigation**. The rear camera opens straight away: no `Start AR` screen, and no QR code is needed first. Over the camera the page draws the walking lane on the floor with chevrons and a moving glow, a pin that stays at the destination, turn cues (`← Turn left`, `Turn right →`, `↶ Turn around`), a red edge with `⚠ Off route — move left/right` when the visitor leaves the lane, a small map in the corner whose cone turns with the phone, **🧭 Align**, a voice on/off button (`🔇`/`🔊`), and boards for the visible ads (`AD`) and shop signs (`SHOP`) on the current floor. On ARCore phones in Chrome, **⚡ Live 6-DoF AR** switches to WebXR tracking (`local-floor`, `hit-test`, `dom-overlay`), so walking moves the view without pressing **Next ›**. While the camera is on, any QR code of the mall it sees is read and lines the view up again, in both modes, so walking past a printed code corrects the position and direction without pressing anything. Hidden ads and signs, and anything on a hidden floor, never appear. Computers and iPhones never show the AR button, and tampered, expired or revoked AR links are refused. Part B also records how well the AR view lines up, which conflict C-07 still needs.
 
 ## Setup
 
@@ -237,6 +237,19 @@ Run these six live-building checks after placing a surveyed checkpoint QR (e.g. 
 3. Tap **Open in Chrome**.
 
 **Expect:** Chrome opens the same AR page (To Shop 1-105) and asks for the camera; after **Allow**, the live camera view of B1.3 appears. If more than 15 minutes passed since step 2, the link has expired: go back to the map in Chrome and tap **AR navigation** again.
+
+### B6. Any QR code the camera sees lines the view up
+
+1. Open AR as in B1 (From the G-C02 sign, To Shop 1-105), but do **not** tap **⚡ Live 6-DoF AR**. Turn away from G-C02, walk to the **1-C02** sign and hold the camera about 1 m from it, straight on.
+
+**Expect:** within about a second, without pressing anything: "Aligned to 1-C02.", the **From** selector shows 1-C02's label, and the instruction card and distance start again from 1-C02 (about 11 m to Shop 1-105). The floor lane and the arrow point along the route from the sign.
+
+2. Keep the camera on 1-C02 for 10 seconds. **Expect:** at most one more "Aligned to 1-C02." (a code is used again only after 6 seconds); the view does not jump.
+3. Point the camera at the **G-C02** sign again. **Expect:** "Aligned to G-C02." and the route starts there again.
+4. Point the camera at any QR code that is not one of the mall's signs (for example one on a product). **Expect:** "This QR code is not on this map." once; the route and From do not change.
+5. Tap **⚡ Live 6-DoF AR**, line up at G-C02 as in B2, follow the lane for a few steps, then walk to 1-C02 and look at it from about 1 m for two seconds.
+
+**Expect:** "Aligned to 1-C02." without tapping **🧭 Align**; the lane re-anchors to the sign (no blank "line up" screen in between) and the route starts from 1-C02.
 
 ## Things that must be refused
 

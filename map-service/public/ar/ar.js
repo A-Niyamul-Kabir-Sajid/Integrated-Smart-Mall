@@ -7,7 +7,7 @@
  *  - Live 2D corner mini-map radar showing current step position on the floor
  *  - Floating turn-by-turn HUD with Prev / Steps / Next controls
  */
-import * as M from './ar-math.js?v=2';
+import * as M from './ar-math.js?v=3';
 import { CodeScanner } from './code-scanner.js';
 import { XrSceneRenderer } from './xr-renderer.js';
 
@@ -53,7 +53,6 @@ const TEXT = {
         prev: '‹ Prev',
         next: 'Next ›',
         steps: 'Steps',
-        qrUpdated: 'Updated start to {code}',
         qrNotOnMap: 'This QR code is not on this map.',
         alignedMsg: 'Aligned to {code}.',
         alignedCorridorMsg: 'Direction aligned to corridor.',
@@ -134,7 +133,6 @@ const TEXT = {
         prev: '‹ আগের',
         next: 'পরের ›',
         steps: 'ধাপ',
-        qrUpdated: 'শুরুর স্থান {code}-এ হালনাগাদ হয়েছে',
         qrNotOnMap: 'এই কিউআর কোডটি এই ম্যাপের নয়।',
         alignedMsg: '{code}-এর সাথে মেলানো হয়েছে।',
         alignedCorridorMsg: 'দিকনির্দেশনা করিডোরের সাথে মেলানো হয়েছে।',
@@ -214,6 +212,8 @@ const state = {
     stream: null,
     qrTimer: null,
     qrBusy: false,
+    qrAligned: null,     // { slug, at }: the QR code last lined up on, and when (camera and compass mode)
+    qrForeign: null,     // Text of the last QR code that is not on this map (reported once)
     cameraActive: false,
     inAppBrowser: null,  // App whose built-in browser opened the page (see M.inAppBrowser)
     voiceEnabled: false,
@@ -243,6 +243,9 @@ const state = {
         sightingSlug: null,
         lastCamMat: null,
         lastGoodPoseMs: 0,
+        lastGuidingScanMs: 0, // Last QR look while guiding (live 6-DoF mode)
+        alignedSlug: null,    // QR code last lined up on, and when (live 6-DoF mode)
+        alignedAt: 0,
         domNodes: new Map(),
         goalChip: null,
         frame: null,         // { angle, offset } mapping static mall coords -> XR world
@@ -519,6 +522,14 @@ function stopCamera() {
     if (video) video.srcObject = null;
 }
 
+/** After lining up on a QR code, the same code is not used again for this long (ms). */
+const QR_REALIGN_MS = 6000;
+/** While guiding in live 6-DoF mode, the camera picture is searched for QR codes this often (ms). */
+const GUIDING_SCAN_MS = 900;
+
+/**
+ * Camera and compass mode: the camera picture is searched for QR codes all the time the camera is on.
+ */
 function startQrWatch() {
     clearInterval(state.qrTimer);
     if (!state.codesBySlug.size || typeof window.BarcodeDetector === 'undefined') return;
@@ -536,25 +547,65 @@ function startQrWatch() {
         state.qrBusy = true;
         try {
             const found = await detector.detect(video);
-            for (const item of found) {
-                const slug = M.slugFromCode(item.rawValue);
-                const code = slug ? state.codesBySlug.get(slug) : null;
-                if (code && `checkpoint:${code.slug}` !== state.from) {
-                    const place = `checkpoint:${code.slug}`;
-                    state.from = place;
-                    const select = $('from-select');
-                    if ([...select.options].some((o) => o.value === place)) select.value = place;
-                    toast(t('qrUpdated', { code: code.label || code.checkpoint_code }));
-                    await loadRoute(place);
-                    break;
-                }
-            }
+            await handleCameraCodes(found, video.videoWidth, video.videoHeight, performance.now());
         } catch {
             // Ignore transient decode errors.
         } finally {
             state.qrBusy = false;
         }
     }, 850);
+}
+
+/**
+ * Camera and compass mode: reads the QR codes BarcodeDetector found in the camera picture. A code of
+ * this map lines the view up with it: the visitor stands in front of the code looking at it, so the
+ * compass is turned to the code's facing (corrected for where the code is in the picture), the floor
+ * becomes the code's floor and the route starts at the code. The same code is not used again for
+ * QR_REALIGN_MS. A QR code that is not on this map is reported once.
+ *
+ * @returns {Promise<boolean>} whether the view was lined up
+ */
+async function handleCameraCodes(found, frameWidth, frameHeight, now) {
+    for (const item of found || []) {
+        const slug = M.slugFromCode(item.rawValue);
+        const code = slug ? state.codesBySlug.get(slug) : null;
+        if (!code) {
+            if (item.rawValue && item.rawValue !== state.qrForeign) {
+                state.qrForeign = item.rawValue;
+                toast(t('qrNotOnMap'));
+            }
+            continue;
+        }
+        if (state.qrAligned?.slug === code.slug && now - state.qrAligned.at < QR_REALIGN_MS) {
+            return false;
+        }
+        state.qrAligned = { slug: code.slug, at: now };
+
+        if (state.sensor.smoothBasis && code.qr) {
+            // A phone's main camera sees about 63° across the long side of the picture and 48° across the short side.
+            const fov = frameWidth > 0 && frameHeight > frameWidth ? 48 : 63;
+            const heading = M.headingFacingCode(code.qr.yaw, M.codeCentreX(item), frameWidth, fov);
+            state.sensor.mallOffset = M.wrapAngle(heading - state.sensor.smoothBasis.yaw);
+        }
+        state.confirmedFloor = code.floor_code;
+        state.pendingFloor = null;
+
+        const place = `checkpoint:${code.slug}`;
+        if (state.from !== place) {
+            const select = $('from-select');
+            if (select && [...select.options].some((o) => o.value === place)) select.value = place;
+            await loadRoute(place);
+        } else if (state.steps.length) {
+            // Back at the start of the route: guide from its first step again.
+            state.stepIndex = state.steps.length > 1 && state.steps[0].type === 'start' ? 1 : 0;
+            renderStep();
+        }
+        if (state.phase === 'aligning' || state.phase === 'floor_change') setPhase('guiding');
+        renderArScene(performance.now());
+        toast(t('alignedMsg', { code: code.checkpoint_code }));
+        return true;
+    }
+    return false;
 }
 
 // ---- 3D AR perspective route & floating landmarks canvas -----------------------
@@ -1656,6 +1707,10 @@ function handleXrCodes(codes, snapshot) {
             sawForeign = true;
             continue;
         }
+        // While guiding, a code just lined up on is left alone for a while (no jitter while standing at it).
+        if (state.phase === 'guiding' && state.xr.alignedSlug === code.slug && performance.now() - state.xr.alignedAt < QR_REALIGN_MS) {
+            continue;
+        }
         const fit = M.estimateCodePose(item.corners, snapshot.projection, snapshot.transform, code.qr.width || 0.18);
         if (!fit || fit.error > 0.045 || fit.distance < 0.2 || fit.distance > 4.5) continue;
 
@@ -1680,6 +1735,8 @@ function handleXrCodes(codes, snapshot) {
         // Physical alignment locked to surveyed QR checkpoint position & wall heading!
         state.xr.frame = M.alignAt(avg.centre, avg.heading, code.qr);
         state.xr.alignedCode = code.checkpoint_code;
+        state.xr.alignedSlug = code.slug;
+        state.xr.alignedAt = performance.now();
         state.xr.floorLocked = false;
         state.xr.sightings = [];
         state.confirmedFloor = code.floor_code;
@@ -1901,8 +1958,11 @@ async function startXrSession() {
             const camMat = view.transform.matrix;
             state.xr.lastCamMat = Float64Array.from(camMat);
 
-            // Run live WebXR camera-access QR scanning while aligning or on floor transitions
-            if (state.xr.scanner && (state.phase === 'aligning' || state.phase === 'floor_change')) {
+            // Look for QR codes while aligning, on floor transitions, and about once a second while guiding,
+            // so walking past any QR code of the map lines the view up with it again.
+            const guidingScan = state.phase === 'guiding' && time - state.xr.lastGuidingScanMs >= GUIDING_SCAN_MS;
+            if (state.xr.scanner && (state.phase === 'aligning' || state.phase === 'floor_change' || guidingScan)) {
+                if (guidingScan) state.xr.lastGuidingScanMs = time;
                 state.xr.scanner.capture(xrFrame, refSpace, time);
                 gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
                 gl.viewport(0, 0, layer.framebufferWidth, layer.framebufferHeight);
@@ -2496,6 +2556,7 @@ window.ismAr = {
     alignToRoute,
     setPhase,
     handleXrCodes,
+    handleCameraCodes,
     touchAlignCheckpoint,
     quickAlignCorridor,
     confirmFloorTransition,
