@@ -305,6 +305,8 @@ class ComplaintTest extends TestCase
         $this->actingAs($this->admin)->get(route('mall-admin.complaints.index', [$this->mall, 'status' => 'nonsense']))->assertSessionHasErrors('status');
 
         $this->actingAs($this->admin)->post(route('mall-admin.complaints.assign', [$this->mall, $complaint]), ['assignee' => $this->colleague->getKey()])->assertRedirect();
+        // The bell's recent notices name every new complaint; only the list is filtered to "mine".
+        $this->colleague->notifications()->delete();
         $this->actingAs($this->colleague)->get(route('mall-admin.complaints.index', [$this->mall, 'mine' => 1]))->assertSee('Dirty washroom')->assertDontSee('Loud music');
         $this->actingAs($this->colleague)->post(route('mall-admin.complaints.start', [$this->mall, $complaint]))->assertRedirect();
         $this->actingAs($this->colleague)->post(route('mall-admin.complaints.resolve', [$this->mall, $complaint]), ['note' => ''])->assertSessionHasErrors('business');
