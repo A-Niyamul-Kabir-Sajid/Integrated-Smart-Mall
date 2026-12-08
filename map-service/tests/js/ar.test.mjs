@@ -220,6 +220,25 @@ test('the next step and its distance follow the visitor along the route', () => 
     assert.deepEqual(next(29), ['Arrive at Shop 1-105.', 0]);
 });
 
+test('the step card shows the step being walked now, and the next one from 2 m before it', () => {
+    const starts = M.stepStarts(route, M.pathLengths(route.path));
+    const current = (along) => M.currentStep(starts, along).step.instruction;
+    // At the start, past the start and half-way: still the first walk (not the step after it).
+    assert.equal(current(0), 'Walk 10 m.');
+    assert.equal(current(1.5), 'Walk 10 m.');
+    assert.equal(current(7.9), 'Walk 10 m.');
+    // 2 m before the turn it shows the turn, and keeps it while walking that stretch.
+    assert.equal(current(8), 'Turn left and walk 5 m.');
+    assert.equal(current(12.9), 'Turn left and walk 5 m.');
+    assert.equal(current(13), 'Take Central Lift up to First floor.');
+    assert.equal(current(27), 'Arrive at Shop 1-105.');
+    // Back near the start (a new line-up there): the first walk again.
+    assert.equal(current(0.5), 'Walk 10 m.');
+    assert.equal(M.currentStep(starts, 0).number, 1, 'the opening start step gives way at once');
+    assert.equal(M.currentStep([], 3), null);
+    assert.equal(M.currentStep([{ type: 'walk', at: 0 }], 3).number, 0);
+});
+
 test('floor arrows are spaced along the route with the heading of their piece', () => {
     const arrows = M.placeAlong(route.path.slice(0, 3), 2, 1);
     assert.deepEqual(arrows.map((arrow) => [arrow.x, arrow.y]), [[1, 0], [3, 0], [5, 0], [7, 0], [9, 0], [10, 1], [10, 3], [10, 5]]);

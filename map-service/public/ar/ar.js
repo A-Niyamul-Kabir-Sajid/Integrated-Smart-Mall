@@ -215,6 +215,7 @@ const state = {
     starts: null,
     steps: [],
     stepIndex: 0,
+    autoStep: null,      // The step the visitor's position last chose (see updateLiveNavigationFromMallPos)
     stream: null,
     qrTimer: null,
     qrBusy: false,
@@ -1519,31 +1520,30 @@ function updateLiveNavigationFromMallPos(mallPos) {
 
     const totalLen = state.lengths[state.lengths.length - 1] || 0;
     const remaining = Math.max(0, Math.round(totalLen - loc.along));
-    const nextInfo = M.nextStep(state.starts, loc.along);
-
-    // Dynamically advance step card when walking reaches a new step, floor transition, or arrival
-    if (remaining <= 2.0 && state.stepIndex < state.steps.length - 1) {
-        state.stepIndex = state.steps.length - 1;
-        renderStep();
-        if (state.xr.session) setPhase('arrived');
-        return;
-    }
-    if (nextInfo && nextInfo.number !== state.stepIndex && nextInfo.number > state.stepIndex) {
-        const nextStepObj = state.steps[nextInfo.number];
-        const afterNext = state.steps[nextInfo.number + 1];
-        if (state.xr.session && nextStepObj?.type === 'connector' && afterNext?.floor_code && afterNext.floor_code !== floor) {
-            state.stepIndex = nextInfo.number;
-            state.pendingFloor = afterNext.floor_code;
+    // The step card follows where the visitor is: the step being walked now, the next one from 2 m
+    // before it starts, and back again when a new line-up puts the visitor earlier on the route.
+    // It changes only when the position moves into another step, so Next and Prev still work between.
+    const current = remaining <= 2.0
+        ? { number: state.steps.length - 1 }
+        : M.currentStep(state.starts, loc.along);
+    if (current && current.number !== state.autoStep) {
+        state.autoStep = current.number;
+        if (current.number !== state.stepIndex) {
+            const forward = current.number > state.stepIndex;
+            const stepObj = state.steps[current.number];
+            const afterStep = state.steps[current.number + 1];
+            state.stepIndex = current.number;
             renderStep();
-            setPhase('floor_change', { nextFloor: afterNext.floor_code });
+            if (state.xr.session && forward && stepObj?.type === 'connector' && afterStep?.floor_code && afterStep.floor_code !== floor) {
+                state.pendingFloor = afterStep.floor_code;
+                setPhase('floor_change', { nextFloor: afterStep.floor_code });
+            } else if (state.xr.session && (stepObj?.type === 'arrive' || stepObj?.type === 'stop')) {
+                setPhase('arrived');
+            } else if (state.phase === 'arrived') {
+                setPhase('guiding');
+            }
             return;
         }
-        state.stepIndex = nextInfo.number;
-        renderStep();
-        if (state.xr.session && (nextStepObj?.type === 'arrive' || nextStepObj?.type === 'stop')) {
-            setPhase('arrived');
-        }
-        return;
     }
 
     // Smoothly update remaining distance readout live as you walk
@@ -2580,6 +2580,7 @@ async function loadRoute(from) {
         state.route = route;
         state.lengths = route.path?.length ? M.pathLengths(route.path) : [];
         state.starts = route.path?.length ? M.stepStarts(route, state.lengths) : [];
+        state.autoStep = null;
         state.destination = route.to?.[route.to.length - 1]?.label ?? state.destination;
         $('destination').textContent = t('toPlace', { place: state.destination });
         const floors = (route.floors || []).map(floorName).join(' → ');
@@ -2729,6 +2730,7 @@ window.ismAr = {
     confirmFloorTransition,
     tryCompassStart,
     watchCompassDrift,
+    updateLiveNavigationFromMallPos,
     maths: M,
 };
 

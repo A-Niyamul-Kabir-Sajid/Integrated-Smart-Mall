@@ -937,3 +937,82 @@ test('The compass and live tracking work together: learned at a QR code, a rough
     assert.equal(result.drift.warned, 'The arrows may have drifted. Point the camera at the next QR code.');
     assert.ok(result.drift.offDeg > 30, `off by ${result.drift.offDeg}°`);
 });
+
+test('The step card follows the visitor along the route: the walk at the start, arrival near the end, and back after a new line-up', { skip: !browser && 'Set CHROME_BIN' }, async () => {
+    const result = await visitAr(async function exerciseStepsFollowPosition() {
+        const get = (id) => document.getElementById(id);
+        const ar = window.ismAr;
+        while (get('hud').getAttribute('aria-busy') === 'true') await new Promise((r) => setTimeout(r, 20));
+        const at = (x) => {
+            ar.updateLiveNavigationFromMallPos({ x, y: 0.3, z: 0 });
+            return [ar.state.stepIndex, get('say').textContent, ar.state.phase];
+        };
+        ar.state.xr.session = {};
+        ar.setPhase('guiding');
+        // A wrong line-up had put the card on the last step; standing at the start brings it back.
+        ar.state.stepIndex = 2;
+        const start = at(1.5);
+        const middle = at(6);
+        const nearEnd = at(10.5);
+        const backAtStart = at(2);
+        // Next pressed by hand stays until the position moves into another step.
+        ar.nextStep();
+        const manual = at(2.5);
+        ar.state.xr.session = null;
+        document.querySelector('output').textContent = JSON.stringify({ start, middle, nearEnd, backAtStart, manual });
+    }, {
+        headScript: mockCameraScript,
+        config: { to: 'shop:style-avenue', from: 'checkpoint:gl22slug1234' },
+        data: {
+            map: { id: 'map-1', name: 'Niagara City Mall', mall_ref: 'niagara-city-mall' },
+            floors: [{ floor_code: 'G', name: 'Ground floor', elevation_m: 0 }],
+            nodes: [
+                { code: 'G-L22', floor: 'G', type: 'checkpoint', x: 0, y: 0, z: 0 },
+                { code: 'G-STYLE', floor: 'G', type: 'shop_entrance', x: 12, y: 0, z: 0 },
+            ],
+            edges: [['G-L22', 'G-STYLE', 'G', 'open']],
+            qr_codes: [
+                { slug: 'gl22slug1234', checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', node_code: 'G-L22', qr: { x: 0, y: 0, z: 1.4, yaw: 0, height: 1.4, width: 0.1 } },
+            ],
+            annotations: [],
+            signs: {},
+            labels: { 'G-STYLE': 'Style Avenue' },
+            places: {
+                checkpoints: [{ checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', place: 'checkpoint:gl22slug1234' }],
+                shops: [{ shop_id: 'style-avenue', name: 'Style Avenue', codes: ['G-08'], place: 'shop:style-avenue' }],
+                units: [],
+                facilities: [],
+                end_points: [],
+                facility_types: [],
+            },
+        },
+        onRequest(url, res) {
+            if (url.pathname !== '/route') return false;
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({
+                data: {
+                    from: { label: 'Near room 422' },
+                    to: [{ place: 'shop:style-avenue', label: 'Style Avenue' }],
+                    floors: ['G'],
+                    total: { length_m: 12, seconds: 10, minutes: 1 },
+                    steps: [
+                        { type: 'start', instruction: 'Start at Near room 422.', floor_code: 'G', node_code: 'G-L22', length_m: 0 },
+                        { type: 'walk', instruction: 'Walk 12 m to Style Avenue.', floor_code: 'G', node_code: 'G-L22', length_m: 12 },
+                        { type: 'arrive', instruction: 'Arrive at Style Avenue.', floor_code: 'G', node_code: 'G-STYLE', length_m: 0 },
+                    ],
+                    path: [
+                        { floor_code: 'G', node_code: 'G-L22', position: { x: 0, y: 0, z: 0 } },
+                        { floor_code: 'G', node_code: 'G-STYLE', position: { x: 12, y: 0, z: 0 } },
+                    ],
+                },
+            }));
+            return true;
+        },
+    });
+
+    assert.deepEqual(result.start, [1, 'Walk 12 m to Style Avenue.', 'guiding'], 'at the start: the walk, not the arrival');
+    assert.deepEqual(result.middle, [1, 'Walk 12 m to Style Avenue.', 'guiding']);
+    assert.deepEqual(result.nearEnd, [2, 'Arrive at Style Avenue.', 'arrived']);
+    assert.deepEqual(result.backAtStart, [1, 'Walk 12 m to Style Avenue.', 'guiding'], 'a new line-up at the start brings the walk back');
+    assert.equal(result.manual[0], 2, 'Next by hand is kept while the position stays in the same step');
+});
