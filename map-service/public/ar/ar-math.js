@@ -420,6 +420,25 @@ export function stepStarts(route, lengths) {
 }
 
 /**
+ * The step the visitor is doing now, for the step card: the last step that
+ * starts no more than `leadM` metres ahead, so a turn shows a little before
+ * it. The opening "start" step gives way to the first real step at once.
+ */
+export function currentStep(starts, along, leadM = 2) {
+    if (!starts?.length) {
+        return null;
+    }
+    let number = starts.length > 1 && starts[0].type === 'start' ? 1 : 0;
+    for (let k = number + 1; k < starts.length; k++) {
+        if (starts[k].at - along <= leadM) {
+            number = k;
+        }
+    }
+
+    return { step: starts[number], number };
+}
+
+/**
  * The step to do next and how far ahead it starts. A step stays "next"
  * until the visitor is a metre past its start.
  */
