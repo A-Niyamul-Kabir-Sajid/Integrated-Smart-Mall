@@ -1097,3 +1097,86 @@ test('In camera mode the view turns by the gyroscope: a magnet or steel pulling 
     assert.equal(result.afterCode, -90, 'the QR code (facing +y) lines the view up: looking at it is -90°');
     assert.equal(result.learned, result.expectedLearned, 'the learned turn is against the compass');
 });
+
+test('In camera mode the counted place does not jump when the step card moves on to the turn', { skip: !browser && 'Set CHROME_BIN' }, async () => {
+    const result = await visitAr(async function exerciseCountedPlaceKept() {
+        const get = (id) => document.getElementById(id);
+        const ar = window.ismAr;
+        while (get('hud').getAttribute('aria-busy') === 'true') await new Promise((r) => setTimeout(r, 20));
+        const place = () => {
+            const origin = ar.activeFloorSlice().origin;
+            return [Math.round(origin.x * 100) / 100, Math.round(origin.y * 100) / 100];
+        };
+        ar.setPhase('guiding');
+        ar.selectStep(1);
+        // Strides counted 8.5 m down the 10 m corridor: 1.5 m before the turn the card shows the turn.
+        ar.state.walk.offsetM = 8.5;
+        const beforeCard = place();
+        ar.updateLiveNavigationFromMallPos(ar.activeFloorSlice().origin);
+        const card = [ar.state.stepIndex, get('say').textContent];
+        const afterCard = place();
+        const offset = ar.state.walk.offsetM;
+        // Three more strides go round the corner.
+        ar.state.walk.offsetM += 2.16;
+        ar.updateLiveNavigationFromMallPos(ar.activeFloorSlice().origin);
+        const roundCorner = place();
+        document.querySelector('output').textContent = JSON.stringify({ beforeCard, card, afterCard, roundCorner, offset });
+    }, {
+        headScript: mockCameraScript,
+        config: { to: 'shop:style-avenue', from: 'checkpoint:gl22slug1234' },
+        data: {
+            map: { id: 'map-1', name: 'Niagara City Mall', mall_ref: 'niagara-city-mall' },
+            floors: [{ floor_code: 'G', name: 'Ground floor', elevation_m: 0 }],
+            nodes: [
+                { code: 'G-L22', floor: 'G', type: 'checkpoint', x: 0, y: 0, z: 0 },
+                { code: 'G-J1', floor: 'G', type: 'junction', x: 10, y: 0, z: 0 },
+                { code: 'G-STYLE', floor: 'G', type: 'shop_entrance', x: 10, y: 5, z: 0 },
+            ],
+            edges: [['G-L22', 'G-J1', 'G', 'open'], ['G-J1', 'G-STYLE', 'G', 'open']],
+            qr_codes: [
+                { slug: 'gl22slug1234', checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', node_code: 'G-L22', qr: { x: 0, y: 0, z: 1.4, yaw: 0, height: 1.4, width: 0.1 } },
+            ],
+            annotations: [],
+            signs: {},
+            labels: { 'G-STYLE': 'Style Avenue' },
+            places: {
+                checkpoints: [{ checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', place: 'checkpoint:gl22slug1234' }],
+                shops: [{ shop_id: 'style-avenue', name: 'Style Avenue', codes: ['G-08'], place: 'shop:style-avenue' }],
+                units: [],
+                facilities: [],
+                end_points: [],
+                facility_types: [],
+            },
+        },
+        onRequest(url, res) {
+            if (url.pathname !== '/route') return false;
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({
+                data: {
+                    from: { label: 'Near room 422' },
+                    to: [{ place: 'shop:style-avenue', label: 'Style Avenue' }],
+                    floors: ['G'],
+                    total: { length_m: 15, seconds: 12, minutes: 1 },
+                    steps: [
+                        { type: 'start', instruction: 'Start at Near room 422.', floor_code: 'G', node_code: 'G-L22', length_m: 0 },
+                        { type: 'walk', instruction: 'Walk 10 m.', floor_code: 'G', node_code: 'G-L22', length_m: 10 },
+                        { type: 'walk', instruction: 'Turn left and walk 5 m to Style Avenue.', floor_code: 'G', node_code: 'G-J1', length_m: 5 },
+                        { type: 'arrive', instruction: 'Arrive at Style Avenue.', floor_code: 'G', node_code: 'G-STYLE', length_m: 0 },
+                    ],
+                    path: [
+                        { floor_code: 'G', node_code: 'G-L22', position: { x: 0, y: 0, z: 0 } },
+                        { floor_code: 'G', node_code: 'G-J1', position: { x: 10, y: 0, z: 0 } },
+                        { floor_code: 'G', node_code: 'G-STYLE', position: { x: 10, y: 5, z: 0 } },
+                    ],
+                },
+            }));
+            return true;
+        },
+    });
+
+    assert.deepEqual(result.beforeCard, [8.5, 0]);
+    assert.deepEqual(result.card, [2, 'Turn left and walk 5 m to Style Avenue.'], 'the turn shows 1.5 m before it');
+    assert.deepEqual(result.afterCard, [8.5, 0], 'the visitor stays 1.5 m before the corner, not at it');
+    assert.equal(result.offset, -1.5, 'counted from the turn, so before it is below zero');
+    assert.deepEqual(result.roundCorner, [10, 0.66], 'three strides later the visitor is round the corner');
+});

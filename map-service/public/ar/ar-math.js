@@ -420,6 +420,20 @@ export function stepStarts(route, lengths) {
 }
 
 /**
+ * How far along the drawn lane camera mode may draw it: to the next turn and
+ * `stubM` metres past it. Camera mode knows the visitor's place only from
+ * counted strides, so a whole route drawn from a guess turns into walls; the
+ * leg after the turn follows once the step card reaches it. `walkedAlong` is
+ * the counted place on the route, `laneAlong` the same place on the lane.
+ * Infinity when the next step is the arrival (the lane already ends there).
+ */
+export function laneLimit(starts, stepIndex, walkedAlong, laneAlong, stubM = 1.5) {
+    const next = starts?.[stepIndex + 1];
+    if (!next || next.type === 'arrive' || next.type === 'stop') { return Infinity; }
+    return laneAlong + Math.max(0, next.at - walkedAlong) + stubM;
+}
+
+/**
  * The step the visitor is doing now, for the step card: the last step that
  * starts no more than `leadM` metres ahead, so a turn shows a little before
  * it. The opening "start" step gives way to the first real step at once.

@@ -239,6 +239,22 @@ test('the step card shows the step being walked now, and the next one from 2 m b
     assert.equal(M.currentStep([{ type: 'walk', at: 0 }], 3).number, 0);
 });
 
+test('camera mode draws the lane only to the next turn and a little past it, not through the walls after it', () => {
+    const starts = M.stepStarts(route, M.pathLengths(route.path));
+    const walk = M.currentStep(starts, 3).number;
+    // 3 m into the 10 m walk: the lane ends 1.5 m past the turn at 10 m.
+    assert.equal(M.laneLimit(starts, walk, 3, 3), 11.5);
+    // The lane starts from the floor's first point, so the same place can be further along it.
+    assert.equal(M.laneLimit(starts, walk, 3, 4), 12.5);
+    // Past the counted turn but the card not moved yet: only the stub ahead.
+    assert.equal(M.laneLimit(starts, walk, 11, 11), 12.5);
+    assert.equal(M.laneLimit(starts, walk, 3, 3, 0.5), 10.5, 'the stub length can be given');
+    // The last stretch before the arrival is drawn whole: it ends at the destination.
+    assert.equal(M.laneLimit(starts, starts.length - 2, 25, 25), Infinity);
+    assert.equal(M.laneLimit(starts, starts.length - 1, 29, 29), Infinity);
+    assert.equal(M.laneLimit([], 0, 0, 0), Infinity);
+});
+
 test('floor arrows are spaced along the route with the heading of their piece', () => {
     const arrows = M.placeAlong(route.path.slice(0, 3), 2, 1);
     assert.deepEqual(arrows.map((arrow) => [arrow.x, arrow.y]), [[1, 0], [3, 0], [5, 0], [7, 0], [9, 0], [10, 1], [10, 3], [10, 5]]);
