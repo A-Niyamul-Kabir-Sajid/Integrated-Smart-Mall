@@ -1016,3 +1016,84 @@ test('The step card follows the visitor along the route: the walk at the start, 
     assert.deepEqual(result.backAtStart, [1, 'Walk 12 m to Style Avenue.', 'guiding'], 'a new line-up at the start brings the walk back');
     assert.equal(result.manual[0], 2, 'Next by hand is kept while the position stays in the same step');
 });
+
+test('In camera mode the view turns by the gyroscope: a magnet or steel pulling the compass does not turn the route', { skip: !browser && 'Set CHROME_BIN' }, async () => {
+    const result = await visitAr(async function exerciseGyroscopeView() {
+        const get = (id) => document.getElementById(id);
+        const ar = window.ismAr;
+        const M = ar.maths;
+        const deg = (radians) => Math.round((M.wrapAngle(radians) * 180) / Math.PI);
+        while (get('hud').getAttribute('aria-busy') === 'true') await new Promise((r) => setTimeout(r, 20));
+        const send = (type, alpha) => window.dispatchEvent(Object.assign(new Event(type), { alpha, beta: 90, gamma: 0 }));
+        const view = () => deg(ar.state.sensor.smoothBasis.yaw + ar.state.sensor.mallOffset);
+        const settle = (gyro, compass) => { for (let i = 0; i < 30; i++) { send('deviceorientation', gyro); send('deviceorientationabsolute', compass); } };
+
+        // A phone that has sent only compass readings so far, lined up by Align: the view follows the compass.
+        settle(undefined, 60);
+        ar.state.sensor.mallOffset = M.wrapAngle(Math.PI / 2 - ar.state.sensor.smoothBasis.yaw);
+        const compassOnly = { view: view(), gyro: ar.state.sensor.relativeSeen };
+        // The first gyroscope reading (another zero) takes over without turning the view.
+        settle(10, 60);
+        const switched = { view: view(), gyro: ar.state.sensor.relativeSeen };
+        // A magnet pulls the compass 40°: the view stays.
+        settle(10, 100);
+        const magnet = view();
+        // The phone really turns 30° left: the view turns 30°.
+        settle(40, 130);
+        const turned = view();
+        // A QR code of the map lines the view up and teaches the compass turn against the compass, not the gyroscope.
+        await ar.handleCameraCodes([{
+            rawValue: 'https://mall.example/malls/niagara-city-mall/map/qr/gc05slug1234',
+            cornerPoints: [{ x: 200, y: 280 }, { x: 280, y: 280 }, { x: 280, y: 360 }, { x: 200, y: 360 }],
+        }], 480, 640, 1000);
+        const saved = JSON.parse(localStorage.getItem('ism-ar-compass:map-1') || '[]');
+        const compassYaw = deg(ar.state.sensor.compassBasis.yaw);
+        document.querySelector('output').textContent = JSON.stringify({
+            compassOnly, switched, magnet, turned, afterCode: view(), learned: deg(saved[0]?.turn), expectedLearned: deg(-Math.PI / 2 - ar.state.sensor.compassBasis.yaw), compassYaw,
+        });
+    }, {
+        headScript: mockCameraScript + `
+            window.BarcodeDetector = class {
+                static async getSupportedFormats() { return ['qr_code']; }
+                async detect() { return []; }
+            };
+            window.addEventListener('deviceorientation', (e) => { if (e.alpha === undefined) e.stopImmediatePropagation(); }, true);
+        `,
+        config: { to: 'shop:style-avenue', from: 'checkpoint:gl22slug1234' },
+        data: {
+            map: { id: 'map-1', name: 'Niagara City Mall', mall_ref: 'niagara-city-mall' },
+            floors: [{ floor_code: 'G', name: 'Ground floor', elevation_m: 0 }],
+            nodes: [
+                { code: 'G-L22', floor: 'G', type: 'checkpoint', x: 0, y: 0, z: 0 },
+                { code: 'G-C05', floor: 'G', type: 'checkpoint', x: 6, y: 0, z: 0 },
+                { code: 'G-STYLE', floor: 'G', type: 'shop_entrance', x: 12, y: 0, z: 0 },
+            ],
+            edges: [['G-L22', 'G-C05', 'G', 'open'], ['G-C05', 'G-STYLE', 'G', 'open']],
+            qr_codes: [
+                { slug: 'gl22slug1234', checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', node_code: 'G-L22', qr: { x: 0, y: 0, z: 1.4, yaw: 0, height: 1.4, width: 0.1 } },
+                { slug: 'gc05slug1234', checkpoint_code: 'G-C05', label: 'Pillar by the lift', floor_code: 'G', node_code: 'G-C05', qr: { x: 6, y: -0.8, z: 1.4, yaw: 90, height: 1.4, width: 0.18 } },
+            ],
+            annotations: [],
+            signs: {},
+            labels: { 'G-STYLE': 'Style Avenue' },
+            places: {
+                checkpoints: [
+                    { checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', place: 'checkpoint:gl22slug1234' },
+                    { checkpoint_code: 'G-C05', label: 'Pillar by the lift', floor_code: 'G', place: 'checkpoint:gc05slug1234' },
+                ],
+                shops: [{ shop_id: 'style-avenue', name: 'Style Avenue', codes: ['G-08'], place: 'shop:style-avenue' }],
+                units: [],
+                facilities: [],
+                end_points: [],
+                facility_types: [],
+            },
+        },
+    });
+
+    assert.deepEqual(result.compassOnly, { view: 90, gyro: false });
+    assert.deepEqual(result.switched, { view: 90, gyro: true }, 'the switch to the gyroscope keeps the heading');
+    assert.equal(result.magnet, 90, 'a compass pulled 40° does not turn the view');
+    assert.equal(result.turned, 120, 'a real 30° turn left turns the view 30°');
+    assert.equal(result.afterCode, -90, 'the QR code (facing +y) lines the view up: looking at it is -90°');
+    assert.equal(result.learned, result.expectedLearned, 'the learned turn is against the compass');
+});

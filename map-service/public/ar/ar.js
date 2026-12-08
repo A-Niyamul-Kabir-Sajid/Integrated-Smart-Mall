@@ -231,7 +231,9 @@ const state = {
     sensor: {
         active: false,
         rawBasis: null,
-        smoothBasis: null,
+        smoothBasis: null,   // The basis the view turns by: the gyroscope's (deviceorientation) when the phone sends it
+        compassBasis: null,  // The compass's basis (deviceorientationabsolute): north, but pulled by steel and magnets
+        relativeSeen: false, // Gyroscope readings came: the view no longer follows the compass
         mallOffset: null,
         lastMiniMapMs: 0,
         absolute: false,     // The readings are compass headings (deviceorientationabsolute), not relative turns
@@ -762,8 +764,11 @@ function activeCameraBasis(routeHeading) {
     if (state.sensor.active && state.sensor.smoothBasis) {
         if (state.sensor.mallOffset === null) {
             // A compass turn learned at this map's QR codes beats assuming the visitor faces along the route.
-            const learned = state.sensor.absolute ? M.compassTurn(savedCompassTurns(), Date.now()) : null;
-            state.sensor.mallOffset = learned ? learned.turn : M.wrapAngle(routeHeading - state.sensor.smoothBasis.yaw);
+            const compass = compassHeading();
+            const learned = compass === null ? null : M.compassTurn(savedCompassTurns(), Date.now());
+            state.sensor.mallOffset = learned
+                ? M.wrapAngle(compass + learned.turn - state.sensor.smoothBasis.yaw)
+                : M.wrapAngle(routeHeading - state.sensor.smoothBasis.yaw);
         }
         return M.rotateBasisZ(state.sensor.smoothBasis, state.sensor.mallOffset);
     }
@@ -1728,7 +1733,7 @@ const COMPASS_KEY = `ism-ar-compass:${config.mapId}`;
  * turned since it came (more than 3°): some phones stop sending readings during a WebXR session.
  */
 function compassHeading() {
-    const basis = state.sensor.smoothBasis;
+    const basis = state.sensor.compassBasis;
     if (!state.sensor.absolute || !basis || Math.abs(basis.forward[2]) > 0.8) return null;
     if (state.xr.session && performance.now() - state.sensor.lastAt > 1000) {
         const then = state.sensor.trackedAtReading;
@@ -2249,40 +2254,51 @@ function blendVec3(prev, next, alpha) {
     return [x / len, y / len, z / len];
 }
 
+/** A basis smoothed towards a new reading (low-pass, keeping crisp 1:1 turns). */
+function blendBasis(previous, raw) {
+    if (!previous) return raw;
+    const right = blendVec3(previous.right, raw.right, 0.32);
+    const up = blendVec3(previous.up, raw.up, 0.32);
+    const forward = blendVec3(previous.forward, raw.forward, 0.32);
+    return { right, up, forward, yaw: Math.atan2(forward[1], forward[0]) };
+}
+
+/**
+ * Orientation readings. Chrome sends two kinds: compass readings (deviceorientationabsolute, with
+ * north, but pulled tens of degrees by steel railings, reinforced concrete and magnets) and gyroscope
+ * readings (deviceorientation, no north, not pulled, drifting only slowly). The view turns by the
+ * gyroscope, lined up by a QR code or Align; the compass only gives the rough start, learns its turn
+ * and watches for drift. A phone that sends only compass readings turns the view by them, as before.
+ */
 function handleOrientation(event) {
     if (typeof event.alpha !== 'number' || typeof event.beta !== 'number' || typeof event.gamma !== 'number') return;
     const screenAngle = Number(window.screen?.orientation?.angle ?? window.orientation ?? 0) || 0;
     const raw = M.deviceCameraBasis(event.alpha, event.beta, event.gamma, screenAngle);
+    const isCompass = event.type === 'deviceorientationabsolute' || event.absolute === true;
     state.sensor.rawBasis = raw;
     state.sensor.active = true;
-    state.sensor.absolute = event.type === 'deviceorientationabsolute' || event.absolute === true;
-    state.sensor.lastAt = performance.now();
-    state.sensor.trackedAtReading = state.xr.session && state.xr.lastCamMat ? trackedHeading(state.xr.lastCamMat) : null;
 
-    if (!state.sensor.smoothBasis) {
-        state.sensor.smoothBasis = raw;
-    } else {
-        // Low-pass filter basis vectors to remove jitter while preserving crisp 1:1 360-deg turns
-        const right = blendVec3(state.sensor.smoothBasis.right, raw.right, 0.32);
-        const up = blendVec3(state.sensor.smoothBasis.up, raw.up, 0.32);
-        const forward = blendVec3(state.sensor.smoothBasis.forward, raw.forward, 0.32);
-        const yaw = Math.atan2(forward[1], forward[0]);
-        state.sensor.smoothBasis = { right, up, forward, yaw };
+    if (isCompass) {
+        state.sensor.absolute = true;
+        state.sensor.lastAt = performance.now();
+        state.sensor.trackedAtReading = state.xr.session && state.xr.lastCamMat ? trackedHeading(state.xr.lastCamMat) : null;
+        state.sensor.compassBasis = blendBasis(state.sensor.compassBasis, raw);
+        if (state.sensor.relativeSeen) return;
+    } else if (!state.sensor.relativeSeen) {
+        state.sensor.relativeSeen = true;
+        // From now on the view turns by the gyroscope: keep the mall heading it shows.
+        if (state.sensor.smoothBasis && state.sensor.mallOffset !== null) {
+            state.sensor.mallOffset = M.wrapAngle(state.sensor.mallOffset + state.sensor.smoothBasis.yaw - raw.yaw);
+        }
+        state.sensor.smoothBasis = null;
     }
+    state.sensor.smoothBasis = blendBasis(state.sensor.smoothBasis, raw);
 }
 
 function bindOrientation() {
     if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) return;
-    let gotAbsolute = false;
-    window.addEventListener('deviceorientationabsolute', (event) => {
-        if (typeof event.alpha === 'number') {
-            gotAbsolute = true;
-            handleOrientation(event);
-        }
-    });
-    window.addEventListener('deviceorientation', (event) => {
-        if (!gotAbsolute) handleOrientation(event);
-    });
+    window.addEventListener('deviceorientationabsolute', handleOrientation);
+    window.addEventListener('deviceorientation', handleOrientation);
 }
 
 function bindMotion() {
