@@ -762,7 +762,9 @@ test('The compass and live tracking work together: learned at a QR code, a rough
         const compass = () => window.dispatchEvent(Object.assign(new Event('deviceorientationabsolute'), { alpha: 30, beta: 90, gamma: 0 }));
 
         // 1. Camera and compass mode: a QR code seen while the compass reads teaches the map's compass turn.
+        // Chrome sends readings only when the phone turns: a phone held still for 5 s keeps its last one.
         compass();
+        ar.state.sensor.lastAt -= 5000;
         const before = localStorage.getItem('ism-ar-compass:map-1');
         await ar.handleCameraCodes([{
             rawValue: 'https://mall.example/malls/niagara-city-mall/map/qr/gc05slug1234',
@@ -785,10 +787,33 @@ test('The compass and live tracking work together: learned at a QR code, a rough
         const frame = ar.state.xr.frame;
         const standing = frame ? M.toMall(frame, [0, 0, 0]) : null;
         const looking = frame ? deg(Math.PI / 2 - frame.angle) : null;
+        const againAfterStart = ar.state.xr.compassStart;
+        const toastAfterStart = get('toast').textContent;
+        // A phone that sends no readings during the session: an old one counts only while it has not turned.
+        const stale = (headingDeg) => {
+            ar.state.xr.session = {};
+            ar.state.xr.lastCamMat = camera(90);
+            compass();
+            ar.state.sensor.lastAt -= 5000;
+            ar.state.xr.lastCamMat = camera(headingDeg);
+            ar.state.xr.frame = null;
+            ar.state.xr.compassStart = true;
+            ar.setPhase('aligning');
+            ar.tryCompassStart(camera(headingDeg));
+            const lined = ar.state.xr.frame !== null;
+            ar.state.xr.session = null;
+            return lined;
+        };
+        const staleStill = stale(91);
+        const staleTurned = stale(110);
+        ar.state.xr.frame = frame;
+        ar.state.xr.roughCompass = true;
+        ar.setPhase('guiding');
         const rough = {
-            phase: ar.state.phase, rough: ar.state.xr.roughCompass, toast: get('toast').textContent,
+            staleStill, staleTurned,
+            phase: ar.state.phase, rough: ar.state.xr.roughCompass, toast: toastAfterStart,
             at: standing && [Math.round(standing.x * 100) / 100, Math.round(standing.y * 100) / 100],
-            looking, expected: deg(ar.state.sensor.smoothBasis.yaw + saved[0].turn), again: ar.state.xr.compassStart,
+            looking, expected: deg(ar.state.sensor.smoothBasis.yaw + saved[0].turn), again: againAfterStart,
         };
 
         // 3. A code printed 5 cm wide while the map says 10 cm, 1 m in front of the camera on a wall a hit test found.
@@ -899,6 +924,8 @@ test('The compass and live tracking work together: learned at a QR code, a rough
     assert.equal(result.rough.toast, 'Roughly lined up by the compass. Point at a QR code for an exact line-up.');
     assert.deepEqual(result.rough.at, [6, 0], 'the camera stands at the start of the route (the pillar code G-C05)');
     assert.equal(result.rough.looking, result.rough.expected, 'it looks the way the compass says');
+    assert.equal(result.rough.staleStill, true, 'an old reading counts while the phone has not turned');
+    assert.equal(result.rough.staleTurned, false, 'but not after it turned 20° without a new reading');
     // 3. By the map's width the code is put 1 m too far; the wall puts it right and the size is reported.
     assert.equal(result.measured.offByWidth, 1);
     assert.equal(result.measured.offMeasured, 0);

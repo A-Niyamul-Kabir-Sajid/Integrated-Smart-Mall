@@ -596,3 +596,15 @@ test('the compass warns once when tracking turns away from it, and not for a sho
     run(20100, 25000, 250, 180);
     assert.equal(watch.fired, false);
 });
+
+test('every maths function the AR page, the scanner and the renderer call exists', async () => {
+    const { readFile } = await import('node:fs/promises');
+    for (const file of ['ar.js', 'code-scanner.js', 'xr-renderer.js']) {
+        const source = await readFile(new URL(`../../public/ar/${file}`, import.meta.url), 'utf8');
+        const used = new Set([...source.matchAll(/\bM\.([A-Za-z_$][\w$]*)/g)].map((match) => match[1]));
+        assert.ok(used.size > 0, `${file} uses the maths`);
+        for (const name of used) {
+            assert.ok(name in M, `${file} calls M.${name}, which ar-math.js does not export`);
+        }
+    }
+});
