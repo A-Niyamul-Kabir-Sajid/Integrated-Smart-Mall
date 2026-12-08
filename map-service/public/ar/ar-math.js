@@ -707,6 +707,214 @@ export function filterCorridorAnnotations(annotations, {
     return out;
 }
 
+// ---- the code's real distance, and the compass beside live tracking ------
+
+/**
+ * A code's pose found with the wrong printed width lies on the right line of sight at the wrong
+ * distance: a picture of a code twice as wide twice as far away is the same picture. Its facing is
+ * right whatever the width. So the true centre is eye + scale × (fitted centre − eye), with
+ * scale = printed width ÷ width on the map, the same for every sighting of that code. The functions
+ * below measure that scale without the printed width; live tracking measures the metres.
+ */
+
+/** The smallest and largest scale believed: a code printed a third or three times the size on the map. */
+export const SCALE_LIMITS = [0.33, 3];
+
+/**
+ * The scale from a hit test on the wall the code hangs on (WebXR hit test: the hit's position and
+ * its pose's +y axis, the surface normal). The code's line of sight is followed to that wall's plane.
+ * Null when the hit is not on a wall facing the way the code faces, when the line of sight runs
+ * along the wall, or when it meets the plane far from where the hit was (another wall).
+ *
+ * @param {number[]} eye  the camera position when the code was seen, WebXR metres
+ * @param {{centre: number[], heading: number}} fit  the code's pose found with the width on the map
+ * @param {{point: number[], normal: number[]}} hit
+ * @returns {number|null}
+ */
+export function scaleFromWall(eye, fit, hit) {
+    const normal = normalise(vec(hit.normal));
+    if (!(Math.abs(normal[1]) < 0.35)) {
+        return null;
+    }
+    const facing = [Math.cos(fit.heading), 0, -Math.sin(fit.heading)];
+    const flat = normalise([normal[0], 0, normal[2]]);
+    if (Math.abs(dot(flat, facing)) < Math.cos(20 * DEG)) {
+        return null;
+    }
+    const sight = sub(vec(fit.centre), vec(eye));
+    const fitted = length(sight);
+    const along = normalise(sight);
+    const slant = dot(along, normal);
+    if (!(fitted > 0) || Math.abs(slant) < 0.25) {
+        return null;
+    }
+    const reach = dot(sub(vec(hit.point), vec(eye)), normal) / slant;
+    if (!(reach > 0.1) || length(sub(add(vec(eye), scale(along, reach)), vec(hit.point))) > 2.5) {
+        return null;
+    }
+    const measured = reach / fitted;
+
+    return measured >= SCALE_LIMITS[0] && measured <= SCALE_LIMITS[1] ? measured : null;
+}
+
+/**
+ * The scale from sightings of one code taken from places at least `minBaseline` metres apart:
+ * live tracking knows exactly how far the camera moved between them, so the one scale that brings
+ * every corrected centre to the same point is found by least squares. Moving towards the code works
+ * as well as moving sideways. Null when the camera hardly moved, the sightings disagree (more than
+ * `maxMiss` metres root-mean-square), or the scale is out of SCALE_LIMITS.
+ *
+ * @param {{eye: number[], centre: number[]}[]} sightings
+ * @returns {{scale: number, baseline: number}|null}
+ */
+export function scaleFromMotion(sightings, { minBaseline = 0.3, maxMiss = 0.12 } = {}) {
+    const usable = (sightings || []).filter((s) => s?.eye && s?.centre);
+    if (usable.length < 2) {
+        return null;
+    }
+    let baseline = 0;
+    for (const a of usable) {
+        for (const b of usable) {
+            baseline = Math.max(baseline, length(sub(vec(a.eye), vec(b.eye))));
+        }
+    }
+    if (baseline < minBaseline) {
+        return null;
+    }
+    const sights = usable.map((s) => sub(vec(s.centre), vec(s.eye)));
+    const meanEye = scale(usable.reduce((sum, s) => add(sum, vec(s.eye)), [0, 0, 0]), 1 / usable.length);
+    const meanSight = scale(sights.reduce(add, [0, 0, 0]), 1 / usable.length);
+    const a = usable.map((s) => sub(vec(s.eye), meanEye));
+    const b = sights.map((s) => sub(s, meanSight));
+    const spread = b.reduce((sum, v) => sum + dot(v, v), 0);
+    if (!(spread > 1e-8)) {
+        return null;
+    }
+    const measured = -a.reduce((sum, v, i) => sum + dot(v, b[i]), 0) / spread;
+    const miss = Math.sqrt(a.reduce((sum, v, i) => sum + dot(add(v, scale(b[i], measured)), add(v, scale(b[i], measured))), 0) / usable.length);
+    if (!(measured >= SCALE_LIMITS[0] && measured <= SCALE_LIMITS[1]) || miss > maxMiss) {
+        return null;
+    }
+
+    return { scale: measured, baseline };
+}
+
+/**
+ * The scale to use for a code's sightings, best source first: the wall (two or more hit tests,
+ * their median), then the camera's own movement, then a scale measured earlier for the same code
+ * (`known`), then 1 (the width on the map).
+ *
+ * @param {{eye: number[], centre: number[], wallScale?: number|null}[]} sightings
+ * @param {{scale: number, source: string}|null} known
+ * @returns {{scale: number, source: 'wall'|'motion'|'known'|'width'}}
+ */
+export function chooseScale(sightings, known = null) {
+    const walls = (sightings || []).map((s) => s?.wallScale).filter((value) => Number.isFinite(value)).sort((x, y) => x - y);
+    if (walls.length >= 2) {
+        const middle = walls.length / 2;
+        const median = walls.length % 2 ? walls[Math.floor(middle)] : (walls[middle - 1] + walls[middle]) / 2;
+        return { scale: median, source: 'wall' };
+    }
+    const motion = scaleFromMotion(sightings);
+    if (motion) {
+        return { scale: motion.scale, source: 'motion' };
+    }
+    if (known && Number.isFinite(known.scale) && known.source !== 'width') {
+        return { scale: known.scale, source: 'known' };
+    }
+
+    return { scale: 1, source: 'width' };
+}
+
+/** Sightings with each centre moved along its line of sight by `factor` (see chooseScale); facings stay. */
+export function rescaleSightings(sightings, factor) {
+    return sightings.map((s) => ({
+        ...s,
+        centre: s.eye ? add(vec(s.eye), scale(sub(vec(s.centre), vec(s.eye)), factor)) : s.centre,
+    }));
+}
+
+/**
+ * The mean of angles (radians) and the largest distance of one from it, in degrees.
+ * Null for no angles.
+ */
+export function meanAngle(angles) {
+    const list = (angles || []).filter((value) => Number.isFinite(value));
+    if (!list.length) {
+        return null;
+    }
+    const mean = Math.atan2(list.reduce((sum, a) => sum + Math.sin(a), 0), list.reduce((sum, a) => sum + Math.cos(a), 0));
+
+    return { mean, spreadDeg: Math.max(...list.map((a) => Math.abs(wrapAngle(a - mean)) / DEG)) };
+}
+
+/**
+ * The compass turn of a map: mall heading = compass heading + turn. The map does not say where
+ * north is, so the page learns the turn on the phone each time a QR code lines the view up while
+ * the compass reads. `saved` is the list kept so far ({turn, at} in radians and milliseconds);
+ * the newest `keep` readings stay.
+ */
+export function learnCompassTurn(saved, turn, at, keep = 8) {
+    const list = Array.isArray(saved) ? saved.filter((entry) => Number.isFinite(entry?.turn) && Number.isFinite(entry?.at)) : [];
+    if (!Number.isFinite(turn)) {
+        return list.slice(-keep);
+    }
+
+    return [...list, { turn: wrapAngle(turn), at }].slice(-keep);
+}
+
+/**
+ * The learned compass turn to start from, or null: no reading younger than `maxAgeDays`, or the
+ * readings spread more than `maxSpreadDeg` (a compass pulled off by steel, a moved phone case).
+ *
+ * @returns {{turn: number, count: number, spreadDeg: number}|null}
+ */
+export function compassTurn(saved, now, { maxAgeDays = 60, maxSpreadDeg = 30 } = {}) {
+    const fresh = (Array.isArray(saved) ? saved : []).filter((entry) => Number.isFinite(entry?.turn) && Number.isFinite(entry?.at) && now - entry.at <= maxAgeDays * 86400000);
+    const mean = meanAngle(fresh.map((entry) => entry.turn));
+    if (!mean || mean.spreadDeg > maxSpreadDeg) {
+        return null;
+    }
+
+    return { turn: mean.mean, count: fresh.length, spreadDeg: mean.spreadDeg };
+}
+
+/**
+ * The compass watching live tracking for drift. After a QR code lines the view up, the gap between
+ * the tracked heading and the compass heading should stay the same; the first `settleMs` set it.
+ * The gap is smoothed, and when it stays more than `limitDeg` from where it settled for `holdMs`,
+ * `drifted` is true once (then the watch waits for the gap to come back before it can fire again).
+ * Start with `watchDrift(null, …)`; start again after each line-up.
+ *
+ * @param {object|null} watch  the previous result
+ * @param {number} trackedHeading  WebXR heading of the camera (radians)
+ * @param {number} compassHeading  compass heading of the camera (radians, counterclockwise from east)
+ * @param {number} now  milliseconds
+ * @returns {{start: number, settled: number|null, smooth: number[], since: number|null, fired: boolean, drifted: boolean, offDeg: number}}
+ */
+export function watchDrift(watch, trackedHeading, compassHeading, now, { limitDeg = 20, holdMs = 4000, settleMs = 1500 } = {}) {
+    const gap = wrapAngle(trackedHeading - compassHeading);
+    const unit = [Math.cos(gap), Math.sin(gap)];
+    const state = watch ?? { start: now, settled: null, smooth: unit, since: null, fired: false };
+    const smooth = watch ? [state.smooth[0] * 0.9 + unit[0] * 0.1, state.smooth[1] * 0.9 + unit[1] * 0.1] : unit;
+    const smoothGap = Math.atan2(smooth[1], smooth[0]);
+    let settled = state.settled;
+    if (settled === null) {
+        if (now - state.start >= settleMs) {
+            settled = smoothGap;
+        }
+        return { ...state, smooth, settled, drifted: false, offDeg: 0 };
+    }
+    const offDeg = Math.abs(wrapAngle(smoothGap - settled)) / DEG;
+    if (offDeg <= limitDeg) {
+        return { ...state, smooth, since: null, fired: false, drifted: false, offDeg };
+    }
+    const since = state.since ?? now;
+    const drifted = !state.fired && now - since >= holdMs;
+
+    return { ...state, smooth, since, fired: state.fired || drifted, drifted, offDeg };
+}
+
 /** Built-in browsers of apps, matched on the user agent, most specific first. */
 const IN_APP_BROWSERS = [
     ['Messenger', /Orca-Android|MessengerForiOS|MessengerLite/i],

@@ -745,3 +745,168 @@ test('AR page preserves selected shop destination, shows explicit alignment/lost
     assert.equal(result.arrivedTitle, 'Arrived at Style Avenue');
     assert.equal(result.doneVisible, true);
 });
+
+test('The compass and live tracking work together: learned at a QR code, a rough start without one, the real distance of a misprinted code, and a drift warning', { skip: !browser && 'Set CHROME_BIN' }, async () => {
+    const cameraWithCodes = mockCameraScript + `
+        window.BarcodeDetector = class {
+            static async getSupportedFormats() { return ['qr_code']; }
+            async detect() { return []; }
+        };
+    `;
+    const result = await visitAr(async function exerciseCompassWithTracking() {
+        const get = (id) => document.getElementById(id);
+        const ar = window.ismAr;
+        const M = ar.maths;
+        const deg = (radians) => Math.round((M.wrapAngle(radians) * 180) / Math.PI);
+        while (get('hud').getAttribute('aria-busy') === 'true') await new Promise((r) => setTimeout(r, 20));
+        const compass = () => window.dispatchEvent(Object.assign(new Event('deviceorientationabsolute'), { alpha: 30, beta: 90, gamma: 0 }));
+
+        // 1. Camera and compass mode: a QR code seen while the compass reads teaches the map's compass turn.
+        compass();
+        const before = localStorage.getItem('ism-ar-compass:map-1');
+        await ar.handleCameraCodes([{
+            rawValue: 'https://mall.example/malls/niagara-city-mall/map/qr/gc05slug1234',
+            cornerPoints: [{ x: 200, y: 280 }, { x: 280, y: 280 }, { x: 280, y: 360 }, { x: 200, y: 360 }],
+        }], 480, 640, 1000);
+        const saved = JSON.parse(localStorage.getItem('ism-ar-compass:map-1') || '[]');
+        const learned = { before, count: saved.length, turn: deg(saved[0]?.turn), offset: deg(ar.state.sensor.mallOffset), absolute: ar.state.sensor.absolute };
+
+        // 2. Live mode before any QR code: the learned turn lines the view up roughly at the route's start.
+        const camera = (headingDeg) => {
+            // Camera at (0, 1.5, 0) looking along WebXR heading headingDeg (yaw about +y; 90° is -z).
+            const yaw = ((headingDeg - 90) * Math.PI) / 180;
+            return Float64Array.from([Math.cos(yaw), 0, -Math.sin(yaw), 0, 0, 1, 0, 0, Math.sin(yaw), 0, Math.cos(yaw), 0, 0, 1.5, 0, 1]);
+        };
+        ar.state.xr.frame = null;
+        ar.state.xr.compassStart = true;
+        ar.setPhase('aligning');
+        compass();
+        ar.tryCompassStart(camera(90));
+        const frame = ar.state.xr.frame;
+        const standing = frame ? M.toMall(frame, [0, 0, 0]) : null;
+        const looking = frame ? deg(Math.PI / 2 - frame.angle) : null;
+        const rough = {
+            phase: ar.state.phase, rough: ar.state.xr.roughCompass, toast: get('toast').textContent,
+            at: standing && [Math.round(standing.x * 100) / 100, Math.round(standing.y * 100) / 100],
+            looking, expected: deg(ar.state.sensor.smoothBasis.yaw + saved[0].turn), again: ar.state.xr.compassStart,
+        };
+
+        // 3. A code printed 5 cm wide while the map says 10 cm, 1 m in front of the camera on a wall a hit test found.
+        const f = 1 / Math.tan(Math.PI / 6);
+        const projection = new Float32Array(16);
+        Object.assign(projection, { 0: f / 0.75, 5: f, 10: -1.001, 11: -1, 14: -0.1 });
+        const eyeCamera = Float64Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.4, 0, 1]);
+        const corners = M.codeCorners([0, 1.4, -1], -Math.PI / 2, 0.05).map((corner) => M.projectToNdc(projection, M.invertRigid(eyeCamera), corner));
+        const seen = [{ text: 'https://mall.example/malls/niagara-city-mall/map/qr/gl22slug1234', corners }];
+        const snapshot = { projection, transform: eyeCamera };
+        const lineUp = (wallHit) => {
+            ar.state.xr.frame = null;
+            ar.state.xr.alignedSlug = null;
+            ar.state.xr.sightings = [];
+            ar.state.xr.codeScales.clear();
+            ar.setPhase('aligning');
+            for (let i = 0; i < 3; i++) {
+                ar.state.xr.wallHit = wallHit && { ...wallHit, at: performance.now() };
+                ar.handleXrCodes(seen, snapshot);
+            }
+            const code = M.toMall(ar.state.xr.frame, [0, 1.4, -1]);
+            return Math.round(Math.hypot(code.x - 0, code.y - 0, code.z - 1.4) * 100) / 100;
+        };
+        const offByWidth = lineUp(null);
+        get('toast').textContent = '';
+        const offMeasured = lineUp({ point: [0.4, 1.1, -1], normal: [0, 0, 1] });
+        const known = ar.state.xr.codeScales.get('gl22slug1234');
+        const measured = { offByWidth, offMeasured, scale: known && { scale: Math.round(known.scale * 1000) / 1000, source: known.source }, rough: ar.state.xr.roughCompass };
+        await new Promise((r) => setTimeout(r, 3600));
+        measured.sizeToast = get('toast').textContent;
+
+        // 4. After the QR line-up, tracking turning 35° away from a steady compass warns once.
+        ar.state.xr.lastCamMat = camera(90);
+        get('toast').textContent = '';
+        let now = 100000;
+        for (let i = 0; i < 25; i++, now += 100) { compass(); ar.watchCompassDrift(camera(90), now); }
+        const quiet = get('toast').textContent;
+        for (let i = 0; i < 70; i++, now += 100) { compass(); ar.watchCompassDrift(camera(125), now); }
+        const drift = { quiet, warned: get('toast').textContent, offDeg: Math.round(ar.state.xr.drift.offDeg) };
+
+        document.querySelector('output').textContent = JSON.stringify({ learned, rough, measured, drift });
+    }, {
+        headScript: cameraWithCodes,
+        config: { to: 'shop:style-avenue', from: 'checkpoint:gl22slug1234' },
+        data: {
+            map: { id: 'map-1', name: 'Niagara City Mall', mall_ref: 'niagara-city-mall' },
+            floors: [{ floor_code: 'G', name: 'Ground floor', elevation_m: 0 }],
+            nodes: [
+                { code: 'G-L22', floor: 'G', type: 'checkpoint', x: 0, y: 0, z: 0 },
+                { code: 'G-C05', floor: 'G', type: 'checkpoint', x: 6, y: 0, z: 0 },
+                { code: 'G-STYLE', floor: 'G', type: 'shop_entrance', x: 12, y: 0, z: 0 },
+            ],
+            edges: [['G-L22', 'G-C05', 'G', 'open'], ['G-C05', 'G-STYLE', 'G', 'open']],
+            qr_codes: [
+                { slug: 'gl22slug1234', checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', node_code: 'G-L22', qr: { x: 0, y: 0, z: 1.4, yaw: 0, height: 1.4, width: 0.1 } },
+                { slug: 'gc05slug1234', checkpoint_code: 'G-C05', label: 'Pillar by the lift', floor_code: 'G', node_code: 'G-C05', qr: { x: 6, y: -0.8, z: 1.4, yaw: 90, height: 1.4, width: 0.18 } },
+            ],
+            annotations: [],
+            signs: {},
+            labels: { 'G-STYLE': 'Style Avenue' },
+            places: {
+                checkpoints: [
+                    { checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', place: 'checkpoint:gl22slug1234' },
+                    { checkpoint_code: 'G-C05', label: 'Pillar by the lift', floor_code: 'G', place: 'checkpoint:gc05slug1234' },
+                ],
+                shops: [{ shop_id: 'style-avenue', name: 'Style Avenue', codes: ['G-08'], place: 'shop:style-avenue' }],
+                units: [],
+                facilities: [],
+                end_points: [],
+                facility_types: [],
+            },
+        },
+        onRequest(url, res) {
+            if (url.pathname !== '/route') return false;
+            const fromPillar = url.searchParams.get('from') === 'checkpoint:gc05slug1234';
+            const start = fromPillar ? { label: 'Pillar by the lift', code: 'G-C05', x: 6 } : { label: 'Near room 422', code: 'G-L22', x: 0 };
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({
+                data: {
+                    from: { label: start.label },
+                    to: [{ place: 'shop:style-avenue', label: 'Style Avenue' }],
+                    floors: ['G'],
+                    total: { length_m: 12 - start.x, seconds: 10, minutes: 1 },
+                    steps: [
+                        { type: 'start', instruction: `Start at ${start.label}.`, floor_code: 'G', length_m: 0, path_index: 0 },
+                        { type: 'walk', instruction: `Walk ${12 - start.x} m to Style Avenue.`, floor_code: 'G', length_m: 12 - start.x, path_index: 0 },
+                        { type: 'arrive', instruction: 'Arrive at Style Avenue.', floor_code: 'G', length_m: 0, path_index: 1 },
+                    ],
+                    path: [
+                        { floor_code: 'G', node_code: start.code, position: { x: start.x, y: 0, z: 0 } },
+                        { floor_code: 'G', node_code: 'G-STYLE', position: { x: 12, y: 0, z: 0 } },
+                    ],
+                },
+            }));
+            return true;
+        },
+    });
+
+    // 1. The code faces +y (yaw 90) and sits in the middle of the picture: the camera looks at -90°.
+    assert.equal(result.learned.before, null);
+    assert.equal(result.learned.absolute, true);
+    assert.equal(result.learned.count, 1);
+    assert.equal(result.learned.turn, result.learned.offset, 'the learned turn is the camera mode\'s compass offset');
+    // 2.
+    assert.equal(result.rough.phase, 'guiding');
+    assert.equal(result.rough.rough, true);
+    assert.equal(result.rough.again, false, 'only once per start');
+    assert.equal(result.rough.toast, 'Roughly lined up by the compass. Point at a QR code for an exact line-up.');
+    assert.deepEqual(result.rough.at, [6, 0], 'the camera stands at the start of the route (the pillar code G-C05)');
+    assert.equal(result.rough.looking, result.rough.expected, 'it looks the way the compass says');
+    // 3. By the map's width the code is put 1 m too far; the wall puts it right and the size is reported.
+    assert.equal(result.measured.offByWidth, 1);
+    assert.equal(result.measured.offMeasured, 0);
+    assert.deepEqual(result.measured.scale, { scale: 0.5, source: 'wall' });
+    assert.equal(result.measured.rough, false, 'a QR code replaces the compass line-up');
+    assert.equal(result.measured.sizeToast, 'G-L22 looks about 5 cm wide, but the map says 10 cm. The camera measured the distance instead.');
+    // 4.
+    assert.equal(result.drift.quiet, '');
+    assert.equal(result.drift.warned, 'The arrows may have drifted. Point the camera at the next QR code.');
+    assert.ok(result.drift.offDeg > 30, `off by ${result.drift.offDeg}°`);
+});

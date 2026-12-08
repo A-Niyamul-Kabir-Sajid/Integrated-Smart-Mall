@@ -7,7 +7,7 @@
 
 ## What you are proving
 
-A visitor on an Android phone taps **AR navigation**. The rear camera opens straight away: no `Start AR` screen, and no QR code is needed first. Over the camera the page draws the walking lane on the floor with chevrons and a moving glow, a pin that stays at the destination, turn cues (`← Turn left`, `Turn right →`, `↶ Turn around`), a red edge with `⚠ Off route — move left/right` when the visitor leaves the lane, a small map in the corner whose cone turns with the phone, **🧭 Align**, a voice on/off button (`🔇`/`🔊`), and boards for the visible ads (`AD`) and shop signs (`SHOP`) on the current floor. On ARCore phones in Chrome, **⚡ Live 6-DoF AR** switches to WebXR tracking (`local-floor`, `hit-test`, `dom-overlay`), so walking moves the view without pressing **Next ›**. While the camera is on, any QR code of the mall it sees is read and lines the view up again, in both modes, so walking past a printed code corrects the position and direction without pressing anything. Hidden ads and signs, and anything on a hidden floor, never appear. Computers and iPhones never show the AR button, and tampered, expired or revoked AR links are refused. Part B also records how well the AR view lines up, which conflict C-07 still needs.
+A visitor on an Android phone taps **AR navigation**. The rear camera opens straight away: no `Start AR` screen, and no QR code is needed first. Over the camera the page draws the walking lane on the floor with chevrons and a moving glow, a pin that stays at the destination, turn cues (`← Turn left`, `Turn right →`, `↶ Turn around`), a red edge with `⚠ Off route — move left/right` when the visitor leaves the lane, a small map in the corner whose cone turns with the phone, **🧭 Align**, a voice on/off button (`🔇`/`🔊`), and boards for the visible ads (`AD`) and shop signs (`SHOP`) on the current floor. On ARCore phones in Chrome, **⚡ Live 6-DoF AR** switches to WebXR tracking (`local-floor`, `hit-test`, `dom-overlay`), so walking moves the view without pressing **Next ›**. While the camera is on, any QR code of the mall it sees is read and lines the view up again, in both modes, so walking past a printed code corrects the position and direction without pressing anything. In live 6-DoF mode the compass and the tracking work together (ISM-204): the phone remembers how its compass sits against the map each time a QR code lines it up, so the next live start lines up roughly by the compass before any code is seen; a code's real distance is measured from the wall it hangs on (hit test) or from the phone's own movement, so a code printed at another size still lines up in the right place and the page says what size it looks; and the compass warns when the tracked direction drifts away from it. Hidden ads and signs, and anything on a hidden floor, never appear. Computers and iPhones never show the AR button, and tampered, expired or revoked AR links are refused. Part B also records how well the AR view lines up, which conflict C-07 still needs.
 
 ## Setup
 
@@ -251,6 +251,27 @@ Run these six live-building checks after placing a surveyed checkpoint QR (e.g. 
 
 **Expect:** "Aligned to 1-C02." without tapping **🧭 Align**; the lane re-anchors to the sign (no blank "line up" screen in between) and the route starts from 1-C02.
 
+### B7. The compass and live tracking together
+
+You need the printed G-C02 sign (18 cm) and a second print of it at half size: in the print dialog of **Print signs at real size** set **Scale** to **50 %**, and measure its black square: 9 cm. Keep a fridge magnet or a small speaker at hand.
+
+1. **The phone learns its compass.** In Chrome on the phone, long-press the address bar's lock icon → **Site settings** → **Clear & reset** for `127.0.0.1:8100` (so the phone starts with nothing learned). Open AR as in B1 (From the G-C02 sign, To Shop 1-105), do **not** tap **⚡ Live 6-DoF AR**, and hold the camera about 1 m from G-C02, straight on.
+
+**Expect:** "Aligned to G-C02.". The phone has now learned how its compass sits against this map (nothing is sent anywhere; it is kept in Chrome for this map).
+
+2. **A live start without a QR code.** Tap **✕**, open AR again as in B1 and stand about 2 m from G-C02 with your back to it, facing down the free floor. Tap **⚡ Live 6-DoF AR** and keep the phone upright.
+
+**Expect:** within about 2 seconds, without any QR code in view: "Roughly lined up by the compass. Point at a QR code for an exact line-up." and the floor lane is drawn. Its direction may be off by up to about 30° (indoor compasses are pulled by steel). Turn round and point at G-C02 from about 1 m: "Aligned to G-C02." and the lane moves to the exact direction.
+
+3. **Re-align asks for a code.** Tap **🧭 Align**. **Expect:** "Point your camera at the checkpoint"; the compass does **not** line the view up again on its own.
+4. **A code printed at half size.** Tape the 9 cm print over the 18 cm sign, with the same centre. Still in live mode, stand 1.5 m in front of it, hold the phone still with the code near the middle of the screen until "Aligned to G-C02.".
+
+**Expect:** about 3 seconds later: "G-C02 looks about 9 cm wide, but the map says 18 cm. The camera measured the distance instead." (8 to 10 cm is fine). The lane starts at the paper, not 1.5 m behind the wall. If the wall is plain and the message does not come, walk half a metre towards the code while it stays in view: the movement measures it too. Put the 18 cm sign back afterwards; lining up at it gives no size message.
+
+5. **Drift warning.** Line up at G-C02 in live mode and keep the phone still, pointing at the lane.
+   - Hold the magnet against the back of the phone for 2 seconds and take it away. **Expect:** no message.
+   - Hold it there for 8 seconds. **Expect:** "The arrows may have drifted. Point the camera at the next QR code." once (the compass moved, the tracking did not, so the two disagree). Take the magnet away and point at G-C02 to line up again.
+
 ## Things that must be refused
 
 | Who | Try | Expect |
@@ -262,6 +283,8 @@ Run these six live-building checks after placing a surveyed checkpoint QR (e.g. 
 | Any other site | `curl.exe -s -D - -o NUL "<an AR link>"` | `Content-Security-Policy: … frame-ancestors 'none'`: no site may frame the AR page |
 | Visitor | In AR, point the camera at a QR code that is not a sign of this mall (any other QR code) | "This QR code is not on this map." and no line-up |
 | Visitor | Open AR on a floor where an advertisement or shop sign is marked **Hidden** (or placed on another/hidden floor) | That hidden or other-floor ad/sign does **not** appear in the AR overlay or mini-map |
+| Visitor whose phone has not lined up at a code of this map before (site data cleared) | Tap **⚡ Live 6-DoF AR** without a QR code in view | No "Roughly lined up by the compass"; the page waits on "Point your camera at the checkpoint" |
+| Visitor in live mode | Tap **🧭 Align** | The page asks for a QR code; the compass does not line the view up |
 | Visitor in an app's built-in browser (A3 or B5) | Open an AR link there | The camera is **not** started on its own; "This page is open inside …" with **Open in Chrome** |
 | Visitor on the phone over Wi-Fi by the computer's address (`http://192.168.x.x:8000`, no `adb reverse`) | Open the Map page | No "View in AR" button; an AR link opened that way says "AR needs a secure (https) address. Use the map instead." |
 
@@ -279,9 +302,10 @@ Run these six live-building checks after placing a surveyed checkpoint QR (e.g. 
   - Print at real size.
   - Check **Details** for "Camera pictures: not available"; if so, line up by holding the phone to the code.
 - **The blue frame is beside the printed code:**
-  - The print is not 18 cm wide (measure it), or the code hangs at a different height than 1.40 m. Fix it and line up again.
+  - The print is not 18 cm wide (measure it), or the code hangs at a different height than 1.40 m. Fix it and line up again. In live mode the page measures the distance itself when the hit test finds the wall or you move while looking at the code; without either it trusts the width on the map.
   - Line up by holding the phone to the code (B4) for comparison.
 - **Arrows float above or sink below the floor:** the floor was not found ("Floor: not found" in **Details**). Tap **Exit**, **Start AR again** and move the phone over the floor longer.
+- **No "Roughly lined up by the compass" in B7.2:** the phone must have lined up at a code of this map before, with the compass on (B7.1), in the last 60 days, and its readings must agree within 30°. Some phones send no compass readings during a live session; then the page waits for a QR code as before.
 - **The map or AR page says it has expired:** the page's session lasts 240 minutes and links last 15. Go back to the map and tap **View in AR** again.
 - **The phone cannot reach `127.0.0.1` after reconnecting the cable:** run the two `adb reverse` lines again.
 

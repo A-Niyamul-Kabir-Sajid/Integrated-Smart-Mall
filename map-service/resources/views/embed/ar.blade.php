@@ -112,6 +112,6 @@
 </div>
 
 <script type="application/json" id="ar-config">@json($config)</script>
-<script type="module" src="{{ asset('ar/ar.js') }}?v=14"></script>
+<script type="module" src="{{ asset('ar/ar.js') }}?v=15"></script>
 </body>
 </html>
