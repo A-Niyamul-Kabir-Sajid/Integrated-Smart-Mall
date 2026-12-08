@@ -99,6 +99,12 @@ test('a path corner snaps to the nearest node of its floor, but not to the old c
     assert.equal(G.snapToNode(nodes, 'B1', 0, 0, 0.5), null);
 });
 
+test('a double-click on the floor while drawing a path adds one corner, not two', () => {
+    assert.equal(G.sameCorner({ x: 1, y: 2 }, { x: 1, y: 2 }), true);
+    assert.equal(G.sameCorner({ x: 1, y: 2 }, { x: 1.03, y: 2.03 }), true);
+    assert.equal(G.sameCorner({ x: 1, y: 2 }, { x: 1.1, y: 2 }), false);
+});
+
 test('the scene colours come from the theme tokens, and a missing or malformed token keeps its fallback', () => {
     const tokens = { '--map-scene': ' #EEF3F9 ', '--map-walk': '#08c', '--map-shop': 'rgb(1, 2, 3)', '--map-qr': '#12345', '--map-casing': '' };
 

@@ -264,6 +264,20 @@ export function snapToNode(nodes, floorCode, x, y, snapM, redrawingKey = null) {
     return best;
 }
 
+/** Corners closer than this (metres) are one corner: a double-click on the floor adds it once. */
+export const SAME_CORNER_M = 0.05;
+
+/**
+ * Whether a new path corner falls on the previous one, so a double-click or a
+ * second tap on the same spot does not draw a corner twice.
+ *
+ * @param {{ x: number, y: number }} previous
+ * @param {{ x: number, y: number }} next
+ */
+export function sameCorner(previous, next) {
+    return Math.hypot(next.x - previous.x, next.y - previous.y) < SAME_CORNER_M;
+}
+
 /**
  * The colours of the editor's scene, by role, with the CSS token each comes
  * from (decision D-027: theme/indoor.css) and the colour used when the page

@@ -12,47 +12,109 @@ const browser = [process.env.CHROME_BIN, 'C:/Program Files (x86)/Microsoft/Edge/
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((path) => path && existsSync(path));
 
 function measure() {
-    const rectangles = [...document.querySelectorAll('iframe')].map((frame) => {
+    /** Checks to make after the page's observers have run. */
+    const later = [];
+    const results = [...document.querySelectorAll('iframe')].map((frame) => {
         const doc = frame.contentDocument;
-        const hint = doc.getElementById('hint');
-        const point = doc.getElementById('add-point');
+        const win = frame.contentWindow;
+        const $ = (id) => doc.getElementById(id);
+        const app = $('app');
+        const tools = $('tools-panel');
+        const inspector = $('inspector-panel');
+        const canvas = $('canvas-host');
+        const shown = (element) => element.offsetWidth > 0 && element.offsetHeight > 0;
+        const hint = $('hint');
+        const point = $('add-point');
         hint.textContent = 'Click the floor at each corner of the path. Click Finish path when done.';
         hint.style.display = 'block';
         point.hidden = false;
-        const h = hint.getBoundingClientRect();
-        const v = doc.getElementById('views').getBoundingClientRect();
-        const panel = doc.getElementById('viewer-sidebar');
-        const toggle = doc.getElementById('toggle-sidebar');
-        const divider = doc.getElementById('panel-divider');
-        const mobile = frame.contentWindow.innerWidth <= 800;
-        const dimension = mobile ? 'offsetHeight' : 'offsetWidth';
-        const extent = doc.getElementById('app')[dimension];
-        const defaultSize = mobile ? extent * 0.7 : Math.min(extent / 2, 720);
-        const expanded = Math.abs(panel[dimension] - defaultSize) <= 1;
-        divider.dispatchEvent(new KeyboardEvent('keydown', { key: mobile ? 'ArrowDown' : 'ArrowLeft' }));
-        const resized = panel[dimension];
-        const adjustable = resized < defaultSize - 2;
-        toggle.click();
-        const hidden = panel[dimension] === 0 && toggle.getAttribute('aria-expanded') === 'false'
-            && Math.abs(doc.querySelector('main')[dimension] - extent) <= 1;
-        toggle.click();
-        const section = point.closest('.panel-section');
-        const editor = doc.getElementById('editor');
-        editor.hidden = false;
-        const done = editor.querySelector('button#annotation-done');
-        const doneAvailable = done?.textContent === 'Done' && done.type === 'button' && done.getBoundingClientRect().width > 0;
-        editor.hidden = true;
-        section.querySelector('summary').click();
-        const collapsed = !section.open;
-        section.querySelector('summary').click();
-        return {
-            doneAvailable, expanded, adjustable, hidden, restored: panel[dimension] === resized, toggled: collapsed && section.open,
-            width: frame.contentWindow.innerWidth,
-            visible: point.getBoundingClientRect().bottom <= frame.contentWindow.innerHeight,
-            clear: h.bottom <= v.top || v.bottom <= h.top || h.right <= v.left || v.right <= h.left,
+        // The sections a map from the service shows (the test has no map).
+        for (const id of ['edits-section', 'closures-section', 'qr-section', 'shops-section', 'facilities-section', 'displays-section']) $(id).hidden = false;
+        win.ismPanels.renderCatalogues(); // the observer would do it after this task
+        const mobile = win.innerWidth <= 900;
+        const ids = [...doc.querySelectorAll('[id]')].map((element) => element.id);
+        const result = {
+            width: win.innerWidth,
+            uniqueIds: new Set(ids).size === ids.length,
+            // The edit form, the new point box and the sign fields have one home: the Inspector's Selected section.
+            oneInspector: ['edit-form', 'point-new', 'edit-error', 'editor'].every((id) => $(id).closest('.selection-body') && inspector.contains($(id))),
+            toolsSections: [...tools.querySelectorAll(':scope > section')].map((section) => section.id).join(' '),
+            inspectorSections: [...inspector.querySelectorAll(':scope > section')].map((section) => section.id).join(' '),
         };
+        const pills = (id) => [...$(id).querySelectorAll('button')].map((pill) => pill.textContent);
+        // Each panel's head (title, map name, save state, shortcuts) stays whole above its first section.
+        const headClear = (panel) => panel.querySelector('.panel-head').getBoundingClientRect().bottom <= panel.querySelector(':scope > section').getBoundingClientRect().top + 0.5;
+        result.shortcuts = { tools: pills('tools-catalogue').join(', '), inspector: pills('inspector-catalogue').join(', ') };
+
+        if (!mobile) {
+            const before = { tools: tools.offsetWidth, inspector: inspector.offsetWidth, canvas: canvas.offsetWidth };
+            result.headsClear = headClear(tools) && headClear(inspector);
+            result.defaults = Math.abs(before.tools - win.innerWidth * 0.24) <= 1 && Math.abs(before.inspector - win.innerWidth * 0.26) <= 1;
+            // Picking measures the canvas itself: with both panels it starts right of the left panel and its divider.
+            result.canvasBetween = Math.abs(canvas.getBoundingClientRect().left - (tools.getBoundingClientRect().right + 10)) <= 1
+                && Math.abs(canvas.getBoundingClientRect().right - (inspector.getBoundingClientRect().left - 10)) <= 1;
+            $('tools-divider').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+            $('inspector-divider').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+            const resized = { tools: tools.offsetWidth, inspector: inspector.offsetWidth };
+            result.resizable = resized.tools < before.tools - 2 && resized.inspector < before.inspector - 2 && canvas.offsetWidth > before.canvas + 4;
+            // Collapse each panel: the canvas takes its space and the button says it can show the panel again.
+            $('toggle-tools').click();
+            const toolsHidden = !shown(tools) && $('toggle-tools').getAttribute('aria-expanded') === 'false' && canvas.offsetWidth >= before.canvas + resized.tools;
+            $('toggle-inspector').click();
+            const bothHidden = !shown(inspector) && Math.abs(canvas.offsetWidth - win.innerWidth) <= 1;
+            const toggles = [$('toggle-tools'), $('toggle-inspector')].map((button) => button.getBoundingClientRect());
+            const views = $('views').getBoundingClientRect();
+            const overlaps = (a, b) => !(a.bottom <= b.top || b.bottom <= a.top || a.right <= b.left || b.right <= a.left);
+            result.reopenReachable = toggles.every((box) => box.width > 0 && !overlaps(box, views));
+            $('toggle-tools').click();
+            $('toggle-inspector').click();
+            result.collapse = toolsHidden && bothHidden && tools.offsetWidth === resized.tools && inspector.offsetWidth === resized.inspector;
+            // A shortcut opens its section and scrolls its own panel only.
+            const qr = $('qr-section');
+            qr.querySelector('.panel-section').open = false;
+            const toolsScroll = tools.scrollTop;
+            [...$('inspector-catalogue').querySelectorAll('button')].find((pill) => pill.textContent === 'QR codes').click();
+            result.shortcutOpens = qr.querySelector('.panel-section').open && tools.scrollTop === toolsScroll && doc.scrollingElement.scrollTop === 0;
+            const editor = $('editor');
+            editor.hidden = false;
+            const done = $('annotation-done');
+            const doneShown = done.textContent === 'Done' && done.type === 'button' && done.getBoundingClientRect().width > 0;
+            later.push(() => {
+                result.doneAvailable = doneShown && app.classList.contains('has-selection');
+                editor.hidden = true;
+            });
+        } else {
+            const bar = $('drawer-bar').getBoundingClientRect();
+            result.mapFirst = !shown(tools) && !shown(inspector) && bar.bottom === win.innerHeight && bar.height > 40;
+            $('drawer-tools').click();
+            const toolsOpen = shown(tools) && !shown(inspector) && $('drawer-tools').getAttribute('aria-expanded') === 'true';
+            result.headsClear = headClear(tools);
+            const drawerTop = tools.getBoundingClientRect().top;
+            result.mapStaysVisible = drawerTop >= win.innerHeight * 0.3;
+            const reach = point.getBoundingClientRect();
+            result.addPointReachable = reach.width > 0 && reach.bottom <= tools.getBoundingClientRect().bottom;
+            // While a tool waits for a click on the map, the drawer leaves most of the map free.
+            app.classList.add('tool-active');
+            result.toolLeavesMap = tools.getBoundingClientRect().top >= win.innerHeight * 0.55;
+            app.classList.remove('tool-active');
+            $('drawer-inspector').click();
+            const swapped = !shown(tools) && shown(inspector) && $('drawer-tools').getAttribute('aria-expanded') === 'false';
+            $('drawer-inspector').click();
+            result.oneDrawer = toolsOpen && swapped && !shown(inspector);
+            // A selection marks the Inspector tab instead of opening it.
+            $('edit-form').hidden = false;
+            later.push(() => {
+                result.selectionDot = app.classList.contains('has-selection') && !shown(inspector);
+                $('edit-form').hidden = true;
+            });
+        }
+        return result;
     });
-    document.querySelector('output').textContent = JSON.stringify(rectangles);
+    // The MutationObserver that marks a selection runs after this task: read the results in the next one.
+    setTimeout(() => {
+        later.forEach((check) => check());
+        document.querySelector('output').textContent = JSON.stringify(results);
+    }, 0);
 }
 
 test('dragging point height updates the readout and preview before saving', { skip: !browser && 'Set CHROME_BIN' }, () => {
@@ -88,9 +150,9 @@ test('dragging point height updates the readout and preview before saving', { sk
     }
 });
 
-test('tool instructions clear the camera controls and Add point is reachable on phones', { skip: !browser && 'Set CHROME_BIN to run the browser layout test' }, () => {
+test('two side panels on desktop and one drawer at a time on phones keep every control in one place', { skip: !browser && 'Set CHROME_BIN to run the browser layout test' }, () => {
     const viewer = new URL('../../public/viewer/index.html', import.meta.url);
-    // Exercise the real markup and styles without fetching the 3D engine or needing a map.
+    // Exercise the real markup, styles and panel script without fetching the 3D engine or needing a map.
     const markup = readFileSync(viewer, 'utf8').replace(/<script type="(?:module|importmap)"[^>]*>[\s\S]*?<\/script>/gi, '')
         .replace('<head>', '<head><base href="' + new URL('.', viewer).href + '">');
     const work = mkdtempSync(join(tmpdir(), 'ism-viewer-layout-'));
@@ -101,11 +163,21 @@ test('tool instructions clear the camera controls and Add point is reachable on 
         writeFileSync(join(work, 'viewer.html'), markup);
         writeFileSync(page, frames + '<output></output><script>window.onload = ' + measure.toString() + ';</script>');
         const run = spawnSync(browser, ['--headless', '--disable-gpu', '--no-first-run', '--disable-extensions',
-            '--allow-file-access-from-files', '--user-data-dir=' + join(work, 'profile'), '--dump-dom', pathToFileURL(page).href],
+            '--allow-file-access-from-files', '--user-data-dir=' + join(work, 'profile'), '--virtual-time-budget=3000', '--dump-dom', pathToFileURL(page).href],
         { windowsHide: true, encoding: 'utf8', timeout: 30000 });
         assert.equal(run.status, 0, run.error?.message || run.stderr);
-        const measured = JSON.parse(run.stdout.match(/<output>(\[[^<]+\])<\/output>/)?.[1] ?? '[]');
-        assert.deepEqual(measured, widths.map((width) => ({ doneAvailable: true, expanded: true, adjustable: true, hidden: true, restored: true, toggled: true, width, visible: true, clear: true })));
+        const measured = JSON.parse((run.stdout.match(/<output>(\[[^<]+\])<\/output>/)?.[1] ?? '[]').replaceAll('&amp;', '&'));
+        const common = {
+            uniqueIds: true,
+            oneInspector: true,
+            toolsSections: 'authoring-tools view-section edits-section closures-section package-section',
+            inspectorSections: 'selection-section signs-section qr-section shops-section facilities-section displays-section',
+            shortcuts: { tools: 'Add in 3D, View, Points & graph, Closures, Package', inspector: 'Selected, Signs & ads, QR codes, Mall shops, Mall facilities, Mall ads & signs' },
+        };
+        const phone = (width) => ({ ...common, width, headsClear: true, mapFirst: true, mapStaysVisible: true, addPointReachable: true, toolLeavesMap: true, oneDrawer: true, selectionDot: true });
+        assert.deepEqual(measured, [phone(320), phone(390), {
+            ...common, width: 1360, headsClear: true, defaults: true, canvasBetween: true, resizable: true, reopenReachable: true, collapse: true, shortcutOpens: true, doneAvailable: true,
+        }]);
     } finally {
         if (dirname(work) === tmpdir()) rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
     }
@@ -124,6 +196,8 @@ test('shop sign picker supports keyboard selection, provisional input reveal/val
         writeFileSync(page, stripped.replace('</body>', `<output id="test-out"></output><script type="module">
             import * as L from '${listsUrl}';
             const $ = (id) => document.getElementById(id);
+            // At this window's width the Inspector is a drawer: open it, as the administrator would to type.
+            $('app').classList.add('drawer-inspector');
             $('editor').hidden = false;
             const directory = [
                 { shop_id: 'cafe-1', name: 'Café Example', codes: ['G-101'] },
