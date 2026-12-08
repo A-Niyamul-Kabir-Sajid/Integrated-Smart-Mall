@@ -235,6 +235,7 @@ const state = {
         lastMiniMapMs: 0,
         absolute: false,     // The readings are compass headings (deviceorientationabsolute), not relative turns
         lastAt: 0,           // When the last reading came (performance.now)
+        trackedAtReading: null, // Live mode: the tracked heading when that reading came
     },
     walk: {
         offsetM: 0,
@@ -732,7 +733,7 @@ function activeFloorSlice() {
     let offRouteDist = 0;
     let offRouteSide = 0;
     if (state.xr.liveMallPos && state.lengths?.length) {
-        const loc = M.locateOnRoute(route.path, state.lengths, floor, origin);
+        const loc = M.locate(route.path, state.lengths, floor, origin);
         if (loc) {
             offRouteDist = loc.distance;
             const nearestPt = M.pointAt(route.path, state.lengths, loc.along);
@@ -1513,7 +1514,7 @@ function updateLiveNavigationFromMallPos(mallPos) {
     if (!state.route?.path?.length || !state.lengths?.length || !state.starts?.length) return;
     const currentStep = state.steps[state.stepIndex];
     const floor = currentStep?.floor_code || state.route.path[0].floor_code;
-    const loc = M.locateOnRoute(state.route.path, state.lengths, floor, mallPos);
+    const loc = M.locate(state.route.path, state.lengths, floor, mallPos);
     if (!loc) return;
 
     const totalLen = state.lengths[state.lengths.length - 1] || 0;
@@ -1720,11 +1721,20 @@ function syncXrDomBillboards(view, slice, floorAnns) {
 
 const COMPASS_KEY = `ism-ar-compass:${config.mapId}`;
 
-/** The camera's compass heading (radians, counterclockwise from east), or null: no compass, an old reading, or the camera pointing at the floor or ceiling. */
+/**
+ * The camera's compass heading (radians, counterclockwise from east), or null: no compass, or the camera
+ * pointing at the floor or ceiling. Chrome sends a reading only when the phone turns, so a phone held still
+ * keeps its last one. In live mode an older reading counts only while tracking shows the phone has not
+ * turned since it came (more than 3°): some phones stop sending readings during a WebXR session.
+ */
 function compassHeading() {
     const basis = state.sensor.smoothBasis;
-    if (!state.sensor.absolute || !basis || performance.now() - state.sensor.lastAt > 1000) return null;
-    if (Math.abs(basis.forward[2]) > 0.8) return null;
+    if (!state.sensor.absolute || !basis || Math.abs(basis.forward[2]) > 0.8) return null;
+    if (state.xr.session && performance.now() - state.sensor.lastAt > 1000) {
+        const then = state.sensor.trackedAtReading;
+        const now = state.xr.lastCamMat ? trackedHeading(state.xr.lastCamMat) : null;
+        if (then === null || now === null || Math.abs(M.wrapAngle(now - then)) > 3 * M.DEG) return null;
+    }
     return basis.yaw;
 }
 
@@ -2247,6 +2257,7 @@ function handleOrientation(event) {
     state.sensor.active = true;
     state.sensor.absolute = event.type === 'deviceorientationabsolute' || event.absolute === true;
     state.sensor.lastAt = performance.now();
+    state.sensor.trackedAtReading = state.xr.session && state.xr.lastCamMat ? trackedHeading(state.xr.lastCamMat) : null;
 
     if (!state.sensor.smoothBasis) {
         state.sensor.smoothBasis = raw;
