@@ -102,7 +102,7 @@ Then click **Sign out** at the top right.
 - the walkways as sky-blue lines with white outlines, and the short links of the three points as dashed magenta lines;
 - the nodes as coloured dots with white casings: sky-blue junctions, green **Phone Fix door**, orange **Washroom**; the QR code `G-C10` as a royal blue square on the wall;
 - the labels as white rounded tags with a dot in the colour of what they name and dark ink text: **Atrium** over `G-N0001`, **Phone Fix door** with "Shop entrance · <key>" below it;
-- at the top right a white floating card with **3D**, **Top** and **Fit**; at the bottom left a white pill "Drag to orbit · right-drag to pan · scroll to zoom". Both are solid white: the scan does not show through them.
+- at the top right a white floating card with **3D**, **Top** and **Fit**; at the bottom left a white pill "Drag to orbit · right-drag to pan · scroll to zoom at the pointer · double-click a spot to turn around it". Both are solid white: the scan does not show through them.
 
 Click the header row of **View** anywhere (icon, name or arrow). **Expect:** the card closes to its header and the arrow points right; the header turns a shade darker under the pointer. Click it again: the card opens and the arrow points down. Press Tab until the header of **View** is focused (a blue outline round the header) and press Enter: it closes and opens the same way.
 
@@ -141,7 +141,7 @@ $key = "ism_..."
 
 ### 8. Phone authoring controls
 
-In browser device emulation, open the 3D editor of "Sample floor" at widths **320** and **390** with height **844**. With the sidebar scrolled to the top, **Add in 3D** and **＋ Point** must be reachable. Choose **＋ Point**, then **＋ Path**. **Expect:** the full hint below the **3D**, **Top** and **Fit** buttons and all three buttons clickable. Open the map's **Points and paths** page and use **Node names** in the section links: it must jump to the naming form. At desktop width, expect the hint alongside the view controls. Run `node --test tests/js/editor-layout.test.mjs` in `map-service`.
+In browser device emulation, open the 3D editor of "Sample floor" at widths **320** and **390** with height **844**. The map fills the screen above a bar with **Tools** and **Inspector**. Tap **Tools**: with that drawer at the top, **Add in 3D** and **＋ Point** must be reachable. Choose **＋ Point**, then **＋ Path**. **Expect:** the full hint below the **3D**, **Top** and **Fit** buttons and all three buttons clickable. Open the map's **Points and paths** page and use **Node names** in the section links: it must jump to the naming form. At desktop width, expect the hint alongside the view controls. Run `node --test tests/js/editor-layout.test.mjs` in `map-service`.
 
 ### 9. Printing
 

@@ -110,7 +110,7 @@ Accounts (password `password`):
 ### 3. Place it in the 3D editor
 
 1. As `admin@map.test` on <http://127.0.0.1:8100/admin/maps>, click **Open 3D editor** on "Ads check map".
-2. In the sidebar open **Mall ads and signs**. **Expect:** the heading says "(1 to place of 1)" and the row reads "Winter sale — advertisement · with picture · not placed: choose it and click a wall or the floor".
+2. In the right panel (**Inspector**), under **FROM SMART MALL**, open **Mall ads & signs**. **Expect:** the heading says "(1 to place of 1)" and the row reads "Winter sale — advertisement · with picture · not placed: choose it and click a wall or the floor".
 3. Type `winter` in its search box: the row stays. Type `zzz`: "No ad or sign matches “zzz”." Clear the box.
 4. Click the row, then click a wall or the floor of floor G.
 

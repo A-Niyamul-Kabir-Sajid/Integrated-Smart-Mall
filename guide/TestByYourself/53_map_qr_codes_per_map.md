@@ -153,7 +153,7 @@ Invoke-RestMethod -Headers $h "$api/checkpoints/$slug" | ConvertTo-Json -Depth 5
 
 **Expect:** "QR code G-C02 is now called “Stairs landing, east wall”.", the heading with the new name, and the address unchanged. In PowerShell, the line of step 3.4: `label` is now "Stairs landing, east wall", `checkpoint_code` and `start` the same.
 
-2. Click **Open the 3D editor** and scroll the left panel to **QR codes**.
+2. Click **Open the 3D editor** and, in the right panel (**Inspector**), click the **QR codes** pill under its title.
 
 **Expect:** the row `G-C02` "Stairs landing, east wall · floor G · active · checked". Rows read "· active · checked"; **Page** on a row opens that code's own page in a new tab.
 

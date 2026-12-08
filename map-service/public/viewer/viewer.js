@@ -10,7 +10,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import * as A from './annotations.js?v=5';
-import * as G from './graph-tools.js';
+import * as G from './graph-tools.js?v=2';
 import * as E from './edit-list.js';
 import * as V from './view-gizmo.js';
 import * as S from './schedule.js?v=2';
@@ -18,6 +18,7 @@ import * as H from './hidden.js?v=2';
 import * as L from './map-lists.js?v=8';
 import { pointHeightField, setMarkerHeight } from './point-height.js';
 import * as F from './floor-editor.js';
+import * as N from './camera-nav.js';
 
 /** The colours of the editor's drawing, from the indoor theme's --map-* tokens (decision D-027). */
 const COLOURS = G.sceneColours((token) => getComputedStyle(document.documentElement).getPropertyValue(token));
@@ -132,6 +133,13 @@ const AXIS_COLOURS = { x: '#dc2626', y: '#16a34a', z: '#2563eb' };
 const gizmo = { canvas: $('gizmo-globe'), tips: [], drag: null, bars: {} };
 controls.enableDamping = true;
 controls.dampingFactor = 0.1;
+// Wheel and pinch zoom at the pointer are handled below (navigation that follows the pointer);
+// one finger turns the view, two fingers pan while the pinch zooms. The middle button still zooms.
+controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.PAN };
+/** How to move around, for the status line (touch screens get their own words). */
+const NAV_HELP = matchMedia('(pointer: coarse)').matches
+    ? 'Drag to orbit · two fingers to pan · pinch to zoom at your fingers · double-tap a spot to turn around it'
+    : 'Drag to orbit · right-drag to pan · scroll to zoom at the pointer · double-click a spot to turn around it';
 controls.addEventListener('change', () => {
     scheduleDeclutter();
     drawGizmo();
@@ -233,6 +241,7 @@ const annotationRoot = new THREE.Group();
 scene.add(annotationRoot);
 
 function resize() {
+    // The canvas follows the panels: its size, the camera's shape, line widths and labels; the camera stays where it is.
     const { clientWidth, clientHeight } = host;
     renderer.setSize(clientWidth, clientHeight, false);
     camera.aspect = clientWidth / Math.max(1, clientHeight);
@@ -244,11 +253,36 @@ function resize() {
 }
 new ResizeObserver(() => {
     resize();
+    $('hover-card').hidden = true;
     scheduleDeclutter();
 }).observe(host);
 resize();
 
-renderer.setAnimationLoop(() => {
+/** A camera move in progress: { from, to, start, ms }, or null. */
+let cameraTween = null;
+
+/**
+ * Stop a camera move in progress and the glide left from the last drag (the
+ * controls' damping): the administrator took the camera, or a view button set
+ * it, so Fit and the view buttons land exactly and a zoomed spot stays put.
+ */
+function stopCameraTween() {
+    cameraTween = null;
+    controls._sphericalDelta?.set(0, 0, 0); // three.js 0.170 OrbitControls: what damping still has to turn and pan
+    controls._panOffset?.set(0, 0, 0);
+}
+
+renderer.setAnimationLoop((now) => {
+    if (cameraTween) {
+        const t = Math.min(1, (now - cameraTween.start) / cameraTween.ms);
+        const eased = 1 - (1 - t) ** 3;
+        camera.position.lerpVectors(cameraTween.from.camera, cameraTween.to.camera, eased);
+        controls.target.lerpVectors(cameraTween.from.target, cameraTween.to.target, eased);
+        if (t >= 1) {
+            cameraTween = null;
+        }
+        renderQueued = true;
+    }
     const moved = controls.update();
     if (moved || renderQueued) {
         renderQueued = false;
@@ -807,6 +841,7 @@ function visibleBox() {
 }
 
 function fitView(mode) {
+    stopCameraTween();
     const box = visibleBox();
     const centre = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
@@ -849,6 +884,7 @@ function currentView() {
 
 /** Turn the camera around the point it orbits to a heading and tilt, keeping its distance. */
 function setView(heading, tilt) {
+    stopCameraTween();
     const { distance } = currentView();
     const offset = V.offsetFor(V.wrapDegrees(heading), tilt, distance || 10);
     camera.up.set(0, 1, 0);
@@ -1040,6 +1076,7 @@ buildGizmoBars();
 drawGizmo();
 
 function focusOn(annotation) {
+    stopCameraTween();
     const target = v3(annotation.position);
     const offset = camera.position.clone().sub(controls.target);
     const length = Math.min(Math.max(offset.length(), 3), 8);
@@ -1252,6 +1289,8 @@ const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 
 function setPointer(event) {
+    // The canvas's own box: both side panels change where it starts and how wide it is.
+    camera.updateMatrixWorld();
     const rect = renderer.domElement.getBoundingClientRect();
     pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
@@ -1440,12 +1479,227 @@ let downAt = null;
 renderer.domElement.addEventListener('pointerdown', (event) => {
     downAt = { x: event.clientX, y: event.clientY };
 });
+/** True while a click on the map is handled: what it selects shows in the Inspector without opening it. */
+let clickOnMap = false;
+/** What was under the pointer at the last click without a tool: { pivot, x, y, time }. */
+let clickPivot = null;
 renderer.domElement.addEventListener('pointerup', (event) => {
     if (!downAt || Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) > 5 || event.button !== 0) {
         return;
     }
     setPointer(event);
-    handleClick(event);
+    if (event.altKey) {
+        // Alt+click (Option+click) sets the point the view turns around, in any mode; it never selects or places.
+        setPivotAt(event);
+        return;
+    }
+    const secondOfPair = clickPivot && performance.now() - clickPivot.time < 800 && Math.hypot(event.clientX - clickPivot.x, event.clientY - clickPivot.y) <= 24;
+    if (!state.tool && state.pkg && !secondOfPair) {
+        // A double-click turns around what was under its first click, before that click moves the view.
+        clickPivot = { pivot: pivotUnderPointer(event), x: event.clientX, y: event.clientY, time: performance.now() };
+    }
+    clickOnMap = true;
+    try {
+        handleClick(event);
+    } finally {
+        clickOnMap = false;
+    }
+});
+
+// ---------------------------------------------------------------------------
+// Navigation that follows the pointer: the wheel and a pinch zoom at the spot
+// under the pointer (or between the fingers), and a double-click or double-tap
+// (Alt+click in any mode) chooses the spot the view turns around. They move the
+// camera only: nothing is selected, placed, saved or deleted by them.
+// ---------------------------------------------------------------------------
+
+/** The last spot zoomed at and where the pointer was: a wheel gesture keeps it while the pointer stays. */
+const zoomAnchor = { point: null, x: NaN, y: NaN, time: 0 };
+
+/** The visible scan under the pointer (raycaster set): hidden floors, labels, markers and signs are left out. */
+function scanUnderPointer() {
+    const meshes = [...state.floors.values()].filter((entry) => shownInScene(entry.group)).flatMap((entry) => entry.modelMeshes);
+    return raycaster.intersectObjects(meshes, false)[0]?.point ?? null;
+}
+
+/** Where to zoom for the pointer at (x, y) on the page: the scan, the shown floor's level, the view plane, or the last spot. */
+function zoomAnchorAt(x, y) {
+    const now = performance.now();
+    if (zoomAnchor.point && now - zoomAnchor.time < 400 && Math.hypot(x - zoomAnchor.x, y - zoomAnchor.y) < 3) {
+        // Zooming keeps the spot under the pointer, so it is still the right one: no new raycast.
+        zoomAnchor.time = now;
+        return zoomAnchor.point;
+    }
+    setPointer({ clientX: x, clientY: y });
+    const ray = raycaster.ray;
+    const shown = [...state.floors.values()].filter((entry) => shownInScene(entry.group));
+    const floorPoint = shown.length === 1
+        ? ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -shown[0].floor.elevation_m), new THREE.Vector3())
+        : null;
+    const forward = camera.getWorldDirection(new THREE.Vector3());
+    const chosen = N.chooseAnchor({
+        surface: scanUnderPointer(),
+        floorPoint,
+        viewPoint: N.viewPlaneAnchor(ray.origin, ray.direction, controls.target, forward),
+        last: zoomAnchor.point,
+        camera: camera.position,
+        orbitDistance: camera.position.distanceTo(controls.target),
+    });
+    if (!chosen) {
+        return null;
+    }
+    Object.assign(zoomAnchor, { point: new THREE.Vector3(chosen.point.x, chosen.point.y, chosen.point.z), x, y, time: now, source: chosen.source });
+    return zoomAnchor.point;
+}
+
+/** Move the camera and the point it turns around by factor about the anchor (below 1 comes closer). */
+function zoomAt(anchor, factor) {
+    if (!anchor || factor === 1) {
+        return;
+    }
+    stopCameraTween();
+    const next = N.zoomAbout(camera.position, controls.target, anchor, factor, {
+        minDistance: controls.minDistance,
+        maxDistance: Math.min(controls.maxDistance, camera.far / 2),
+    });
+    camera.position.set(next.camera.x, next.camera.y, next.camera.z);
+    controls.target.set(next.target.x, next.target.y, next.target.z);
+    camera.updateMatrixWorld();
+    controls.update();
+    requestRender();
+}
+
+// The wheel over the map zooms at the pointer; over a side panel it scrolls that panel (it never reaches here).
+host.addEventListener('wheel', (event) => {
+    if (event.target !== renderer.domElement || !state.pkg) {
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation(); // OrbitControls would zoom at the middle of the map instead.
+    $('hover-card').hidden = true;
+    const pixels = N.wheelPixels(event.deltaY, event.deltaMode, host.clientHeight);
+    zoomAt(zoomAnchorAt(event.clientX, event.clientY), N.wheelScale(pixels, { pinch: event.ctrlKey }));
+}, { capture: true, passive: false });
+
+/** Fingers on the map now, and a pinch in progress: { spread, anchor }. */
+const touches = new Map();
+let pinch = null;
+/** True from a second finger until every finger is lifted: those touches are not taps. */
+let multiTouch = false;
+
+const spreadOf = () => {
+    const [a, b] = [...touches.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+};
+
+renderer.domElement.addEventListener('pointerdown', (event) => {
+    stopCameraTween();
+    if (event.pointerType !== 'touch') {
+        return;
+    }
+    touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (touches.size === 2) {
+        multiTouch = true;
+        const [a, b] = [...touches.values()];
+        zoomAnchor.point = null; // a pinch looks again for the spot between the fingers
+        pinch = { spread: spreadOf(), anchor: zoomAnchorAt((a.x + b.x) / 2, (a.y + b.y) / 2) };
+    } else {
+        pinch = null;
+    }
+});
+renderer.domElement.addEventListener('pointermove', (event) => {
+    if (!touches.has(event.pointerId)) {
+        return;
+    }
+    touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pinch && touches.size === 2) {
+        const spread = spreadOf();
+        zoomAt(pinch.anchor, N.pinchScale(pinch.spread, spread));
+        pinch.spread = spread;
+    }
+});
+const liftFinger = (event) => {
+    touches.delete(event.pointerId);
+    if (touches.size < 2) {
+        pinch = null;
+    }
+};
+renderer.domElement.addEventListener('pointerup', liftFinger);
+renderer.domElement.addEventListener('pointercancel', liftFinger);
+
+/** The spot under the pointer to turn around: a node or point, else a sign or advertisement, else the scan or the shown floor. */
+function pivotUnderPointer(event) {
+    const picked = pickGraphAt(event);
+    if (picked?.kind === 'node') {
+        return v3({ x: picked.node.x, y: picked.node.y, z: picked.node.z });
+    }
+    if (picked?.kind === 'point') {
+        return v3({ x: picked.point.x, y: picked.point.y, z: picked.point.z ?? floorLevel(picked.point.floor_code) });
+    }
+    const annotationId = pickAnnotation();
+    const object = annotationId ? state.objects.get(annotationId) : null;
+    if (object) {
+        return new THREE.Box3().setFromObject(object).getCenter(new THREE.Vector3());
+    }
+    return pickSurface(true)?.point ?? null;
+}
+
+/**
+ * Turn the view around the spot under the pointer, looking at it from where the
+ * camera is. A double-click or double-tap uses the spot found at its first
+ * click, because that click may have moved the view (a label click flies to its node).
+ */
+function setPivotAt(event) {
+    const first = clickPivot && performance.now() - clickPivot.time < 800 && Math.hypot(event.clientX - clickPivot.x, event.clientY - clickPivot.y) <= 24 ? clickPivot : null;
+    clickPivot = null;
+    setPointer(event);
+    const pivot = first?.pivot ?? pivotUnderPointer(event);
+    if (!pivot) {
+        setStatus('Nothing there to turn around: double-click the scan, a node or a sign.');
+        return;
+    }
+    const pose = N.focusPose(camera.position, controls.target, pivot);
+    cameraTween = {
+        from: { camera: camera.position.clone(), target: controls.target.clone() },
+        to: { camera: new THREE.Vector3(pose.camera.x, pose.camera.y, pose.camera.z), target: pivot.clone() },
+        start: performance.now(),
+        ms: 260,
+    };
+    zoomAnchor.point = null;
+    requestRender();
+    setStatus('The view now turns around that spot. Fit shows the whole map again.');
+}
+
+/** Whether each of the last two presses on the map began while a tool waited for a click (then a double-click is no focus). */
+const pressedWithTool = [false, false];
+let lastTouchUp = -Infinity;
+const taps = N.createTapCounter();
+
+renderer.domElement.addEventListener('pointerdown', (event) => {
+    if (event.isPrimary) {
+        pressedWithTool.shift();
+        pressedWithTool.push(Boolean(state.tool));
+    }
+});
+renderer.domElement.addEventListener('dblclick', (event) => {
+    if (performance.now() - lastTouchUp < 700 || pressedWithTool.some(Boolean) || !state.pkg) {
+        return; // a touch double-tap is counted below; a tool keeps its clicks
+    }
+    setPivotAt(event);
+});
+renderer.domElement.addEventListener('pointerup', (event) => {
+    if (event.pointerType !== 'touch') {
+        return;
+    }
+    lastTouchUp = performance.now();
+    const still = downAt && Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) <= 5;
+    const counts = still && !multiTouch && !state.tool && !pressedWithTool[1] && Boolean(state.pkg);
+    if (taps(event.clientX, event.clientY, lastTouchUp, counts)) {
+        setPivotAt(event);
+    }
+    if (touches.size === 0) {
+        multiTouch = false;
+    }
 });
 
 let lastHover = 0;
@@ -1535,7 +1789,7 @@ renderer.domElement.addEventListener('pointermove', (event) => {
     renderer.domElement.style.cursor = state.tool ? 'crosshair' : '';
     const surface = pickSurface();
     if (!surface) {
-        setStatus('Drag to orbit · right-drag to pan · scroll to zoom · click a node, walkway or point for details');
+        setStatus(`${NAV_HELP} · click a node, walkway or point for details`);
         return;
     }
     const p = A.threeToMall(surface.point);
@@ -1609,6 +1863,7 @@ function handleClick(event) {
             setTool(null);
         }
         changed();
+        window.ismPanels?.reveal('inspector', { section: $('selection-section') });
         if (!display) {
             $('f-text').focus();
             $('f-text').select();
@@ -1684,6 +1939,7 @@ function setTool(tool) {
     $('add-path').classList.toggle('active', tool === 'path');
     $('edit-graph').classList.toggle('active', ['graph', 'graph-move', 'graph-connect', 'graph-pick'].includes(tool));
     renderer.domElement.style.cursor = tool ? 'crosshair' : '';
+    $('app').classList.toggle('tool-active', Boolean(tool));
     const hints = {
         shop_sign: 'Click a wall or the floor to place the shop sign (Shift+click to keep adding, Esc to stop)',
         advertisement: 'Click a wall or the floor to place the advertisement (Shift+click to keep adding, Esc to stop)',
@@ -1715,7 +1971,14 @@ function selected() {
 function select(id) {
     const previous = state.selectedId;
     state.selectedId = id;
-    if (id) $('editor').querySelector('.panel-section').open = true;
+    if (id) {
+        if (state.pending?.inspector) {
+            // One inspector: the details of a node or walkway give way to the sign (an unfinished edit stays).
+            closeEditForm();
+        }
+        $('selection-section').querySelector('.panel-section').open = true;
+        window.ismPanels?.reveal('inspector', { section: $('selection-section'), soft: clickOnMap });
+    }
     for (const changedId of new Set([previous, id])) {
         const annotation = state.annotations.find((a) => a.id === changedId);
         if (annotation) {
@@ -2795,7 +3058,7 @@ $('view-raw').addEventListener('click', () => {
         ? 'Show the graph, points, QR codes, signs and labels again'
         : 'Show the 3D model alone, without the graph, points, QR codes, signs and labels';
     tieGroup.visible = !state.raw;
-    setStatus(state.raw ? 'Raw map: the 3D model alone. Click Raw map again to show everything.' : 'Drag to orbit · right-drag to pan · scroll to zoom');
+    setStatus(state.raw ? 'Raw map: the 3D model alone. Click Raw map again to show everything.' : NAV_HELP);
     applyVisibility();
 });
 $('label-mode').addEventListener('change', () => {
@@ -2929,7 +3192,7 @@ function openFromRow(list, key, open) {
     open();
 }
 
-/** Put the edit form back at the top of its section (before a list is redrawn). */
+/** Keep the edit form in its one place, the Inspector's Selected section (lists may be redrawn around it). */
 function homeEditForm() {
     const box = $('edit-form');
     if (box.previousElementSibling !== $('edit-error')) {
@@ -2937,20 +3200,30 @@ function homeEditForm() {
     }
 }
 
-/** Put the edit form under its row, if that row is listed now; otherwise at the top. */
+/**
+ * The form a click opened: the details and actions stay in the Inspector and the
+ * row it was opened from, if listed now, is outlined. With scroll the Inspector
+ * shows it: a form opened from a row or for a new item opens the Inspector; one
+ * opened by a click on the map does not open a closed Inspector (its button gets a dot).
+ */
 function placeEditForm(scroll = false) {
     const box = $('edit-form');
-    document.querySelectorAll('#points li.open, #paths li.open, #graph-edits li.open, #hidden-items li.open, #qr-codes li.open, #closures li.open').forEach((li) => li.classList.remove('open'));
+    homeEditForm();
+    document.querySelectorAll('#points li.open, #paths li.open, #graph-edits li.open, #hidden-items li.open, #qr-codes li.open, #closures li.open, #shops li.open, #facilities li.open').forEach((li) => li.classList.remove('open'));
     const row = formAnchor && !box.hidden ? [...$(formAnchor.list).children].find((li) => li.dataset.key === formAnchor.key) : null;
-    if (row) {
-        row.classList.add('open');
-        row.after(box);
-    } else {
-        homeEditForm();
-    }
+    row?.classList.add('open');
     if (scroll && !box.hidden) {
-        box.scrollIntoView({ block: 'nearest' });
+        revealSelection();
     }
+}
+
+/**
+ * Show the Inspector's Selected section. The details of something clicked on the
+ * map show only if the Inspector is open already; a new item to fill in always shows.
+ */
+function revealSelection() {
+    const details = !state.pending || state.pending.inspector;
+    window.ismPanels?.reveal('inspector', { section: $('selection-section'), soft: clickOnMap && details });
 }
 
 function closeEditForm() {
@@ -3265,6 +3538,11 @@ function addPathCorner(surface) {
     pending.floorCode = surface.floorCode;
     const corner = A.threeToMall(surface.point);
     const target = snapTarget(surface.floorCode, corner.x, corner.y);
+    const last = pending.corners.at(-1);
+    if (last && G.sameCorner(last, target ?? corner)) {
+        // A double-click (or a second tap on the same spot) adds one corner, not two.
+        return;
+    }
     pending.corners.push({
         x: target ? target.x : corner.x,
         y: target ? target.y : corner.y,
@@ -5253,28 +5531,9 @@ function applyViewerPermissions() {
     }
 }
 
+/** The section shortcuts of both panels follow the sections shown now (sidebar.js draws them). */
 function renderSectionCatalogue() {
-    const nav = $('section-catalogue');
-    if (!nav) {
-        return;
-    }
-    const sections = [...document.querySelectorAll('#viewer-sidebar > section[data-section-label]')].filter((sec) => !sec.hidden);
-    nav.hidden = sections.length === 0;
-    nav.replaceChildren(...sections.map((sec) => {
-        const accent = sec.style.getPropertyValue('--sec-accent') || '#64748b';
-        const pill = document.createElement('button');
-        pill.type = 'button';
-        pill.style.setProperty('--pill-accent', accent);
-        const dot = document.createElement('span');
-        dot.className = 'sec-dot';
-        pill.append(dot, document.createTextNode(sec.dataset.sectionLabel));
-        pill.addEventListener('click', () => {
-            const details = sec.querySelector('.panel-section');
-            if (details) details.open = true;
-            sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
-        return pill;
-    }));
+    window.ismPanels?.renderCatalogues();
 }
 
 function setupFilterGroup(containerId, filters, getValue, setValue, onChange) {
@@ -5305,7 +5564,6 @@ checkHoursEveryMinute();
 const packageParam = params.get('package');
 if (service) {
     $('open-folder').hidden = true;
-    $('package-name').after($('save-feedback'));
     $('save-note').textContent = 'Every change is saved to the map service automatically.';
     $('points-page').href = service.endPointsUrl;
     setupEditFilter();
@@ -5363,4 +5621,5 @@ if (service) {
     showOverlay('Open a map package: use “Open package folder…” on the left and choose the folder that contains map_package.json (for example tools/blender/work/sample/package). To save signs and advertisements to the map service instead, open the map from its Maps page.');
 }
 
-window.ismViewer = { state, scene, camera, controls, select, fitView };
+setStatus(NAV_HELP);
+window.ismViewer = { state, scene, camera, controls, select, fitView, renderer, navigation: { zoomAnchorAt, zoomAt, setPivotAt, setPointer, anchor: () => zoomAnchor } };
