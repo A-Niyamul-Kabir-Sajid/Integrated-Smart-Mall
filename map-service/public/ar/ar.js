@@ -7,7 +7,7 @@
  *  - Live 2D corner mini-map radar showing current step position on the floor
  *  - Floating turn-by-turn HUD with Prev / Steps / Next controls
  */
-import * as M from './ar-math.js?v=3';
+import * as M from './ar-math.js?v=4';
 import { CodeScanner } from './code-scanner.js';
 import { XrSceneRenderer } from './xr-renderer.js';
 
@@ -71,6 +71,9 @@ const TEXT = {
         alignHintQr: 'Aim at a printed mall QR sign (such as {code}) to lock arrows and doorway signs to the real corridor.',
         alignHintNoQr: 'No printed QR checkpoint is on this map yet. Point straight down the corridor and tap Quick align ahead.',
         alignHoldStill: 'Found {code} — hold still ({count}/3)…',
+        alignedCompassMsg: 'Roughly lined up by the compass. Point at a QR code for an exact line-up.',
+        qrSizeMsg: '{code} looks about {measured} cm wide, but the map says {map} cm. The camera measured the distance instead.',
+        driftMsg: 'The arrows may have drifted. Point the camera at the next QR code.',
         touchAlignFlat: 'Hold the phone upright against the printed QR wall sign, then tap again.',
         lostEyebrow: 'Tracking paused',
         lostTitle: 'Tracking lost or camera covered',
@@ -151,6 +154,9 @@ const TEXT = {
         alignHintQr: 'সঠিক করিডোর ও দোকানের সাইন দেখাতে প্রিন্ট করা কিউআর চিহ্নের ({code}) দিকে ধরুন।',
         alignHintNoQr: 'এই ম্যাপে এখনো কোনো প্রিন্ট করা কিউআর নেই। করিডোর বরাবর ধরে "সামনে দ্রুত মেলান" চাপুন।',
         alignHoldStill: '{code} পাওয়া গেছে — স্থির ধরুন ({count}/3)…',
+        alignedCompassMsg: 'কম্পাস দিয়ে মোটামুটি মেলানো হয়েছে। ঠিকভাবে মেলাতে একটি কিউআর কোডের দিকে ক্যামেরা ধরুন।',
+        qrSizeMsg: '{code} প্রায় {measured} সেমি চওড়া দেখাচ্ছে, কিন্তু ম্যাপে লেখা {map} সেমি। দূরত্ব ক্যামেরা নিজে মেপেছে।',
+        driftMsg: 'তীরগুলো সরে গিয়ে থাকতে পারে। পরের কিউআর কোডের দিকে ক্যামেরা ধরুন।',
         touchAlignFlat: 'ফোনটি দেয়ালের কিউআর চিহ্নের উপর সোজা করে ধরে আবার চাপুন।',
         lostEyebrow: 'ট্র্যাকিং থেমেছে',
         lostTitle: 'ক্যামেরা ঢাকা পড়েছে বা ট্র্যাকিং হারিয়েছে',
@@ -227,6 +233,8 @@ const state = {
         smoothBasis: null,
         mallOffset: null,
         lastMiniMapMs: 0,
+        absolute: false,     // The readings are compass headings (deviceorientationabsolute), not relative turns
+        lastAt: 0,           // When the last reading came (performance.now)
     },
     walk: {
         offsetM: 0,
@@ -253,6 +261,14 @@ const state = {
         floorLocked: false,
         liveMallPos: null,   // Latest 6-DoF { x, y, z } in mall coordinates
         liveYaw: null,       // Latest 6-DoF horizontal facing in mall coordinates
+        startedAt: 0,        // When the session started (performance.now)
+        wallHit: null,       // { point, normal, at }: the last hit test on a wall (for a code's real distance)
+        codeScales: new Map(), // slug -> { scale, source }: printed width ÷ width on the map, as measured
+        sizeWarned: new Set(), // Codes whose printed size was reported as differing from the map
+        compassStart: false, // May line up roughly by the learned compass turn (session start, new floor)
+        roughCompass: false, // Lined up by the compass only, not yet by a QR code
+        drift: null,         // M.watchDrift state since the last line-up
+        driftWarnedAt: 0,
     },
     rafId: null,
 };
@@ -586,6 +602,7 @@ async function handleCameraCodes(found, frameWidth, frameHeight, now) {
             const fov = frameWidth > 0 && frameHeight > frameWidth ? 48 : 63;
             const heading = M.headingFacingCode(code.qr.yaw, M.codeCentreX(item), frameWidth, fov);
             state.sensor.mallOffset = M.wrapAngle(heading - state.sensor.smoothBasis.yaw);
+            learnCompass(heading);
         }
         state.confirmedFloor = code.floor_code;
         state.pendingFloor = null;
@@ -742,7 +759,9 @@ function activeFloorSlice() {
 function activeCameraBasis(routeHeading) {
     if (state.sensor.active && state.sensor.smoothBasis) {
         if (state.sensor.mallOffset === null) {
-            state.sensor.mallOffset = M.wrapAngle(routeHeading - state.sensor.smoothBasis.yaw);
+            // A compass turn learned at this map's QR codes beats assuming the visitor faces along the route.
+            const learned = state.sensor.absolute ? M.compassTurn(savedCompassTurns(), Date.now()) : null;
+            state.sensor.mallOffset = learned ? learned.turn : M.wrapAngle(routeHeading - state.sensor.smoothBasis.yaw);
         }
         return M.rotateBasisZ(state.sensor.smoothBasis, state.sensor.mallOffset);
     }
@@ -1697,6 +1716,97 @@ function syncXrDomBillboards(view, slice, floorAnns) {
     state.visibleArAnnotations = [...activeIds];
 }
 
+// ---- the compass beside live tracking (ISM-204) -----------------------------
+
+const COMPASS_KEY = `ism-ar-compass:${config.mapId}`;
+
+/** The camera's compass heading (radians, counterclockwise from east), or null: no compass, an old reading, or the camera pointing at the floor or ceiling. */
+function compassHeading() {
+    const basis = state.sensor.smoothBasis;
+    if (!state.sensor.absolute || !basis || performance.now() - state.sensor.lastAt > 1000) return null;
+    if (Math.abs(basis.forward[2]) > 0.8) return null;
+    return basis.yaw;
+}
+
+/** WebXR heading of a camera (radians), or null when it points at the floor or ceiling. */
+function trackedHeading(camMat) {
+    const forward = [-camMat[8], 0, -camMat[10]];
+    return Math.hypot(forward[0], forward[2]) > 0.6 ? M.headingOf(forward) : null;
+}
+
+function savedCompassTurns() {
+    try {
+        return JSON.parse(localStorage.getItem(COMPASS_KEY) || '[]');
+    } catch {
+        return [];
+    }
+}
+
+/** After a QR line-up: remember on this phone how the compass sits against the map (the map has no north). */
+function learnCompass(mallHeading) {
+    const compass = compassHeading();
+    if (compass === null || !Number.isFinite(mallHeading)) return;
+    try {
+        localStorage.setItem(COMPASS_KEY, JSON.stringify(M.learnCompassTurn(savedCompassTurns(), mallHeading - compass, Date.now())));
+    } catch {}
+}
+
+/** Live mode before any QR code: line up by the compass and the learned turn, at the start of the route's current floor. */
+function tryCompassStart(camMat) {
+    const compass = compassHeading();
+    const learned = M.compassTurn(savedCompassTurns(), Date.now());
+    const slice = activeFloorSlice();
+    if (compass === null || !learned || !slice || trackedHeading(camMat) === null) return;
+    state.xr.compassStart = false;
+    state.xr.frame = M.alignFromPose(camMat, { x: slice.origin.x, y: slice.origin.y, z: slice.floorZ }, M.wrapAngle(compass + learned.turn), 1.50);
+    state.xr.alignedCode = null;
+    state.xr.alignedSlug = null;
+    state.xr.roughCompass = true;
+    state.xr.floorLocked = false;
+    state.xr.drift = null;
+    state.confirmedFloor = slice.floor;
+    state.pendingFloor = null;
+    setPhase('guiding');
+    toast(t('alignedCompassMsg'));
+}
+
+/** After a QR line-up, the compass watches the tracked heading; a lasting gap means drift (told at most every 30 s). */
+function watchCompassDrift(camMat, time) {
+    if (state.xr.roughCompass || !state.xr.alignedCode) return;
+    const compass = compassHeading();
+    const tracked = trackedHeading(camMat);
+    if (compass === null || tracked === null) return;
+    state.xr.drift = M.watchDrift(state.xr.drift, tracked, compass, time);
+    if (state.xr.drift.drifted && time - state.xr.driftWarnedAt > 30000) {
+        state.xr.driftWarnedAt = time;
+        state.xr.lastGuidingScanMs = 0;
+        toast(t('driftMsg'));
+    }
+}
+
+/** The first hit test of a frame, kept when it lies on a wall: it tells how far a code on that wall really is. */
+function rememberWallHit(hits) {
+    const pose = hits[0]?.getPose(state.xr.refSpace);
+    const m = pose?.transform?.matrix;
+    if (!m) return;
+    const normal = [m[4], m[5], m[6]];
+    if (Math.abs(normal[1]) < 0.35) {
+        state.xr.wallHit = { point: [m[12], m[13], m[14]], normal, at: performance.now() };
+    }
+}
+
+/** Tell once per code when its printed size differs from the map by more than a fifth. */
+function reportCodeSize(code, sized) {
+    const width = Number(code.qr?.width) || 0.18;
+    if ((sized.source !== 'wall' && sized.source !== 'motion') || Math.abs(sized.scale - 1) <= 0.2 || state.xr.sizeWarned.has(code.slug)) return;
+    state.xr.sizeWarned.add(code.slug);
+    setTimeout(() => toast(t('qrSizeMsg', {
+        code: code.checkpoint_code,
+        measured: Math.round(sized.scale * width * 100),
+        map: Math.round(width * 100),
+    })), 3400);
+}
+
 function handleXrCodes(codes, snapshot) {
     if (!codes?.length) return false;
     let sawForeign = false;
@@ -1718,10 +1828,15 @@ function handleXrCodes(codes, snapshot) {
             state.xr.sightingSlug = code.slug;
             state.xr.sightings = [];
         }
-        state.xr.sightings.push({ centre: fit.centre, heading: fit.heading });
+        // The camera's place (tracked) and a recent hit test on the wall measure the code's real distance,
+        // so a code printed at another size than the map says still lines up in the right place.
+        const eye = [snapshot.transform[12], snapshot.transform[13], snapshot.transform[14]];
+        const hit = state.xr.wallHit && performance.now() - state.xr.wallHit.at < 1500 ? state.xr.wallHit : null;
+        state.xr.sightings.push({ centre: fit.centre, heading: fit.heading, eye, wallScale: hit ? M.scaleFromWall(eye, fit, hit) : null });
         if (state.xr.sightings.length > 3) state.xr.sightings.shift();
 
-        const avg = M.averagePose(state.xr.sightings);
+        const sized = M.chooseScale(state.xr.sightings, state.xr.codeScales.get(code.slug) ?? null);
+        const avg = M.averagePose(M.rescaleSightings(state.xr.sightings, sized.scale));
         const enough = state.xr.sightings.length >= 3 || (state.xr.sightings.length >= 2 && avg.spreadDeg < 10);
         if (!enough) {
             if (state.phase === 'aligning') {
@@ -1739,6 +1854,13 @@ function handleXrCodes(codes, snapshot) {
         state.xr.alignedAt = performance.now();
         state.xr.floorLocked = false;
         state.xr.sightings = [];
+        state.xr.roughCompass = false;
+        state.xr.compassStart = false;
+        state.xr.drift = null;
+        if (sized.source === 'wall' || sized.source === 'motion') state.xr.codeScales.set(code.slug, sized);
+        reportCodeSize(code, sized);
+        const lookingAt = state.xr.lastCamMat ? trackedHeading(state.xr.lastCamMat) : null;
+        if (lookingAt !== null) learnCompass(M.wrapAngle(lookingAt - state.xr.frame.angle));
         state.confirmedFloor = code.floor_code;
         state.pendingFloor = null;
 
@@ -1777,6 +1899,9 @@ function touchAlignCheckpoint() {
         state.xr.frame = aligned;
         state.xr.alignedCode = cp.checkpoint_code;
         state.xr.floorLocked = false;
+        state.xr.roughCompass = false;
+        state.xr.compassStart = false;
+        state.xr.drift = null;
         state.confirmedFloor = cp.floor_code;
         state.pendingFloor = null;
         setPhase('guiding');
@@ -1805,6 +1930,9 @@ function quickAlignCorridor() {
         );
         state.xr.alignedCode = null;
         state.xr.floorLocked = false;
+        state.xr.roughCompass = false;
+        state.xr.compassStart = false;
+        state.xr.drift = null;
         state.confirmedFloor = slice.floor;
         state.pendingFloor = null;
         setPhase('guiding');
@@ -1826,6 +1954,9 @@ function confirmFloorTransition() {
     state.xr.alignedCode = null;
     state.xr.sightings = [];
     state.xr.floorLocked = false;
+    state.xr.roughCompass = false;
+    state.xr.drift = null;
+    state.xr.compassStart = true;
     if (targetFloor) {
         state.confirmedFloor = targetFloor;
         const nextIdx = state.steps.findIndex((s, i) => i > state.stepIndex && s.floor_code === targetFloor);
@@ -1892,6 +2023,11 @@ async function startXrSession() {
         state.xr.floorLocked = false;
         state.xr.liveMallPos = null;
         state.xr.liveYaw = null;
+        state.xr.startedAt = performance.now();
+        state.xr.wallHit = null;
+        state.xr.compassStart = true;
+        state.xr.roughCompass = false;
+        state.xr.drift = null;
         clearXrDomBillboards();
         document.documentElement.classList.add('is-xr');
         document.body.classList.add('is-xr');
@@ -1958,6 +2094,16 @@ async function startXrSession() {
             const camMat = view.transform.matrix;
             state.xr.lastCamMat = Float64Array.from(camMat);
 
+            let hits = [];
+            if (state.xr.hitSource) {
+                try {
+                    hits = xrFrame.getHitTestResults(state.xr.hitSource);
+                    rememberWallHit(hits);
+                } catch {
+                    hits = [];
+                }
+            }
+
             // Look for QR codes while aligning, on floor transitions, and about once a second while guiding,
             // so walking past any QR code of the map lines the view up with it again.
             const guidingScan = state.phase === 'guiding' && time - state.xr.lastGuidingScanMs >= GUIDING_SCAN_MS;
@@ -1966,6 +2112,11 @@ async function startXrSession() {
                 state.xr.scanner.capture(xrFrame, refSpace, time);
                 gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
                 gl.viewport(0, 0, layer.framebufferWidth, layer.framebufferHeight);
+            }
+
+            // Before any QR code, a compass turn learned at earlier QR codes lines the view up roughly.
+            if (state.phase === 'aligning' && !state.xr.frame && state.xr.compassStart && performance.now() - state.xr.startedAt > 1000) {
+                tryCompassStart(camMat);
             }
 
             // Do not draw 3D route/signs until alignment succeeded (or while paused/lost/floor-changing)
@@ -1977,7 +2128,6 @@ async function startXrSession() {
             // Silently snap floor height when ARCore detects the real floor plane
             if (state.xr.hitSource && !state.xr.floorLocked) {
                 try {
-                    const hits = xrFrame.getHitTestResults(state.xr.hitSource);
                     if (hits.length) {
                         const hitPose = hits[0].getPose(refSpace);
                         const hitY = hitPose?.transform?.position?.y;
@@ -1998,6 +2148,7 @@ async function startXrSession() {
                 ? M.wrapAngle(M.headingOf(fwd) - state.xr.frame.angle)
                 : null;
             updateLiveNavigationFromMallPos(state.xr.liveMallPos);
+            watchCompassDrift(camMat, performance.now());
 
             const slice = activeFloorSlice();
             if (!slice) return;
@@ -2094,6 +2245,8 @@ function handleOrientation(event) {
     const raw = M.deviceCameraBasis(event.alpha, event.beta, event.gamma, screenAngle);
     state.sensor.rawBasis = raw;
     state.sensor.active = true;
+    state.sensor.absolute = event.type === 'deviceorientationabsolute' || event.absolute === true;
+    state.sensor.lastAt = performance.now();
 
     if (!state.sensor.smoothBasis) {
         state.sensor.smoothBasis = raw;
@@ -2151,6 +2304,9 @@ async function alignToRoute() {
         state.xr.alignedCode = null;
         state.xr.sightings = [];
         state.xr.floorLocked = false;
+        state.xr.roughCompass = false;
+        state.xr.compassStart = false;
+        state.xr.drift = null;
         clearXrDomBillboards();
         setPhase('aligning');
         return;
@@ -2560,6 +2716,8 @@ window.ismAr = {
     touchAlignCheckpoint,
     quickAlignCorridor,
     confirmFloorTransition,
+    tryCompassStart,
+    watchCompassDrift,
     maths: M,
 };
 

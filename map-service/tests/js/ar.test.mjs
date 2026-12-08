@@ -438,3 +438,161 @@ test('a QR code seen by the camera gives the camera\'s heading: against the code
     assert.equal(M.codeCentreX({ boundingBox: { x: 40, y: 0, width: 60, height: 60 } }), 70);
     assert.ok(Number.isNaN(M.codeCentreX({})));
 });
+
+// ---- live tracking measures the distance; the compass helps (ISM-204) ------
+
+// A camera at `eye` looking straight at `target` (see cameraMatrix: yaw 0 looks along -z, heading 90°).
+function lookingAt(eye, target) {
+    const d = target.map((value, i) => value - eye[i]);
+    const yawDeg = M.headingOf(d) / DEG - 90;
+    const pitchDeg = Math.atan2(d[1], Math.hypot(d[0], d[2])) / DEG;
+    return cameraMatrix(yawDeg, pitchDeg, eye);
+}
+
+// A code hung on the wall z = -2 (facing +z, heading -90°) and printed 9 cm wide, while the map says 18 cm.
+const wallCode = { centre: [0, 1.4, -2], heading: -90 * DEG, printed: 0.09, onMap: 0.18 };
+
+function sightingFrom(eye, noise = null) {
+    const p = projection();
+    const camera = lookingAt(eye, wallCode.centre);
+    const view = M.invertRigid(camera);
+    let corners = M.codeCorners(wallCode.centre, wallCode.heading, wallCode.printed).map((corner) => M.projectToNdc(p, view, corner));
+    if (noise) {
+        corners = corners.map(([x, y]) => [x + noise(), y + noise()]);
+    }
+    const fit = M.estimateCodePose(corners, p, camera, wallCode.onMap);
+    return { eye, centre: fit.centre, heading: fit.heading, fit };
+}
+
+test('a code printed at half the size on the map is seen twice as far, but facing the right way', () => {
+    const s = sightingFrom([0.3, 1.5, 0]);
+    const trueDistance = Math.hypot(0.3, 0.1, 2);
+    close(s.fit.distance, 2 * trueDistance, 1e-4, 'twice as far');
+    close(angleBetween(s.heading, wallCode.heading), 0, 1e-5, 'facing');
+});
+
+test('a hit test on the wall measures how far the code really is, and other surfaces are refused', () => {
+    const s = sightingFrom([0.3, 1.5, 0]);
+    const wall = { point: [0.8, 1.2, -2], normal: [0, 0, 1] };
+    close(M.scaleFromWall(s.eye, s, wall), 0.5, 1e-6, 'half the width on the map');
+    // The normal may point into the wall as well.
+    close(M.scaleFromWall(s.eye, s, { ...wall, normal: [0, 0, -1] }), 0.5, 1e-6, 'normal turned round');
+    // A code printed right measures 1.
+    const right = { ...s, centre: s.centre.map((value, i) => s.eye[i] + (value - s.eye[i]) / 2) };
+    close(M.scaleFromWall(s.eye, right, wall), 1, 1e-6, 'right size');
+
+    assert.equal(M.scaleFromWall(s.eye, s, { point: [0, 0, -1], normal: [0, 1, 0] }), null, 'the floor');
+    assert.equal(M.scaleFromWall(s.eye, s, { point: [2, 1.4, -1], normal: [1, 0, 0] }), null, 'a wall facing another way');
+    assert.equal(M.scaleFromWall(s.eye, s, { point: [6, 1.4, -2], normal: [0, 0, 1] }), null, 'the same plane far off (another wall)');
+    assert.equal(M.scaleFromWall(s.eye, s, { point: [0, 1.4, -40], normal: [0, 0, 1] }), null, 'a scale beyond three times');
+});
+
+test('walking while the code is seen measures its distance, whichever way the camera moves', () => {
+    const exact = [[0.3, 1.5, 0], [0.3, 1.5, -0.8], [-0.4, 1.45, -0.5]].map((eye) => sightingFrom(eye));
+    const measured = M.scaleFromMotion(exact);
+    close(measured.scale, 0.5, 1e-6, 'scale');
+    assert.ok(measured.baseline > 0.7, `baseline ${measured.baseline}`);
+    for (const s of M.rescaleSightings(exact, measured.scale)) {
+        closeVec(s.centre, wallCode.centre, 1e-5, 'corrected centre');
+    }
+    // Only walking towards the code is enough.
+    close(M.scaleFromMotion(exact.slice(0, 2)).scale, 0.5, 1e-6, 'straight towards the code');
+
+    const noise = jitter(11);
+    const noisy = [[0.3, 1.5, 0], [0.1, 1.5, -0.4], [0.3, 1.5, -0.8], [-0.4, 1.45, -0.5]].map((eye) => sightingFrom(eye, noise));
+    const rough = M.scaleFromMotion(noisy);
+    assert.ok(Math.abs(rough.scale - 0.5) < 0.05, `noisy scale ${rough.scale}`);
+
+    assert.equal(M.scaleFromMotion([exact[0], exact[0]]), null, 'standing still');
+    assert.equal(M.scaleFromMotion([exact[0], sightingFrom([0.35, 1.5, 0.05])]), null, 'a few centimetres');
+    assert.equal(M.scaleFromMotion([exact[0]]), null, 'one sighting');
+    const disagree = [exact[0], { ...exact[1], centre: [5, 1.4, -9] }];
+    assert.equal(M.scaleFromMotion(disagree), null, 'sightings that do not meet');
+});
+
+test('the scale comes from the wall first, then movement, then an earlier measurement, then the map', () => {
+    const still = [sightingFrom([0.3, 1.5, 0]), sightingFrom([0.3, 1.5, 0])];
+    const walked = [sightingFrom([0.3, 1.5, 0]), sightingFrom([0.3, 1.5, -0.8])];
+    assert.deepEqual(M.chooseScale(still.map((s, i) => ({ ...s, wallScale: [0.48, 0.52][i] }))), { scale: 0.5, source: 'wall' });
+    assert.deepEqual(M.chooseScale([...still, still[0]].map((s, i) => ({ ...s, wallScale: [0.6, 0.49, 0.5][i] }))), { scale: 0.5, source: 'wall' });
+    const motion = M.chooseScale(walked.map((s, i) => ({ ...s, wallScale: i === 0 ? 2 : null })));
+    assert.equal(motion.source, 'motion', 'one wall reading is not enough');
+    close(motion.scale, 0.5, 1e-6);
+    assert.deepEqual(M.chooseScale(still, { scale: 0.5, source: 'wall' }), { scale: 0.5, source: 'known' });
+    assert.deepEqual(M.chooseScale(still, { scale: 1, source: 'width' }), { scale: 1, source: 'width' });
+    assert.deepEqual(M.chooseScale(still), { scale: 1, source: 'width' });
+    assert.deepEqual(M.chooseScale([]), { scale: 1, source: 'width' });
+});
+
+test('with the measured scale, a code printed at the wrong size still puts a doorway sign on the doorway', () => {
+    const qr = { x: 4, y: 8, z: 1.4, yaw: 270 };            // the code on the map, facing south
+    const doorway = { x: 14, y: 7.5, z: 2.4 };             // a shop sign 10 m along the corridor
+    const truth = M.alignAt(wallCode.centre, wallCode.heading, qr);
+    const physical = M.toXr(truth, doorway);
+
+    const sightings = [[0.3, 1.5, 0], [0.3, 1.5, -0.8], [-0.4, 1.45, -0.5]].map((eye) => sightingFrom(eye));
+    const byWidth = M.averagePose(sightings);
+    const widthError = Math.hypot(...M.toXr(M.alignAt(byWidth.centre, byWidth.heading, qr), doorway).map((v, i) => v - physical[i]));
+    assert.ok(widthError > 1.5, `with the width on the map the sign is ${widthError.toFixed(2)} m off`);
+
+    const chosen = M.chooseScale(sightings);
+    const measured = M.averagePose(M.rescaleSightings(sightings, chosen.scale));
+    const error = Math.hypot(...M.toXr(M.alignAt(measured.centre, measured.heading, qr), doorway).map((v, i) => v - physical[i]));
+    assert.ok(error < 0.01, `with the measured scale the sign is ${error.toFixed(3)} m off`);
+});
+
+test('the compass turn of a map is learned at QR codes and refused when the readings disagree', () => {
+    const day = 86400000;
+    let saved = [];
+    for (const [i, deg] of [[0, 178], [1, -179], [2, 176]].entries()) {
+        saved = M.learnCompassTurn(saved, deg[1] * DEG, i * 1000);
+    }
+    const turn = M.compassTurn(saved, 5000);
+    close(angleBetween(turn.turn, 178.33 * DEG), 0, 0.01 * DEG, 'mean across ±180°');
+    assert.equal(turn.count, 3);
+    assert.ok(turn.spreadDeg < 3);
+
+    assert.equal(M.compassTurn([], 0), null, 'nothing learned yet');
+    assert.equal(M.compassTurn(saved, 61 * day), null, 'too old');
+    assert.equal(M.compassTurn(M.learnCompassTurn(saved, 120 * DEG, 6000), 7000), null, 'one reading far off');
+    assert.equal(M.learnCompassTurn(saved, NaN, 1).length, 3, 'no reading, nothing kept');
+
+    let many = [];
+    for (let i = 0; i < 12; i++) many = M.learnCompassTurn(many, 0.1 * i, i);
+    assert.equal(many.length, 8, 'the newest eight stay');
+    assert.equal(many[0].at, 4);
+    const cleaned = M.learnCompassTurn([{ turn: 'x' }, null], 0.2, 9);
+    assert.equal(cleaned.length, 1, 'broken entries dropped');
+    close(cleaned[0].turn, 0.2, 1e-12, 'kept turn');
+
+    close(M.meanAngle([170 * DEG, -170 * DEG]).mean, Math.PI, 1e-9, 'mean');
+    assert.equal(M.meanAngle([]), null);
+});
+
+test('the compass warns once when tracking turns away from it, and not for a short wobble', () => {
+    let watch = null;
+    const run = (from, to, trackedDeg, compassDeg) => {
+        const fired = [];
+        for (let now = from; now <= to; now += 100) {
+            watch = M.watchDrift(watch, trackedDeg * DEG, compassDeg * DEG, now);
+            if (watch.drifted) fired.push(now);
+        }
+        return fired;
+    };
+    // The gap tracked − compass is 70° when lined up; it settles in the first 1.5 s.
+    assert.deepEqual(run(0, 2000, 100, 30), []);
+    close(watch.settled, 70 * DEG, 1e-9, 'settled gap');
+    // Both turn together: no drift.
+    assert.deepEqual(run(2100, 6000, 250, 180), []);
+    // A two-second wobble of the compass near a steel pillar: no warning.
+    assert.deepEqual(run(6100, 8000, 250, 140), []);
+    assert.deepEqual(run(8100, 9000, 250, 180), []);
+    // Tracking 35° off for good: one warning after it has held for 4 s (plus smoothing).
+    const fired = run(9100, 20000, 285, 180);
+    assert.equal(fired.length, 1, `warned at ${fired}`);
+    assert.ok(fired[0] >= 13100 && fired[0] < 15000, `warned at ${fired[0]}`);
+    assert.ok(watch.offDeg > 30);
+    // Back in line: the watch can warn again later.
+    run(20100, 25000, 250, 180);
+    assert.equal(watch.fired, false);
+});
