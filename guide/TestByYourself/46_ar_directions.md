@@ -272,6 +272,20 @@ You need the printed G-C02 sign (18 cm) and a second print of it at half size: i
    - Hold the magnet against the back of the phone for 2 seconds and take it away. **Expect:** no message.
    - Hold it there for 8 seconds. **Expect:** "The arrows may have drifted. Point the camera at the next QR code." once (the compass moved, the tracking did not, so the two disagree). Take the magnet away and point at G-C02 to line up again.
 
+### B8. Camera mode draws the lane only to the next turn
+
+You need a route with a turn in a corridor, for example From the G-C02 sign, To Shop 1-105 (B1). Camera mode does not know where you are; it counts your strides from the line-up, so it draws the lane only as far as it can trust.
+
+1. Open AR as in B1 and do **not** tap **⚡ Live 6-DoF AR**. Hold the camera about 1 m from G-C02 until "Aligned to G-C02.", then turn to face down the corridor with the phone upright.
+
+   **Expect:** the lane runs along the corridor to the first turn and bends into the next corridor for only about 1.5 m. It does **not** go on through the wall into later corridors. The 3D view still shows the whole route.
+2. Walk normally towards the turn, holding the phone upright.
+
+   **Expect:** about 2 m before the turn the card changes to "Turn left …" (or right) and the lane does **not** jump forward: the bend stays where it was on the floor and comes closer as you walk. After the corner the lane shows the next corridor up to the turn after it.
+3. Tap **⚡ Live 6-DoF AR** and line up at G-C02 again.
+
+   **Expect:** live mode draws the whole route on this floor, because the phone tracks where it is.
+
 ## Things that must be refused
 
 | Who | Try | Expect |
@@ -306,6 +320,7 @@ You need the printed G-C02 sign (18 cm) and a second print of it at half size: i
   - Line up by holding the phone to the code (B4) for comparison.
 - **Arrows float above or sink below the floor:** the floor was not found ("Floor: not found" in **Details**). Tap **Exit**, **Start AR again** and move the phone over the floor longer.
 - **No "Roughly lined up by the compass" in B7.2:** the phone must have lined up at a code of this map before, with the compass on (B7.1), in the last 60 days, and its readings must agree within 30°. Some phones send no compass readings during a live session; then the page waits for a QR code as before.
+- **In camera mode the bend of the lane is a metre or two off the real corner:** camera mode counts strides of about 0.72 m, so short or long steps move it. Point at a QR code near the turn to line up again, or use **⚡ Live 6-DoF AR**, which places turns by tracking.
 - **The map or AR page says it has expired:** the page's session lasts 240 minutes and links last 15. Go back to the map and tap **View in AR** again.
 - **The phone cannot reach `127.0.0.1` after reconnecting the cable:** run the two `adb reverse` lines again.
 

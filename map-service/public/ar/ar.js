@@ -7,7 +7,7 @@
  *  - Live 2D corner mini-map radar showing current step position on the floor
  *  - Floating turn-by-turn HUD with Prev / Steps / Next controls
  */
-import * as M from './ar-math.js?v=4';
+import * as M from './ar-math.js?v=5';
 import { CodeScanner } from './code-scanner.js';
 import { XrSceneRenderer } from './xr-renderer.js';
 
@@ -665,17 +665,17 @@ function activeFloorSlice() {
     const floor = step.floor_code || currentPt.floor_code;
     const floorZ = Number(state.floors.get(floor)?.elevation_m ?? currentPt.position.z ?? 0);
 
-    // Advance smoothly along the corridor if real walking strides were detected
+    // Camera mode: the visitor is where the counted strides put them, measured from the step's start
+    // (before it, too: the step card shows a turn from 2 m before it starts).
     let liveStart = null;
-    if (state.walk.offsetM > 0 && state.lengths?.length) {
-        const along = (startInfo?.at ?? 0) + state.walk.offsetM;
+    if (state.walk.offsetM !== 0 && state.lengths?.length) {
+        const along = Math.max(0, (startInfo?.at ?? 0) + state.walk.offsetM);
         const walkedPt = M.pointAt(route.path, state.lengths, along);
         if (walkedPt && walkedPt.floor_code === floor) {
             liveStart = { x: walkedPt.x, y: walkedPt.y, node_code: '' };
-            while (pathIndex + 1 < route.path.length && (state.lengths[pathIndex + 1] ?? Infinity) <= along) {
-                if (route.path[pathIndex + 1].floor_code !== floor) break;
-                pathIndex++;
-            }
+            let index = 0;
+            while (index + 1 < route.path.length && (state.lengths[index + 1] ?? Infinity) <= along) index++;
+            if (route.path[index].floor_code === floor) pathIndex = index;
         }
     }
 
@@ -866,6 +866,14 @@ function renderArScene(timeMs, xrView = null) {
             bestSq = sq;
             visitorAlong = pt.dist;
         }
+    }
+
+    // Camera mode guesses the visitor's place from counted strides: draw only to the next turn and a little past it.
+    if (!xrView && state.starts?.length) {
+        const walkedAlong = (state.starts[state.stepIndex]?.at ?? 0) + state.walk.offsetM;
+        const limit = M.laneLimit(state.starts, state.stepIndex, walkedAlong, visitorAlong);
+        while (sampled.length > 2 && sampled[sampled.length - 1].dist > limit) sampled.pop();
+        totalDist = Math.min(totalDist, limit);
     }
 
     // 1. Subtle atmospheric floor grid when camera is off (preview/denied) in true mall coordinates
@@ -1539,6 +1547,8 @@ function updateLiveNavigationFromMallPos(mallPos) {
             const afterStep = state.steps[current.number + 1];
             state.stepIndex = current.number;
             renderStep();
+            // renderStep starts the counted strides again at the step's start; keep where the visitor is.
+            if (!state.xr.session) state.walk.offsetM = loc.along - (state.starts[current.number]?.at ?? loc.along);
             if (state.xr.session && forward && stepObj?.type === 'connector' && afterStep?.floor_code && afterStep.floor_code !== floor) {
                 state.pendingFloor = afterStep.floor_code;
                 setPhase('floor_change', { nextFloor: afterStep.floor_code });
@@ -2747,6 +2757,7 @@ window.ismAr = {
     tryCompassStart,
     watchCompassDrift,
     updateLiveNavigationFromMallPos,
+    activeFloorSlice,
     maths: M,
 };
 
