@@ -226,6 +226,73 @@ class MapEditTest extends TestCase
         $this->assertUnreachable('node:G-C01', $point->place());
     }
 
+    public function test_a_point_made_before_a_path_joins_that_path_when_it_is_drawn(): void
+    {
+        // 3 m from where the path will end, more than 6 m from every walkway now.
+        $point = $this->point(['x' => 30.0, 'y' => 8.0]);
+        $this->assertNull($point->link_m);
+
+        $path = $this->edits()->createPath($this->map, 'G', [[20.0, 3.0], [30.0, 3.0], [30.0, 5.0]]);
+
+        $this->assertSame(3.0, $point->refresh()->link_m);
+        $this->assertSame(['G-C01', 'G-N0001', 'G-N0002', 'E-G-101', "W-{$path->key}-2", "W-{$path->key}-3", "P-{$point->key}"], $this->codes($this->route('node:G-C01', $point->place())));
+
+        $this->edits()->rebuild($this->map);
+        $this->assertSame(3.0, $point->refresh()->link_m);
+        $this->assertSame(38.0, $this->route('node:G-C01', $point->place())['total']['length_m']);
+    }
+
+    public function test_a_point_that_a_path_reaches_loses_its_own_link_to_another_walkway(): void
+    {
+        $point = $this->point(['x' => 15.0, 'y' => 4.0]);
+        $this->assertSame(4.0, $point->link_m);
+        $this->assertNotNull(DB::table('map_nodes')->where('node_code', "P-{$point->key}-J")->first());
+
+        // From G-N0003 (10,9) straight to the point: the path's last corner is the point's node.
+        $path = $this->edits()->createPath($this->map, 'G', [[10.0, 9.0], [15.0, 4.0]]);
+
+        $point->refresh();
+        $this->assertNull($point->link_m);
+        $this->assertTrue($point->isLinked());
+        $this->assertNull(DB::table('map_nodes')->where('node_code', "P-{$point->key}-J")->first());
+        $this->assertSame(0, DB::table('map_edges')->where('map_end_point_id', $point->id)->count());
+        $this->assertSame(['G-C01', 'G-N0001', 'G-N0003', "P-{$point->key}"], $this->codes($this->route('node:G-C01', $point->place())));
+
+        $this->edits()->deletePath($path);
+        $this->assertSame(4.0, $point->refresh()->link_m);
+        $this->assertSame(['G-C01', 'G-N0001', "P-{$point->key}-J", "P-{$point->key}"], $this->codes($this->route('node:G-C01', $point->place())));
+    }
+
+    public function test_a_path_between_two_points_only_keeps_them_joined_to_the_walkways(): void
+    {
+        $first = $this->point(['name' => 'Left door', 'x' => 15.0, 'y' => 4.0]);
+        $second = $this->point(['name' => 'Right door', 'x' => 18.0, 'y' => 4.0]);
+
+        // The path joins the two doors to each other, not to the corridor.
+        $this->edits()->createPath($this->map, 'G', [[15.0, 4.0], [18.0, 4.0]]);
+
+        // The earlier door keeps its own link; the later one is now on the network through the path and needs none.
+        $this->assertSame(4.0, $first->refresh()->link_m);
+        $this->assertNull($second->refresh()->link_m);
+        $this->assertSame(['G-C01', 'G-N0001', "P-{$first->key}-J", "P-{$first->key}"], $this->codes($this->route('node:G-C01', $first->place())));
+        $this->assertSame(['G-C01', 'G-N0001', "P-{$first->key}-J", "P-{$first->key}", "P-{$second->key}"], $this->codes($this->route('node:G-C01', $second->place())));
+    }
+
+    public function test_a_graph_change_on_a_points_link_still_applies_after_a_rebuild(): void
+    {
+        $point = $this->point(['x' => 15.0, 'y' => 4.0]);
+        $removal = $this->edits()->createGraphEdit($this->map, ['action' => 'remove_edge', 'from_code' => "P-{$point->key}", 'to_code' => "P-{$point->key}-J"]);
+        $this->assertNull($removal->refresh()->problem);
+        $this->assertUnreachable('node:G-C01', $point->place());
+
+        // A later path elsewhere rebuilds the graph: the point is joined before the change that names its link.
+        $this->edits()->createPath($this->map, 'G', [[20.0, 3.0], [30.0, 3.0]]);
+        $this->edits()->rebuild($this->map);
+
+        $this->assertNull($removal->refresh()->problem);
+        $this->assertUnreachable('node:G-C01', $point->place());
+    }
+
     public function test_one_way_and_not_step_free_paths_are_respected(): void
     {
         $point = $this->point(['x' => 30.0, 'y' => 5.0]);

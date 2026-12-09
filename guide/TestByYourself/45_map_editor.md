@@ -95,6 +95,15 @@ As the signed-in map administrator, open <http://127.0.0.1:8100/admin/maps> and 
 **Expect:** "Path <second key> merged into <first key>: … m with 4 corners."; one path left.
 
 4. Open **Edit** on it, untick **Step-free**, **Save path**. **Expect:** "not step-free" in its row.
+5. A point made before its path. **Add a point**: What is it `Node`, Name `Late join`, Floor `G`, x `44`, y `26`, **Add point**.
+
+**Expect:** "It is not joined to a walkway yet: draw a path to it." and the row says **not connected** (the merged path ends at 46, 19, more than 6 m away). Now **Add a path** on floor G with corners `46, 19` and `46, 24`. **Expect:** the path is added, and the `Late join` row now says **on the map** 2.8 m from the walkway, without editing the point. (Before 2026-12-09 it stayed "not connected".) Open the Smart Mall app's map at <http://127.0.0.1:8000/malls/niagara-city-mall/map>, search `Late join` and **Show route**: the route ends at it.
+
+6. A point that a path joins to the walkways keeps no extra link of its own. **Add a point**: Node, Name `Path reached`, Floor `G`, x `20`, y `14`. **Expect:** **on the map** about 2.9 m from the walkway. Now **Add a path** with corners `21, 16` (the `Kiosk` point) and `20, 14`.
+
+**Expect:** `Kiosk` (made earlier) still says **on the map** 4.9 m from the walkway, and `Path reached` now says **on the map** "joined by a path" with no distance. In the 3D editor (**Open 3D editor** on Test mall) its short link line to the corridor is gone, and the new path runs from `Kiosk` to it. A route to `Path reached` in the Smart Mall app goes through `Kiosk`. Delete that path (**Delete** in its row) and confirm: `Path reached` says **on the map** about 2.9 m from the walkway again, and a route still reaches it.
+
+Refused: a path that joins only two points to each other never leaves both without a link to the corridor (the earlier one keeps its own), and a point more than 6 m from every walkway stays **not connected**. Automatic coverage: `map-service/tests/Feature/MapEditTest.php` (`test_a_point_made_before_a_path_joins_that_path_when_it_is_drawn`, `test_a_point_that_a_path_reaches_loses_its_own_link_to_another_walkway`, `test_a_path_between_two_points_only_keeps_them_joined_to_the_walkways`, `test_a_graph_change_on_a_points_link_still_applies_after_a_rebuild`).
 
 ### 4. The navigation graph
 
