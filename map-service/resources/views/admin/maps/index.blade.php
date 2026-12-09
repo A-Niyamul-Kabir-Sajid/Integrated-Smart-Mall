@@ -123,19 +123,20 @@
                                     </div>
 
                                     <div class="map-field{{ $isEditing && $errors->has('mall_ref') ? ' has-error' : '' }}">
-                                        <label for="map-mall-{{ $map->id }}">Mall slug</label>
-                                        <input
-                                            type="text"
+                                        <label for="map-mall-{{ $map->id }}">Mall</label>
+                                        <select
                                             id="map-mall-{{ $map->id }}"
                                             name="mall_ref"
-                                            value="{{ $mallRefValue }}"
                                             data-saved-value="{{ $map->mall_ref ?? '' }}"
-                                            maxlength="100"
-                                            list="mall-refs"
                                             aria-describedby="map-mall-hint-{{ $map->id }}{{ $isEditing && $errors->has('mall_ref') ? ' map-mall-error-'.$map->id : '' }}"
                                             @if ($isEditing && $errors->has('mall_ref')) aria-invalid="true" @endif
                                         >
-                                        <p class="field-hint" id="map-mall-hint-{{ $map->id }}">Public Smart Mall slug used to find the published map, for example <code>niagara-city-mall</code>. Leave blank for no mall.</p>
+                                            <option value="" @selected($mallRefValue === '')>No mall</option>
+                                            @foreach ($mallChoices + ($mallRefValue !== '' ? [$mallRefValue => $mallRefValue] : []) as $slug => $label)
+                                                <option value="{{ $slug }}" @selected($mallRefValue === (string) $slug)>{{ $label }}</option>
+                                            @endforeach
+                                        </select>
+                                        <p class="field-hint" id="map-mall-hint-{{ $map->id }}">Set by itself: when the Smart Mall app connects with a key, every map given to that key without a mall joins the app's mall. Choose here only to move a map to another mall or take it off one.</p>
                                         @if ($isEditing && $errors->has('mall_ref'))
                                             <p class="field-error" id="map-mall-error-{{ $map->id }}" role="alert">{{ $errors->first('mall_ref') }}</p>
                                         @endif
@@ -234,11 +235,6 @@
 </div>
 <datalist id="mall-ids">
     @foreach ($mallNames as $mallId => $names)<option value="{{ $mallId }}">{{ implode(', ', $names) }}</option>@endforeach
-</datalist>
-<datalist id="mall-refs">
-    @foreach ($mallRefs as $mallRef)
-        <option value="{{ $mallRef }}"></option>
-    @endforeach
 </datalist>
 <datalist id="timezones">
     @foreach (timezone_identifiers_list() as $zone)<option value="{{ $zone }}">@endforeach

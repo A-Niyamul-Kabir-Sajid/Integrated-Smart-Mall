@@ -157,7 +157,7 @@ class AdminTest extends TestCase
         // QR codes are counted as they are now (2 from the package and 1 added), not as the package said.
         $page->assertSee('<b>3</b> QR codes', false)->assertSee("<b>{$walkways}</b> walkways", false)->assertSee('<b>1</b> points', false)
             ->assertSee('data-confirm="Publish Pilot mall v2 for mall demo-mall? Pilot mall goes back to draft."', false)
-            ->assertSee('<option value="demo-mall">', false)->assertSee('No mall');
+            ->assertSee('<option value="demo-mall"', false)->assertSee('No mall');
 
         $this->actingAs($this->admin)->patch("/admin/maps/{$draft->id}/status", ['status' => 'published'])
             ->assertSessionHas('status', '“Pilot mall v2” is now the published map of mall demo-mall. “Pilot mall” went back to draft.');

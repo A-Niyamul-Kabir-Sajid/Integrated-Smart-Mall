@@ -17,6 +17,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -63,7 +64,7 @@ class MapController extends Controller
             'replaces' => $maps->mapWithKeys(fn (MallMap $map): array => [
                 $map->id => $map->mall_ref !== null && ! $map->isPublished() ? $published->get($map->mall_ref)?->name : null,
             ]),
-            'mallRefs' => $all->pluck('mall_ref')->filter()->unique()->sort()->values(),
+            'mallChoices' => $this->mallChoices($all),
             'recipients' => $this->recipients(),
             'mallNames' => $this->mallNames(),
             'defaultTimezone' => (string) config('mapservice.timezone'),
@@ -402,6 +403,30 @@ class MapController extends Controller
             ->groupBy('mall_map_id')
             ->map(fn ($rows): array => $rows->pluck('name')->all())
             ->all();
+    }
+
+    /**
+     * The malls a map can belong to, for the Mall box on the Maps page: every
+     * mall slug the active keys learned from the Smart Mall app (labelled with
+     * the keys' names) and every slug a map already has (D-037).
+     *
+     * @param  Collection<int, MallMap>  $maps
+     * @return array<string, string> label by slug, sorted by slug
+     */
+    private function mallChoices(Collection $maps): array
+    {
+        $keyNames = DB::table('api_keys')->whereNotNull('mall_ref')->whereNull('revoked_at')
+            ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->orderBy('name')->get(['mall_ref', 'name'])->groupBy('mall_ref')
+            ->map(fn ($rows): array => $rows->pluck('name')->unique()->values()->all());
+        $choices = [];
+        foreach ($maps->pluck('mall_ref')->filter()->merge($keyNames->keys())->unique() as $slug) {
+            $names = $keyNames->get($slug, []);
+            $choices[$slug] = $names === [] ? "{$slug} (no key has connected from it yet)" : $slug.' · key '.implode(', ', $names);
+        }
+        ksort($choices);
+
+        return $choices;
     }
 
     /**

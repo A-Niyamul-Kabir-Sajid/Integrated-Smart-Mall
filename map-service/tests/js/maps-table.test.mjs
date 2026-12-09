@@ -30,6 +30,8 @@ function fixtureHtml({ reopenedWithError = false } = {}) {
         shop_editor_mall_id: '',
     };
     const isErr = reopenedWithError;
+    // The Mall list as the Maps page renders it (D-037): No mall, then the known malls.
+    const mallOptions = (saved) => ['', 'niagara-city-mall'].map((slug) => `<option value="${slug}"${slug === saved ? ' selected' : ''}>${slug || 'No mall'}</option>`).join('');
     return `<!doctype html>
 <html lang="en">
 <head>
@@ -76,8 +78,8 @@ function fixtureHtml({ reopenedWithError = false } = {}) {
                                         <input type="text" id="map-name-${map1.id}" name="name" value="${map1.name}" data-saved-value="${map1.name}">
                                     </div>
                                     <div class="map-field">
-                                        <label for="map-mall-${map1.id}">Mall slug</label>
-                                        <input type="text" id="map-mall-${map1.id}" name="mall_ref" value="${map1.mall_ref}" data-saved-value="${map1.mall_ref}">
+                                        <label for="map-mall-${map1.id}">Mall</label>
+                                        <select id="map-mall-${map1.id}" name="mall_ref" data-saved-value="${map1.mall_ref}">${mallOptions(map1.mall_ref)}</select>
                                     </div>
                                     <div class="map-field">
                                         <label for="map-timezone-${map1.id}">Time zone</label>
@@ -134,8 +136,8 @@ function fixtureHtml({ reopenedWithError = false } = {}) {
                                         <input type="text" id="map-name-${map2.id}" name="name" value="${isErr ? 'Attempted Name' : map2.name}" data-saved-value="${map2.name}">
                                     </div>
                                     <div class="map-field">
-                                        <label for="map-mall-${map2.id}">Mall slug</label>
-                                        <input type="text" id="map-mall-${map2.id}" name="mall_ref" value="${map2.mall_ref}" data-saved-value="${map2.mall_ref}">
+                                        <label for="map-mall-${map2.id}">Mall</label>
+                                        <select id="map-mall-${map2.id}" name="mall_ref" data-saved-value="${map2.mall_ref}">${mallOptions(map2.mall_ref)}</select>
                                     </div>
                                     <div class="map-field${isErr ? ' has-error' : ''}">
                                         <label for="map-timezone-${map2.id}">Time zone</label>
@@ -250,7 +252,7 @@ test('expandable row editor toggles, cancels, filters, isolates secondary action
 
         // 4. Secondary action inside open panel does NOT submit the settings form.
         name2.value = 'Unsaved Edit';
-        mall2.value = 'unsaved-slug';
+        mall2.value = 'niagara-city-mall';
         doc.getElementById('publish-2').click();
         const secondaryIsolated = statusSubmits === 1 && settingsSubmits === 0;
 

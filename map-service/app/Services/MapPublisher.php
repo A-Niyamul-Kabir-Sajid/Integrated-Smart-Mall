@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\ApiKey;
 use App\Models\MallMap;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -89,5 +90,49 @@ class MapPublisher
                 $this->publish($map);
             }
         });
+    }
+
+    /**
+     * Remember the Smart Mall app mall slug a key serves, as the app sends it
+     * when it checks the key, and link the key's maps without a mall to it
+     * (D-037).
+     *
+     * @return list<string> the names of the maps linked now
+     *
+     * @throws InvalidArgumentException when it is not a mall slug
+     */
+    public function learnMallOfKey(ApiKey $key, string $mallRef): array
+    {
+        if (! preg_match(self::MALL_REF_PATTERN, $mallRef)) {
+            throw new InvalidArgumentException(self::MALL_REF_MESSAGE);
+        }
+        if ($key->mall_ref !== $mallRef) {
+            $key->forceFill(['mall_ref' => $mallRef])->save();
+        }
+
+        return $this->linkMapsOfKey($key);
+    }
+
+    /**
+     * Link each map given to the key that has no mall yet to the key's mall,
+     * so the administrator never types the slug (D-037). A published map stays
+     * published and becomes the mall's published map, as when the slug is set
+     * on the Maps page. Maps that already have a mall keep it, and a key from
+     * before grants (it reaches every map) or without a known mall links none.
+     *
+     * @return list<string> the names of the maps linked now
+     */
+    public function linkMapsOfKey(ApiKey $key): array
+    {
+        if ($key->mall_ref === null || $key->reachesEveryMap()) {
+            return [];
+        }
+        $linked = [];
+        foreach ($key->maps()->whereNull('mall_maps.mall_ref')->get() as $map) {
+            $this->assignMall($map, $key->mall_ref);
+            $linked[] = $map->name;
+        }
+
+        return $linked;
     }
 }
