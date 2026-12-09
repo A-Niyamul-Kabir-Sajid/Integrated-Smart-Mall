@@ -14,6 +14,17 @@
 
 **PHP version:** Laravel 13 needs PHP 8.3 or newer. If `php artisan` says "require a PHP version >= 8.4.1", the PHP first on your PATH is too old (XAMPP ships 8.2). Call the right one explicitly: `C:\Users\Shomik\.php\8.5\php.exe artisan serve`.
 
+## Start both apps on Windows
+
+On a configured checkout with PHP on PATH, installed dependencies, built assets and the configured database running, open the project folder in File Explorer. These checks use a signed-out browser and require no demo data.
+
+1. Double-click `run-smart-mall.bat`. Open <http://127.0.0.1:8000/> and check that the mall homepage loads.
+2. Double-click `run-map-service.bat`. Open <http://127.0.0.1:8100/> and check that the map service displays its login page.
+3. Double-click either launcher again. The second server must refuse the occupied port. The first server should still answer at its original URL.
+4. Press Ctrl+C in each server window you started to stop it. Confirm termination if Windows prompts.
+
+Automatic coverage for directory and port selection lives in `tests/WindowsLaunchers.ps1`.
+
 ## Demo accounts
 
 Sign in at <http://127.0.0.1:8000/login>. Every password is `password`.
