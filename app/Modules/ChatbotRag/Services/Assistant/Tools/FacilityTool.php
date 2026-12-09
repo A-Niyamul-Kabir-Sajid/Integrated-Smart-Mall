@@ -27,7 +27,7 @@ class FacilityTool
      * Words and phrases that name a facility type, lower case.
      */
     private const TYPE_WORDS = [
-        'toilet' => ['toilet', 'toilets', 'washroom', 'washrooms', 'restroom', 'restrooms', 'bathroom', 'bathrooms', 'lavatory', 'wc', 'loo', 'টয়লেট', 'বাথরুম', 'ওয়াশরুম', 'শৌচাগার'],
+        'toilet' => ['toilet', 'toilets', 'washroom', 'washrooms', 'restroom', 'restrooms', 'rest room', 'rest rooms', 'wash room', 'wash rooms', 'bathroom', 'bathrooms', 'lavatory', 'wc', 'loo', 'টয়লেট', 'বাথরুম', 'ওয়াশরুম', 'শৌচাগার'],
         'prayer_room' => ['prayer room', 'prayer', 'namaz', 'salah', 'salat', 'mosque', 'নামাজ', 'নামাজের', 'মসজিদ'],
         'information' => ['information desk', 'info desk', 'help desk', 'helpdesk', 'reception', 'তথ্য কেন্দ্র', 'হেল্প ডেস্ক'],
         'exit' => ['exit', 'exits', 'way out', 'প্রস্থান', 'বাহির'],

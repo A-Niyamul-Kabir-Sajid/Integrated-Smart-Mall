@@ -39,6 +39,7 @@ class PortableChunkSearch implements ChunkSearch
         foreach ($rows as $row) {
             $chunkTerms = $this->analyzer->termCounts((string) $row->search_text);
             $chunkWords = array_fill_keys(explode(' ', (string) $row->search_text), true);
+            $stemmedText = $this->matcher->stemmedText((string) $row->search_text);
             $score = 0.0;
 
             foreach ($wordGroups as $group) {
@@ -47,8 +48,8 @@ class PortableChunkSearch implements ChunkSearch
                 foreach ($group as $index => $word) {
                     // A spelling mistake is forgiven in the word the visitor typed, not in its synonyms.
                     $best = max($best, $index === 0
-                        ? $this->matcher->match($word, $this->analyzer->stem($word), $chunkTerms, $chunkWords)
-                        : (isset($chunkTerms[$this->analyzer->stem($word)]) ? TermMatcher::EXACT : 0.0));
+                        ? $this->matcher->matchTerm($word, $chunkTerms, $chunkWords, $stemmedText)
+                        : ($this->matcher->holds($word, $chunkTerms, $stemmedText) ? TermMatcher::EXACT : 0.0));
                 }
 
                 $score += $best;

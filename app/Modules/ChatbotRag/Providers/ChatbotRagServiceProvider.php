@@ -13,6 +13,7 @@ use App\Modules\ChatbotRag\Contracts\GeneralAnswerGenerator;
 use App\Modules\ChatbotRag\Contracts\PublicOfferSource;
 use App\Modules\ChatbotRag\Listeners\RefreshShopKnowledge;
 use App\Modules\ChatbotRag\Models\KnowledgeDocument;
+use App\Modules\ChatbotRag\Models\WordGroup;
 use App\Modules\ChatbotRag\Services\Generation\FallbackAnswerGenerator;
 use App\Modules\ChatbotRag\Services\Generation\GeneratedAnswerValidator;
 use App\Modules\ChatbotRag\Services\Generation\NullGeneralAnswerGenerator;
@@ -93,6 +94,14 @@ class ChatbotRagServiceProvider extends ModuleServiceProvider
             $mall = $route->parameter('mall');
 
             return KnowledgeDocument::query()->whereKey($id)->where('mall_id', $mall instanceof Mall ? $mall->getKey() : $mall)->firstOrFail();
+        });
+
+        // Likewise a word group.
+        Route::bind('wordGroup', function (string $id, RoutingRoute $route): WordGroup {
+            abort_unless(Str::isUuid($id), 404);
+            $mall = $route->parameter('mall');
+
+            return WordGroup::query()->whereKey($id)->where('mall_id', $mall instanceof Mall ? $mall->getKey() : $mall)->firstOrFail();
         });
 
         $this->commands([SyncKnowledge::class, PurgeAssistantData::class, EvaluateAssistant::class]);

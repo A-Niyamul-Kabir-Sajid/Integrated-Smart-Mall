@@ -8,6 +8,7 @@ use App\Modules\ChatbotRag\Enums\AssistantTool;
 use App\Modules\ChatbotRag\Models\ChatMessage;
 use App\Modules\ChatbotRag\Models\Conversation;
 use App\Modules\ChatbotRag\Models\KnowledgeChunk;
+use App\Modules\ChatbotRag\Models\WordGroup;
 use App\Modules\ChatbotRag\Services\Assistant\AssistantService;
 use App\Modules\ChatbotRag\Services\Assistant\ConversationService;
 use App\Modules\ChatbotRag\Services\Assistant\InputGuard;
@@ -53,6 +54,25 @@ class AssistantServiceTest extends TestCase
         $this->assertSame(AnswerOutcome::LowConfidence, $reply->outcome);
         $this->assertSame("I am not sure this answers your question. The closest information I have:\nParking costs BDT 30 for the first two hours and BDT 20 for every hour after that. [1]", $reply->text);
         $this->assertCount(1, $reply->citations);
+    }
+
+    public function test_a_visitor_reaches_a_document_by_a_name_it_does_not_use_once_the_names_are_linked(): void
+    {
+        $this->knowledge($this->mall, 'Baby care room', "Q: Where can I feed or change my baby?\nA: The Baby Care room is on Level 1 behind the escalators.");
+        $this->knowledge($this->mall, 'Powder Room', "# Powder Room\nThe Powder Room on Level 4, next to the cinema, has seats, mirrors and a quiet corner.", kind: 'mall_guide');
+
+        $nursing = $this->ask('Is there a nursing room?');
+        $this->assertSame(AnswerOutcome::Answered, $nursing->outcome);
+        $this->assertSame('The Baby Care room is on Level 1 behind the escalators. [1]', $nursing->text);
+
+        $this->assertSame(AnswerOutcome::NoAnswer, $this->ask('Where is the ladies lounge?')->outcome);
+
+        WordGroup::factory()->for($this->mall)->create(['words' => ['powder room', 'ladies lounge']]);
+        $lounge = $this->ask('Where is the ladies lounge?');
+
+        $this->assertSame(AssistantTool::KnowledgeSearch, $lounge->tool);
+        $this->assertSame(AnswerOutcome::Answered, $lounge->outcome);
+        $this->assertStringStartsWith('The Powder Room on Level 4, next to the cinema, has seats, mirrors and a quiet corner.', $lounge->text);
     }
 
     public function test_recording_the_same_submission_twice_keeps_the_first_answer(): void
@@ -289,6 +309,7 @@ class AssistantServiceTest extends TestCase
             'human' => ['I want to speak with a manager', AssistantTool::HumanHelp],
             'facility' => ['where is the ATM', AssistantTool::FacilityLookup],
             'facility over shopping words' => ['where can I find the washroom', AssistantTool::FacilityLookup],
+            'facility named in two words' => ['is there a rest room on this floor', AssistantTool::FacilityLookup],
             'open now' => ['what is open now?', AssistantTool::OpenShops],
             'price' => ['how much does a notebook cost', AssistantTool::ProductSearch],
             'buy' => ['where can I buy a charger', AssistantTool::ProductSearch],
