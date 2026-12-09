@@ -339,9 +339,50 @@ class ApiKeyGrantTest extends TestCase
         $this->assertSame('mall-42', ApiKey::query()->sole()->mall_id);
     }
 
+    public function test_a_revoked_or_expired_key_can_be_deleted_but_an_active_one_cannot(): void
+    {
+        $issuer = app(ApiKeyIssuer::class);
+        [$active, $activePlain] = $issuer->issue('Active mall', ['maps:read'], mapIds: [$this->demo->id]);
+        [$revoked] = $issuer->issue('Old partner', ['maps:read'], mapIds: [$this->demo->id, $this->other->id]);
+        [$expired] = $issuer->issue('Expired partner', ['maps:read'], now()->subDay(), mapIds: [$this->other->id]);
+        $issuer->revoke($revoked);
+        // A key re-issued from the revoked one only forgets what it replaced.
+        $successor = ApiKey::query()->findOrFail($issuer->issue('Successor', ['maps:read'], mapIds: [$this->demo->id])[0]->id);
+        $successor->forceFill(['reissued_from_id' => $revoked->id])->save();
+        $this->actingAs(User::factory()->create());
+
+        $this->get(route('admin.api-keys.index'))->assertOk()
+            ->assertSee('Delete the key of Old partner', false)
+            ->assertSee('Delete the key of Expired partner', false)
+            ->assertDontSee('Delete the key of Active mall', false);
+
+        $this->delete(route('admin.api-keys.destroy', $active))
+            ->assertSessionHasErrors(['key' => '“Active mall” is still active: revoke it first, then delete it.']);
+        $this->assertNotNull($active->fresh());
+        $this->withToken($activePlain)->getJson('/api/v1/maps')->assertOk();
+
+        $this->delete(route('admin.api-keys.destroy', $revoked))
+            ->assertRedirect(route('admin.api-keys.index'))
+            ->assertSessionHas('status', "Key “Old partner” ({$revoked->prefix}…) deleted. Its maps are kept.");
+        $this->delete(route('admin.api-keys.destroy', $expired))->assertRedirect(route('admin.api-keys.index'));
+
+        $this->assertNull($revoked->fresh());
+        $this->assertNull($expired->fresh());
+        $this->assertDatabaseMissing('api_key_map', ['api_key_id' => $revoked->id]);
+        $this->assertDatabaseMissing('api_key_map', ['api_key_id' => $expired->id]);
+        $this->assertNull($successor->fresh()->reissued_from_id);
+        $this->assertNotNull($this->demo->fresh());
+        $this->assertNotNull($this->other->fresh());
+        $this->assertSame([$this->demo->id], $active->fresh()->grantedMapIds());
+    }
+
     public function test_guests_cannot_manage_keys(): void
     {
         [$key] = app(ApiKeyIssuer::class)->issue('Demo mall', ['maps:read'], mapIds: [$this->demo->id]);
+        [$revoked] = app(ApiKeyIssuer::class)->issue('Old partner', ['maps:read'], mapIds: [$this->demo->id]);
+        app(ApiKeyIssuer::class)->revoke($revoked);
+        $this->delete(route('admin.api-keys.destroy', $revoked))->assertRedirect(route('login'));
+        $this->assertNotNull($revoked->fresh());
 
         $this->patch(route('admin.api-keys.rename', $key), ['name' => 'Taken'])->assertRedirect(route('login'));
         $this->patch(route('admin.api-keys.maps', $key), ['maps' => [$this->other->id]])->assertRedirect(route('login'));

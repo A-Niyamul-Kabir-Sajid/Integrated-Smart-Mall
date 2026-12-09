@@ -649,6 +649,11 @@
                                 @csrf
                                 <button type="submit">Re-issue</button>
                             </form>
+                            <form method="post" action="{{ route('admin.api-keys.destroy', $key) }}" class="inline" data-confirm="Delete the key of {{ $key->name }} ({{ $key->prefix }}…) for good? It can no longer be re-issued. Its maps are kept.">
+                                @csrf
+                                @method('delete')
+                                <button class="danger" type="submit">Delete</button>
+                            </form>
                         @endunless
                     </td>
                 </tr>
@@ -894,7 +899,7 @@
 
                             @unless ($key->isRevoked())
                                 <div class="ak-editor-danger" aria-label="Danger zone for {{ $key->name }}">
-                                    <p class="ak-hint">Generate a new 44-character secret (replaces the old key while keeping all settings), or revoke to stop apps using this key immediately.</p>
+                                    <p class="ak-hint">Generate a new 44-character secret (replaces the old key while keeping all settings), or revoke to stop apps using this key immediately. A revoked key can then be deleted from its row.</p>
                                     <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center">
                                         <form method="post" action="{{ route('admin.api-keys.regenerate', $key) }}" class="inline" data-confirm="Generate a new full API key for {{ $key->name }}? Any app using the old secret must be updated.">
                                             @csrf

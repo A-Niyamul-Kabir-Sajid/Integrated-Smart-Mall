@@ -319,6 +319,21 @@ class ApiKeyController extends Controller
     }
 
     /**
+     * Delete a revoked or expired key for good (an active one is refused).
+     */
+    public function destroy(ApiKey $apiKey): RedirectResponse
+    {
+        try {
+            $this->issuer->delete($apiKey);
+        } catch (InvalidArgumentException $error) {
+            return back()->withErrors(['key' => $error->getMessage()]);
+        }
+
+        return redirect()->route('admin.api-keys.index')
+            ->with('status', "Key “{$apiKey->name}” ({$apiKey->prefix}…) deleted. Its maps are kept.");
+    }
+
+    /**
      * Re-issue a revoked or expired key so the previous API key works again
      * with the same settings. Does not create a new key; the confirmation
      * appears directly below the key's row.

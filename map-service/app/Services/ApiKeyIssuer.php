@@ -275,6 +275,27 @@ class ApiKeyIssuer
     }
 
     /**
+     * Delete a revoked or expired key for good, with its map grants; a key
+     * re-issued from it forgets which key it replaced. Its maps, their malls
+     * and everything on them stay. An active key is refused: revoke it first,
+     * so no app loses its map by one click.
+     *
+     * @throws InvalidArgumentException when the key is still active
+     */
+    public function delete(ApiKey $key): void
+    {
+        if ($key->isActive()) {
+            throw new InvalidArgumentException("“{$key->name}” is still active: revoke it first, then delete it.");
+        }
+
+        DB::transaction(function () use ($key): void {
+            $key->maps()->detach();
+            ApiKey::query()->where('reissued_from_id', $key->id)->update(['reissued_from_id' => null]);
+            $key->delete();
+        });
+    }
+
+    /**
      * The active key matching $plain, or null.
      */
     public function find(string $plain): ?ApiKey
