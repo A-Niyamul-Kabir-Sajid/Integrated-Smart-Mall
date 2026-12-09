@@ -259,3 +259,18 @@ test('a new shop entrance can bring its own shop sign, named after the shop and 
     assert.equal(A.doorShopSign({ x: 0, y: 0, z: 0 }).text, 'Shop');
     assert.equal(A.doorShopSign({ x: 0, y: 0, z: 0 }, { name: 'x'.repeat(80) }).text.length, 60);
 });
+
+test('an edited shop entrance is told which shop signs already hang at its door', () => {
+    const door = { x: 4, y: -2, floor_code: 'G' };
+    const atDoor = A.doorShopSign({ x: 4, y: -2, z: 0 }, { name: 'Fresh Mart', floorCode: 'G', existing: [] });
+    const nearby = { ...A.createAnnotation('shop_sign', { x: 5, y: -1, z: 1 }, { floor_code: 'G', existing: [atDoor] }), text: 'Book Nook' };
+    const farAway = { ...A.createAnnotation('shop_sign', { x: 7, y: -2, z: 1 }, { floor_code: 'G', existing: [atDoor, nearby] }), text: 'Far shop' };
+    const upstairs = A.doorShopSign({ x: 4, y: -2, z: 3.3 }, { name: 'Upstairs', floorCode: 'F1', existing: [atDoor, nearby, farAway] });
+    const advert = A.createAnnotation('advertisement', { x: 4, y: -2, z: 1 }, { floor_code: 'G', existing: [atDoor, nearby, farAway, upstairs] });
+
+    // Within 1.5 m across the floor (1.41 m counts); further away, another floor or an advertisement do not.
+    assert.deepEqual(A.signsAtDoor([atDoor, nearby, farAway, upstairs, advert], door).map((sign) => sign.text), ['Fresh Mart', 'Book Nook']);
+    assert.deepEqual(A.signsAtDoor([atDoor, nearby], door, 0.5).map((sign) => sign.text), ['Fresh Mart']);
+    assert.deepEqual(A.signsAtDoor([], door), []);
+    assert.deepEqual(A.signsAtDoor(undefined, door), []);
+});

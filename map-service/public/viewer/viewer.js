@@ -3329,6 +3329,7 @@ function openPointForm(point, place) {
         primaryLabel.title = 'A shop may have several main doors: a route goes to whichever of its doors is nearest.';
         const [alsoSignLabel, alsoSign] = checkbox('Also create a shop sign', false);
         alsoSignLabel.title = 'Creates an independently editable shop sign above this doorway inheriting the selected shop.';
+        const signAtDoorNote = Object.assign(document.createElement('p'), { className: 'muted' });
         const signLiftInput = numberInput(2.4, { step: '0.1', min: '0.5', max: '5' });
         const signLiftField = field('Sign height above door (m)', signLiftInput);
         const type = document.createElement('select');
@@ -3341,23 +3342,28 @@ function openPointForm(point, place) {
             const isEntrance = kind.value === 'shop_entrance';
             unitField.hidden = !isEntrance;
             primaryLabel.hidden = !isEntrance;
-            alsoSignLabel.hidden = Boolean(point) || !isEntrance;
-            signLiftField.hidden = Boolean(point) || !isEntrance || !alsoSign.checked;
+            alsoSignLabel.hidden = !isEntrance;
+            signLiftField.hidden = !isEntrance || !alsoSign.checked;
+            const signsHere = A.signsAtDoor(state.annotations, { x: state.pending.x, y: state.pending.y, floor_code: state.pending.floorCode });
+            signAtDoorNote.textContent = signsHere.length === 0 ? ''
+                : `A shop sign already hangs at this door: ${signsHere.map((sign) => `“${sign.text}”`).join(', ')}. Ticking the box adds another.`;
+            signAtDoorNote.hidden = !isEntrance || signsHere.length === 0;
             typeField.hidden = kind.value !== 'facility';
-            state.pending.previewSignLift = (!point && isEntrance && alsoSign.checked) ? (Number(signLiftInput.value) || 2.4) : null;
+            state.pending.previewSignLift = (isEntrance && alsoSign.checked) ? (Number(signLiftInput.value) || 2.4) : null;
             showPendingPin();
             name.placeholder = { node: 'e.g. Kiosk by the entrance', shop_entrance: 'e.g. Gadget Hub side door', facility: 'e.g. Washroom near the lift' }[kind.value];
         };
         kind.addEventListener('change', sync);
         alsoSign.addEventListener('change', sync);
         signLiftInput.addEventListener('input', sync);
+        state.pending.afterMove = sync;
         sync();
-        fields.push(field('What is it', kind), field('Name', name), unitField, primaryLabel, alsoSignLabel, signLiftField, typeField, height);
+        fields.push(field('What is it', kind), field('Name', name), unitField, primaryLabel, alsoSignLabel, signAtDoorNote, signLiftField, typeField, height);
         collect = () => {
             const body = { kind: kind.value };
             if (kind.value === 'shop_entrance') {
                 Object.assign(body, { shop_id: shop.value(), is_primary: primary.checked });
-                if (!point && alsoSign.checked) {
+                if (alsoSign.checked) {
                     body._alsoCreateSign = { lift_m: Number(signLiftInput.value) };
                 }
             }
@@ -3383,8 +3389,8 @@ function openPointForm(point, place) {
             closeEditForm();
             await afterSave(saved, Boolean(point));
 
-            // Optional companion shop sign above the doorway (independently editable from the route endpoint)
-            if (alsoSignOpts && !point && body.kind === 'shop_entrance') {
+            // Optional companion shop sign above the doorway, for a new or an edited door (independently editable from the route endpoint)
+            if (alsoSignOpts && body.kind === 'shop_entrance') {
                 const linkedShop = body.shop_id ? state.shops.find((s) => s.shop_id === body.shop_id) : null;
                 const annotation = A.doorShopSign({ x: savedX, y: savedY, z: floorLevel(savedFloor) }, {
                     shop: linkedShop,
@@ -3436,6 +3442,7 @@ function moveEdited(surface) {
     showEditError('');
     setTool(null);
     showPendingPin();
+    pending.afterMove?.();
     setHeading(pending.heading());
 }
 
