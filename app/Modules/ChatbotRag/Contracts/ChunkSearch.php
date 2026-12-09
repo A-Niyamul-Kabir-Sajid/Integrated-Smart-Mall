@@ -13,7 +13,7 @@ interface ChunkSearch
 {
     /**
      * @param  list<string>  $scopes  Access scopes the reader may see
-     * @param  list<list<string>>  $wordGroups  One group per word of the question: the word as typed first, then words that mean the same. Lower case, letters and digits only
+     * @param  list<list<string>>  $wordGroups  One group per term of the question: the term as typed first, then words that mean the same. Lower case, letters and digits; a phrase is its words separated by single spaces and is held only by a chunk where those words stand together
      * @param  list<string>|null  $kinds  Source kinds to search, or null for all
      * @return array<string, float> Chunk id => relevance according to the database, best first: the more of the question's words a chunk holds, the higher
      */

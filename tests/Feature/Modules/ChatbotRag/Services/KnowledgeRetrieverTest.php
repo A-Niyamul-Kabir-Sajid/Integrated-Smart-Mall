@@ -6,6 +6,7 @@ use App\Modules\ChatbotRag\DTOs\RetrievedChunkData;
 use App\Modules\ChatbotRag\Enums\AccessScope;
 use App\Modules\ChatbotRag\Enums\SourceKind;
 use App\Modules\ChatbotRag\Models\KnowledgeChunk;
+use App\Modules\ChatbotRag\Models\WordGroup;
 use App\Modules\ChatbotRag\Services\Knowledge\KnowledgeService;
 use App\Modules\ChatbotRag\Services\Retrieval\KnowledgeRetriever;
 use App\Modules\ChatbotRag\Services\Retrieval\PostgresChunkSearch;
@@ -66,6 +67,53 @@ class KnowledgeRetrieverTest extends TestCase
         $this->knowledge($this->mall, 'Visitor FAQ', self::FAQ);
 
         $this->assertSame('Toilets are on every floor next to Lift A.', $this->retrieve('washroom?')[0]->text);
+    }
+
+    public function test_a_plural_word_finds_the_text_through_its_synonym(): void
+    {
+        $this->knowledge($this->mall, 'Visitor FAQ', "Q: Facilities\nA: Washrooms are on level 2 next to Lift B.");
+
+        $found = $this->retrieve('Where are the restrooms?');
+
+        $this->assertSame('Washrooms are on level 2 next to Lift B.', $found[0]->text);
+        $this->assertSame(1.0, $found[0]->coverage);
+    }
+
+    public function test_a_phrase_in_the_question_finds_text_that_uses_one_word_for_it(): void
+    {
+        $this->knowledge($this->mall, 'Visitor FAQ', "Q: Facilities\nA: Washrooms are on level 2 next to Lift B.");
+
+        $found = $this->retrieve('Where is the rest room?');
+
+        $this->assertSame('Washrooms are on level 2 next to Lift B.', $found[0]->text);
+        $this->assertSame(1.0, $found[0]->coverage);
+    }
+
+    public function test_a_phrase_in_the_text_is_found_by_one_word_with_the_same_meaning(): void
+    {
+        $this->knowledge($this->mall, 'Visitor FAQ', "Q: Facilities\nA: The rest rooms are next to Lift B.");
+
+        $this->assertSame('The rest rooms are next to Lift B.', $this->retrieve('toilet')[0]->text);
+    }
+
+    public function test_the_words_of_a_phrase_count_only_when_they_stand_together(): void
+    {
+        $this->knowledge($this->mall, 'Lounge', 'Please rest in the lounge. Meeting room 2 is upstairs.', kind: 'mall_guide');
+
+        $this->assertSame([], $this->retrieve('toilet'));
+    }
+
+    public function test_a_word_group_of_the_mall_links_its_own_names_in_that_mall_only(): void
+    {
+        $otherMall = Mall::factory()->create();
+        WordGroup::factory()->for($this->mall)->create(['words' => ['sky court', 'food court']]);
+
+        foreach ([$this->mall, $otherMall] as $mall) {
+            $this->knowledge($mall, 'Mall guide', 'Sky Court on level 5 has twelve restaurants.', kind: 'mall_guide');
+        }
+
+        $this->assertSame('Sky Court on level 5 has twelve restaurants.', $this->retrieve('Where is the food court?')[0]->text);
+        $this->assertSame([], $this->retrieve('Where is the food court?', mall: $otherMall));
     }
 
     public function test_a_misspelt_word_still_finds_the_text(): void
@@ -201,6 +249,8 @@ class KnowledgeRetrieverTest extends TestCase
         $this->assertSame([], $search->search($mallId, ['mall_admin'], [['opening']], null, 10));
         $this->assertSame([], $search->search($mallId, ['public'], [['helicopter']], null, 10));
         $this->assertArrayHasKey($chunkId, $search->search($mallId, ['public'], [['film', 'cinema'], ['helicopter']], null, 10), 'A synonym counts as the word.');
+        $this->assertArrayHasKey($chunkId, $search->search($mallId, ['public'], [['movie', 'cinema closing']], null, 10), 'A phrase asks for all of its words.');
+        $this->assertSame([], $search->search($mallId, ['public'], [['cinema hall and']], null, 10), 'A phrase with a word the chunk lacks is not a candidate.');
         $this->assertSame(1, DB::table('pg_indexes')->where('indexname', 'knowledge_chunks_search_vector_index')->count());
         $this->assertSame(1, DB::table('pg_indexes')->where('indexname', 'knowledge_chunks_search_text_trgm_index')->count());
     }

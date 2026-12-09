@@ -3,6 +3,7 @@
 namespace App\Modules\ChatbotRag\Services\Retrieval;
 
 use App\Modules\ChatbotRag\Contracts\ChunkSearch;
+use App\Modules\ChatbotRag\Services\Text\TextAnalyzer;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -30,17 +31,25 @@ class PostgresChunkSearch implements ChunkSearch
 
     private const TS_QUERY = "(to_tsquery('english'::regconfig, ?) || to_tsquery('simple'::regconfig, ?))";
 
-    public function __construct(private RetrievableChunks $chunks) {}
+    public function __construct(private RetrievableChunks $chunks, private TextAnalyzer $analyzer) {}
 
     public function search(string $mallId, array $scopes, array $wordGroups, ?array $kinds, int $limit): array
     {
         $groups = [];
+        $typed = [];
 
         foreach (array_slice($wordGroups, 0, self::MAX_GROUPS) as $group) {
-            $words = array_values(array_filter($group, fn (string $word): bool => preg_match('/^[\p{L}\p{M}\p{N}]+$/u', $word) === 1));
+            $operands = array_values(array_unique(array_filter(array_map($this->operand(...), $group))));
 
-            if ($words !== []) {
-                $groups[] = $words;
+            if ($operands !== []) {
+                $groups[] = $operands;
+            }
+
+            // Only a single word the visitor typed is compared by trigrams, never a synonym or a phrase.
+            $first = (string) ($group[0] ?? '');
+
+            if (mb_strlen($first) >= self::FUZZY_MIN_LENGTH && preg_match('/^[\p{L}\p{M}\p{N}]+$/u', $first) === 1) {
+                $typed[] = $first;
             }
         }
 
@@ -49,7 +58,6 @@ class PostgresChunkSearch implements ChunkSearch
         }
 
         $any = implode(' | ', array_merge(...$groups));
-        $typed = array_values(array_filter(array_map(fn (array $group): string => $group[0], $groups), fn (string $word): bool => mb_strlen($word) >= self::FUZZY_MIN_LENGTH));
 
         $matched = implode(' + ', array_fill(0, count($groups), '(knowledge_chunks.search_vector @@ '.self::TS_QUERY.')::int'));
         $matchedBindings = array_merge(...array_map(fn (array $group): array => [implode(' | ', $group), implode(' | ', $group)], $groups));
@@ -92,5 +100,24 @@ class PostgresChunkSearch implements ChunkSearch
         arsort($found);
 
         return $found;
+    }
+
+    /**
+     * One word or phrase as a tsquery operand, or null when nothing of it can be searched. A phrase
+     * asks for all of its words that carry meaning; whether they stand together is checked when the
+     * candidates are scored, so a loose candidate here never becomes an answer on its own.
+     */
+    private function operand(string $entry): ?string
+    {
+        $words = array_values(array_filter(
+            explode(' ', $entry),
+            fn (string $word): bool => preg_match('/^[\p{L}\p{M}\p{N}]+$/u', $word) === 1 && (! str_contains($entry, ' ') || ! $this->analyzer->isStopWord($word)),
+        ));
+
+        return match (count($words)) {
+            0 => null,
+            1 => $words[0],
+            default => '('.implode(' & ', $words).')',
+        };
     }
 }

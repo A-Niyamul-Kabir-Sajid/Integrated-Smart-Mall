@@ -2,15 +2,64 @@
 
 namespace App\Modules\ChatbotRag\Services\Retrieval;
 
+use App\Modules\ChatbotRag\Services\Text\TextAnalyzer;
+
 /**
  * Says how well a word of a question matches the words of a chunk: exactly, nearly (a spelling
- * mistake in an English word, an inflected Bangla word), or not at all.
+ * mistake in an English word, an inflected Bangla word), or not at all. A phrase ("rest room") only
+ * matches exactly, as its words standing together in the chunk.
  */
 class TermMatcher
 {
     public const EXACT = 1.0;
 
     public const NEAR = 0.8;
+
+    public function __construct(private TextAnalyzer $analyzer = new TextAnalyzer) {}
+
+    /**
+     * The chunk's search text with every word stemmed, padded with a space at each end, so that
+     * holds() can look for a phrase as a run of whole words.
+     */
+    public function stemmedText(string $searchText): string
+    {
+        return ' '.$this->stemmed($searchText).' ';
+    }
+
+    /**
+     * Whether the chunk holds the term exactly: a word by its stem, a phrase as its stemmed words in
+     * a row.
+     *
+     * @param  array<string, mixed>  $chunkTerms  The chunk's stemmed terms as keys
+     * @param  string  $stemmedText  The chunk's text as stemmedText() returns it
+     */
+    public function holds(string $term, array $chunkTerms, string $stemmedText): bool
+    {
+        return str_contains($term, ' ')
+            ? str_contains($stemmedText, ' '.$this->stemmed($term).' ')
+            : isset($chunkTerms[$this->analyzer->stem($term)]);
+    }
+
+    /**
+     * Like match(), for a word or a phrase: a phrase is never matched nearly, since a phrase that is
+     * nearly there ("rest" without "room") means something else.
+     *
+     * @param  array<string, mixed>  $chunkTerms
+     * @param  array<string, mixed>  $chunkWords
+     */
+    public function matchTerm(string $term, array $chunkTerms, array $chunkWords, string $stemmedText): float
+    {
+        if (str_contains($term, ' ')) {
+            return $this->holds($term, $chunkTerms, $stemmedText) ? self::EXACT : 0.0;
+        }
+
+        return $this->match($term, $this->analyzer->stem($term), $chunkTerms, $chunkWords);
+    }
+
+    private function stemmed(string $words): string
+    {
+        return implode(' ', array_map($this->analyzer->stem(...), explode(' ', $words)));
+    }
 
     /**
      * @param  string  $word  The word as the visitor typed it, lower case

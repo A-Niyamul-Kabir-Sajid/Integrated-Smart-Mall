@@ -8,6 +8,7 @@
                     @csrf
                     <button type="submit" class="rounded-lg border border-brand-600 px-4 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50">{{ __('Read mall records again') }}</button>
                 </form>
+                <a href="{{ route('assistant.admin.knowledge.words.index', $mall) }}" class="rounded-lg border border-brand-600 px-4 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50">{{ __('Words that mean the same') }}</a>
                 <a href="{{ route('assistant.admin.knowledge.create', $mall) }}" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">{{ __('Add document') }}</a>
             </div>
         </div>
