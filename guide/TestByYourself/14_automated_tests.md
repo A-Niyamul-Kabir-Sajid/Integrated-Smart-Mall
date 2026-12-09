@@ -16,6 +16,7 @@ Manual checks prove what a person sees. The automatic suite proves the same rule
 
 | Goal | Command |
 |---|---|
+| Windows batch launchers ([manual check](00_prerequisites_and_demo_data.md#start-both-apps-on-windows)) | From PowerShell, run `.\tests\WindowsLaunchers.ps1` |
 | Whole suite, in-memory SQLite (fast) | `php artisan test --compact` |
 | One folder or file | `php artisan test --compact tests/Feature/Modules/ReviewsModeration` |
 | One test | `php artisan test --compact --filter=test_a_wrong_purchase_code_publishes_nothing` |

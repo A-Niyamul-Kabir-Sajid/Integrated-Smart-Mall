@@ -8,7 +8,7 @@ Every account password is `password`. The app runs at <http://127.0.0.1:8000>.
 
 | File | Area | Epic |
 |---|---|---|
-| [00_prerequisites_and_demo_data](00_prerequisites_and_demo_data.md) | Reference: start the app, demo accounts and data, limits, reset | EPIC-00 |
+| [00_prerequisites_and_demo_data](00_prerequisites_and_demo_data.md) | Start both apps on Windows, demo accounts and data, limits, reset | EPIC-00 |
 | [01_smoke_and_platform](01_smoke_and_platform.md) | Health, security headers, language switch | EPIC-00, 01 |
 | [02_accounts_and_sign_in](02_accounts_and_sign_in.md) | Register, sign in, account overview layout, sign out, suspended account | EPIC-02 |
 | [03_password_and_profile](03_password_and_profile.md) | Profile edit, password change, password reset | EPIC-02 |
