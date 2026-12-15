@@ -8,6 +8,8 @@ Status: the map, its navigation graph, QR checkpoints, routes and the embedded m
 
 This module: `Contracts/MapServiceGateway` (maps, package, annotations, `mall()`, `checkpoint()`, `route()`, `embedLink()`; adapter `Adapters/HttpMapServiceGateway`, configuration `services.map_service`, check command `php artisan maps:service-check`) and `Http/Controllers/MallMapController` with the public pages `/malls/{mall}/map` (the embedded map in an iframe from a signed link) and `/malls/{mall}/map/qr/{slug}` (the address printed in QR codes). The embedded map offers **View in AR** on Android phones: the map service's AR directions page (decision D-023) opens in its own tab, lines the phone up at a QR code and draws the route on the floor; the iframe allows `xr-spatial-tracking` for it. Manual checks: [guide 42](../../../guide/TestByYourself/42_map_graph_checkpoints_and_routes.md), [guide 43](../../../guide/TestByYourself/43_mall_map_embed_and_docs.md) and [guide 46](../../../guide/TestByYourself/46_ar_directions.md) (AR directions).
 
+Visitors set where they are with **Set My Location** (ISM-205, decision D-039): they scan a QR location sign on the mall home, map or assistant page; the place the map service names is kept in their session, one per mall, and is the start of directions until they scan again or clear it. It is not live tracking, and the browser never sends coordinates. Manual check: [guide 62](../../../guide/TestByYourself/62_set_my_location.md).
+
 ## Read before implementation
 
 Start with [the reading order](../../00_START_HERE.md) and [task checklist](../../IMPLEMENTATION_CHECKLIST.md).

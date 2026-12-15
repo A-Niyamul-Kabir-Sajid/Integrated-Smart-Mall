@@ -49,3 +49,18 @@ Naming, DTO and event conventions plus the allowed cross-module dependencies are
 - **Authentication and scope.** Any active API key (`Authorization: Bearer ism_...` or `X-Api-Key: ism_...`) is accepted regardless of abilities; missing, unknown, revoked, or expired keys receive `401`. Returns only the caller's own metadata (`prefix`, `name`, `mall_id`, `abilities`, `allowed_origins`, `expires_at`, `map_scope`, `granted_maps_count`, `editable_maps_count`) and never the raw key, hash, or ungranted maps.
 - **Optional `?mall_ref=<slug>`.** Validated as `[a-z0-9][a-z0-9-]*` (422 otherwise). Adds `mall_map` (`mall_ref`, `status`: `ready`, `no_origins`, `draft_only`, `no_published_map`, or `missing_maps_read`; `visitor_ready`; `published_map` when published and granted). Ungranted draft or published maps report `no_published_map` without revealing their existence.
 - **Evidence.** `map-service/tests/Feature/KeyCapabilityApiTest.php`, `tests/Feature/Modules/MallOwnerAdmin/MapServiceConnectionTest.php`, and [guide 55](../guide/TestByYourself/55_mall_map_service_api_key.md).
+
+### Set My Location (ISM-205, D-039)
+
+- **Owner and callers.** MapsNavigation owns the visitor's place (`Services\VisitorLocationService`, session key `maps.visitor_location.<mall id>`) and the visitor endpoints (`Http\Controllers\VisitorLocationController`). Callers: the card `x-my-location` (mall home, map and assistant pages) through `resources/js/location-scanner.js`; MapsNavigation's own map page (`MallMapController`); other modules read it with `VisitorLocationService::current(Mall): ?array` (query, no side effects).
+- **Endpoints** (web routes, session and CSRF, public by decision, `throttle:map-location` 20 a minute per user or IP):
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /malls/{mall}/location` | | `{data: place or null}` |
+| `POST /malls/{mall}/location` | `{code: string ≤ 500}` the scanned text: `…/malls/{mall}/map/qr/{slug}` (http or https) or the slug `[a-z0-9]{1,24}` | 200 `{message, data: place}`; 422 `{message, reason, data: the place still kept}` with `reason` `not_a_location_code`, `other_mall`, `unknown`, `retired`, `no_map` or `floor_hidden`; 503 `reason: unavailable` when the map service cannot answer; 422 `errors.code` for a missing or too long code |
+| `DELETE /malls/{mall}/location` | | `{message, data: null}` |
+
+- **Place.** `{label, text ("<label>, floor <code>"), checkpoint_code, floor_code, start ("checkpoint:<slug>", a route place), set_at (ISO 8601), set_at_label, map_url}`. `current()` returns the stored form `{slug, checkpoint_code, label, floor_code, start, map_id, set_at}`.
+- **Trust and failure.** The slug is resolved with the mall's own key through `MapServiceGateway::checkpoint()`; the answer's `mall_ref` must be the mall's slug and its floor must not be hidden. Nothing else from the browser is used. Every refusal and failure leaves the stored place unchanged. A repeat of the same scan stores the same place with a new time. The session belongs to the browser; there is no table and nothing is shared between visitors or malls.
+- **Evidence.** `tests/Feature/Modules/MapsNavigation/VisitorLocationTest.php`, `tests/js/location-scanner.test.mjs`, [guide 62](../guide/TestByYourself/62_set_my_location.md).
