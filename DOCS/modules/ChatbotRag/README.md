@@ -4,7 +4,7 @@
 
 Customer retrieval, recommendations and authorized assistant integration. Source folder: [app/Modules/ChatbotRag](../../../app/Modules/ChatbotRag/).
 
-Status: implemented for EPIC-13 (decision D-018): knowledge documents and captured mall records, retrieval with one access filter (PostgreSQL full-text search and `pg_trgm`), the visitors' assistant with a Gemini driver and a template fallback, the administrators' assistant, audit and activity, and an evaluation set. Embeddings (`CHUNK_EMBEDDING`) and indoor routes (MapsNavigation) are not built.
+Status: implemented for EPIC-13 (decision D-018): knowledge documents and captured mall records, retrieval with one access filter (PostgreSQL full-text search and `pg_trgm`), the visitors' assistant with a Gemini driver and a template fallback, the administrators' assistant, audit and activity, and an evaluation set. "Near me" questions are answered with measured distances (ISM-206, decision D-040). Embeddings (`CHUNK_EMBEDDING`) are not built.
 
 ## Implementation (EPIC-13, decision D-018)
 
@@ -38,9 +38,13 @@ Customer product replies show a short summary and offer cards with current price
 
 The visitor form disables further question submissions while the current one sends. Each page issues a fresh submission ID. Requests from the same session are serialized while the assistant handles a question, and a submitted ID is saved with the reply so a retry can return to the same conversation without adding another answer.
 
+### Near me questions (ISM-206, decision D-040)
+
+`NearbyIntent` finds location words in a visitor's question ("near me", "nearest", "how far", "আমার কাছে", "নিকটতম") and takes them out. The rest is answered as before. `NearbyPlaces` then collects the places: every listed shop when nothing else was asked, every open facility of the type asked for, or else the shops and facilities the answer already gives directions to. MapsNavigation's `VisitorDistanceService` measures them from the place set with Set My Location, and the five nearest are kept in the message's `meta.nearby` and shown as **Near your location** with a directions link. ChatbotRag holds no map data and calculates no distance, and a model is given only the question without its location words. Figures belong to the moment of the question: an older answer keeps the place and time it was measured with.
+
 ### Contracts used and offered
 
-- Reads `CatalogueLookup` (ProductsCatalogue), `DirectoryLookup`, `DirectoryService`, `FacilityService` and `OpeningStatusService` (MallShopDirectory), `ReviewSummaryLookup` (ReviewsModeration), and `MallDashboardService`, `SourceData`, `ReportMetric` and `MonthlyReportService::draftForMall()` (AnalyticsReports); writes audit entries with `AuditLogger` (SharedPlatform). It never uses another module's `Http` classes, ShopOwnerOperations or MallOwnerAdmin.
+- Reads `CatalogueLookup` (ProductsCatalogue), `DirectoryLookup`, `DirectoryService`, `FacilityService` and `OpeningStatusService` (MallShopDirectory), `ReviewSummaryLookup` (ReviewsModeration), `VisitorDistanceService` (MapsNavigation), and `MallDashboardService`, `SourceData`, `ReportMetric` and `MonthlyReportService::draftForMall()` (AnalyticsReports); writes audit entries with `AuditLogger` (SharedPlatform). It never uses another module's `Http` classes, ShopOwnerOperations or MallOwnerAdmin.
 - Offers `ChatbotRag\Contracts\PublicOfferSource`, implemented by ShopOwnerOperations for public promotions (default: none).
 
 ### Evaluation result (2026-11-17, seeded demonstration mall, PostgreSQL)
@@ -49,9 +53,9 @@ The visitor form disables further question submissions while the current one sen
 
 ### Limits
 
-Lexical retrieval only (no embeddings); Bangla is matched through a fixed word list and Bangla text; the template driver quotes sources in their own language; the automatic tests fake the Gemini API (one manual call with a real key on 2026-11-19 answered in English and Bangla and passed the answer check); directions stop at the shop page or facility finder until EPIC-05; administrators' screens are English only; thresholds, retention and limits are defaults to confirm (D-018).
+Lexical retrieval only (no embeddings); Bangla is matched through a fixed word list and Bangla text; the template driver quotes sources in their own language; the automatic tests fake the Gemini API (one manual call with a real key on 2026-11-19 answered in English and Bangla and passed the answer check); "near me" needs a place set by a QR scan, is read from a fixed word list and is for visitors only; distances are the map's, not checked on site; administrators' screens are English only; thresholds, retention and limits are defaults to confirm (D-018).
 
-Manual checks: [guide 37](../../../guide/TestByYourself/37_assistant_knowledge_and_retrieval.md), [guide 38](../../../guide/TestByYourself/38_customer_assistant.md), [guide 39](../../../guide/TestByYourself/39_admin_assistant_safety_and_evaluation.md).
+Manual checks: [guide 37](../../../guide/TestByYourself/37_assistant_knowledge_and_retrieval.md), [guide 38](../../../guide/TestByYourself/38_customer_assistant.md), [guide 39](../../../guide/TestByYourself/39_admin_assistant_safety_and_evaluation.md), [guide 63](../../../guide/TestByYourself/63_location_aware_assistant.md) (near me).
 
 ## Read before implementation
 

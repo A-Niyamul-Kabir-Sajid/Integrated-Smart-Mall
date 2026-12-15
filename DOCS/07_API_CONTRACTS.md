@@ -64,3 +64,17 @@ Naming, DTO and event conventions plus the allowed cross-module dependencies are
 - **Place.** `{label, text ("<label>, floor <code>"), checkpoint_code, floor_code, start ("checkpoint:<slug>", a route place), set_at (ISO 8601), set_at_label, map_url}`. `current()` returns the stored form `{slug, checkpoint_code, label, floor_code, start, map_id, set_at}`.
 - **Trust and failure.** The slug is resolved with the mall's own key through `MapServiceGateway::checkpoint()`; the answer's `mall_ref` must be the mall's slug and its floor must not be hidden. Nothing else from the browser is used. Every refusal and failure leaves the stored place unchanged. A repeat of the same scan stores the same place with a new time. The session belongs to the browser; there is no table and nothing is shared between visitors or malls.
 - **Evidence.** `tests/Feature/Modules/MapsNavigation/VisitorLocationTest.php`, `tests/js/location-scanner.test.mjs`, [guide 62](../guide/TestByYourself/62_set_my_location.md).
+
+### Walking distances (ISM-206, D-040)
+
+- **Owner and callers.** The map service owns the calculation (`map-service/`, `App\Http\Controllers\Api\DistanceController`, `RoutePlanner::distances()`). Smart Mall's MapsNavigation calls it (`MapServiceGateway::distances`) for `Services\VisitorDistanceService::fromVisitor(Mall, list<place>)`, which ChatbotRag's `NearbyPlaces` uses for "near me" answers.
+- **Endpoints** (key ability `maps:read`, read-only; `GET` and `POST` do the same):
+
+| Method and path | Input | Answer |
+|---|---|---|
+| `GET\|POST /api/v1/malls/{mall}/distances` | `from` one place; `to` 1 to 50 places; `step_free` (default false); `cost` `time` (default) or `distance`; `hidden_floors` floor codes | 200 `{data: {map_id, mall_ref, cost, step_free, from, results, computed_at}}` |
+| `GET\|POST /api/v1/maps/{id}/distances` | the same | the same for one map |
+
+- **Results.** One entry per place: `{place, label, status, message, length_m, seconds, minutes, node_code, floor_code}`. `status` is `ok`, `unreachable` (no open walkway), `closed`, `floor_hidden` or `unknown_place`; the figures are null unless it is `ok`. They are the figures `routes` gives for that one place. One bad place never fails the others; only an unusable `from` is a 422.
+- **`fromVisitor()`** returns `{status, location, results keyed by place, computed_at}` with `status` `ok`, `no_location`, `stale_location` or `unavailable`. The start is always the place kept in the session (D-039), never request input. It sends the floors hidden from visitors, splits more than 50 places into several calls and does not retry a connection failure. An unknown start clears the saved place (`stale_location`); this is its only side effect.
+- **Evidence.** `map-service/tests/Feature/DistanceApiTest.php`, `tests/Feature/Modules/ChatbotRag/Http/NearbyAssistantTest.php`, `tests/Feature/Modules/ChatbotRag/Services/NearbyIntentTest.php`, `tests/js/assistant-nearby.test.mjs`, [guide 63](../guide/TestByYourself/63_location_aware_assistant.md).

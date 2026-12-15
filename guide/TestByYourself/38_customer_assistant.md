@@ -1,7 +1,7 @@
 # 38 Visitors' assistant: answers, product finder, directions and Bangla
 
 **Covers:** EPIC-13 ISM-131 / ISM-132 / ISM-133 (answers grounded in the mall's information, saying so when it does not know, catalogue filters from plain words, links to directions, English and Bangla, the Gemini driver and its no-key fallback), ChatbotRag
-**Automated tests:** `tests/Feature/Modules/ChatbotRag/Http/CustomerAssistantTest.php`, `NavigationHandoffTest.php`, `tests/Feature/Modules/ChatbotRag/Services/AssistantServiceTest.php`, `ProductFinderTest.php`, `AnswerGenerationTest.php` (Gemini driver against a faked API, never the real one)
+**Automated tests:** `tests/Feature/Modules/ChatbotRag/Http/CustomerAssistantTest.php`, `NavigationHandoffTest.php`, `tests/Feature/Modules/ChatbotRag/Services/AssistantServiceTest.php`, `ProductFinderTest.php`, `AnswerGenerationTest.php` (Gemini driver against a faked API, never the real one), `NearbyIntentTest.php` and `tests/Feature/Modules/ChatbotRag/Http/NearbyAssistantTest.php` ("near me" questions, ISM-206)
 **Needs:** nothing else; this file is self-contained
 **Time:** about 30 minutes (plus 10 minutes for the optional Gemini part)
 
@@ -28,7 +28,7 @@ Anyone can ask the mall's assistant about shops, products and prices, facilities
    ```
 
 3. Run `npm.cmd ci` if dependencies have yet to be installed, then `npm.cmd run build`.
-4. Run `$env:ASSISTANT_DRIVER='template'` and `php artisan config:clear` in this checkout. Steps 1 through 10 use the built-in templates.
+4. Run `$env:ASSISTANT_DRIVER='template'` and `php artisan config:clear` in this checkout. Steps 1 through 11 use the built-in templates.
 5. In the same PowerShell window run `php artisan serve --host=127.0.0.1 --port=8000 --no-reload` and keep it running at <http://127.0.0.1:8000>.
 
 Accounts (password `password`), sign in at <http://127.0.0.1:8000/login>:
@@ -191,7 +191,31 @@ Nothing beyond the seed.
 
 **Expect:** the 21st is refused with 429 Too Many Requests; after a minute questions are accepted again.
 
-### 11. Optional: the Gemini driver and its fallback (G)
+### 11. "Near me" before a location is set (G)
+
+These questions need no map service: without a location the assistant measures nothing. Ranking by real walking distance once a QR sign is scanned is checked in guide 63, with the map service running.
+
+1. In a new private window open <http://127.0.0.1:8000/malls/niagara-city-mall/assistant> and ask `Where is the nearest washroom?`.
+
+**Expect:** the usual washroom answer (the facility directory, with its directions links) and above it a **Near your location** section: "Set your location to see which of these places are nearest to you. Scan the QR code on the nearest location sign.", a **Set my location** button and "Once your location is set, I will answer this question again." No distance, no minutes and no **Get directions** appear anywhere: the assistant never guesses how far something is.
+
+2. Press **Set my location** in that section.
+
+**Expect:** the page scrolls to the **Your location** card above the conversation and its scan window **Scan a location sign** opens. Press **Cancel**.
+
+3. Ask `Which shops are nearest?`.
+
+**Expect:** the answer "Set your location first: scan the QR code on the nearest location sign, and I will list the shops nearest to you." with the same **Near your location** prompt. The earlier washroom answer no longer says it will be answered again: only the latest question waits.
+
+4. Ask `What does parking cost?`.
+
+**Expect:** the parking answer of step 2 with **no** Near your location section.
+
+5. Switch to **বাংলা** and ask `আমার কাছে কোন দোকান আছে?`.
+
+**Expect:** "আগে আপনার অবস্থান ঠিক করুন: কাছের অবস্থান-চিহ্নের QR কোড স্ক্যান করুন, তারপর আমি আপনার সবচেয়ে কাছের দোকানগুলো দেখাব।" and the section **আপনার অবস্থানের কাছে**. Switch back to **English**.
+
+### 12. Optional: the Gemini driver and its fallback (G)
 
 Only if you have your own key from Google AI Studio. **Never paste a key into this file, a commit or a screenshot.**
 
@@ -214,7 +238,7 @@ Only if you have your own key from Google AI Studio. **Never paste a key into th
 
 6. With Gemini still enabled, ask `Where can I get a cold drink?`, `Which shops are open now?` and `Where is the nearest ATM?`.
 
-**Expect:** the cold-drink reply uses the same five product cards as in step 3. The open-shop reply gives the number shown and total open. The ATM reply shows the location and directions. The assistant must not omit a returned item or invent a price, location or open shop. Covered by `CustomerAssistantTest.php`.
+**Expect:** the cold-drink reply uses the same five product cards as in step 3. The open-shop reply gives the number shown and total open. The ATM reply shows the location and directions, with the **Near your location** prompt of step 11 because no location is set. The assistant must not omit a returned item or invent a price, location or open shop. Covered by `CustomerAssistantTest.php`.
 
 7. Stop the server, run `$env:GEMINI_API_KEY='not-a-real-key'` in that PowerShell window, and restart the server. Ask `What time does the mall close?` and `Does parking cost BDT 75?`.
 
