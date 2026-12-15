@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\RouteNotPossible;
 use App\Models\ApiKey;
 use App\Models\MallMap;
+use App\Models\User;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
@@ -98,10 +99,28 @@ class EmbedService
     }
 
     /**
+     * A session token for the administrators' directions tester (ISM-204): it
+     * names a signed-in map-service administrator instead of an API key, so it
+     * also reads draft maps. It is only ever written into a page behind the
+     * admin sign-in, and lasts at most two hours.
+     */
+    public function adminToken(User $user, MallMap $map): string
+    {
+        return Crypt::encryptString((string) json_encode([
+            'm' => $map->id,
+            'a' => $user->id,
+            'e' => now()->addMinutes(min(120, (int) config('mapservice.embed_session_minutes', 240)))->getTimestamp(),
+            'hf' => [],
+        ]));
+    }
+
+    /**
      * The key and map of a session token, if it is genuine, unexpired, the key
      * is still active, still granted the map, and the map is still published.
+     * An administrator's token (adminToken) needs the administrator to still
+     * exist, and reads the map whether or not it is published.
      *
-     * @return array{key: ApiKey, map: MallMap, hidden_floors: list<string>}|null
+     * @return array{key: ApiKey|null, map: MallMap, hidden_floors: list<string>, admin?: User}|null
      */
     public function session(?string $token, ?string $mapId = null): ?array
     {
@@ -113,10 +132,19 @@ class EmbedService
         } catch (DecryptException|\JsonException) {
             return null;
         }
-        if (! is_array($payload) || ! isset($payload['m'], $payload['k'], $payload['e']) || Carbon::createFromTimestamp((int) $payload['e'])->isPast()) {
+        if (! is_array($payload) || ! isset($payload['m'], $payload['e']) || Carbon::createFromTimestamp((int) $payload['e'])->isPast()) {
             return null;
         }
         if ($mapId !== null && $mapId !== $payload['m']) {
+            return null;
+        }
+        if (isset($payload['a']) && ! isset($payload['k'])) {
+            $admin = User::query()->find($payload['a']);
+            $map = MallMap::query()->find($payload['m']);
+
+            return $admin === null || $map === null ? null : ['key' => null, 'map' => $map, 'hidden_floors' => [], 'admin' => $admin];
+        }
+        if (! isset($payload['k'])) {
             return null;
         }
 

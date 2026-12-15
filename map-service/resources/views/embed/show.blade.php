@@ -11,7 +11,7 @@
     <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}?v=1">
     <meta name="theme-color" content="#2563eb">
     {{-- The light indoor theme's colour tokens (decision D-027); the visitor map's own look is in embed.css. --}}
-    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=10">
+    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=11">
     <link rel="stylesheet" href="{{ asset('embed/embed.css') }}?v=11">
     <script type="importmap" nonce="{{ $nonce }}">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
@@ -82,6 +82,6 @@
     </div>
 </div>
 <script type="application/json" id="embed-config">@json($config)</script>
-<script src="{{ asset('embed/embed.js') }}?v=16" defer></script>
+<script src="{{ asset('embed/embed.js') }}?v=17" defer></script>
 </body>
 </html>
