@@ -82,6 +82,36 @@ class ConversationPresenter
             'links' => $meta['links'] ?? [],
             'definitions' => $meta['definitions'] ?? [],
             'actions' => $meta['actions'] ?? [],
+            'nearby' => is_array($meta['nearby'] ?? null) ? $this->nearby($meta['nearby'], $mall) : null,
+        ];
+    }
+
+    /**
+     * The "Near your location" section as it was measured when the answer was given (ISM-206). A
+     * measured place links to the map from the place the visitor had set then to that place's
+     * nearest door; nothing is measured again here.
+     *
+     * @param  array<string, mixed>  $nearby
+     * @return array<string, mixed>
+     */
+    private function nearby(array $nearby, Mall $mall): array
+    {
+        $start = is_string($nearby['location']['start'] ?? null) ? $nearby['location']['start'] : null;
+
+        return [
+            'status' => (string) ($nearby['status'] ?? ''),
+            'location' => $nearby['location'] ?? null,
+            'question' => (string) ($nearby['question'] ?? ''),
+            'items' => array_map(fn (array $item): array => [
+                'label' => (string) $item['label'],
+                'detail' => $item['detail'] ?? null,
+                'status' => (string) $item['status'],
+                'lengthM' => $item['length_m'] ?? null,
+                'minutes' => $item['minutes'] ?? null,
+                'directionsUrl' => $item['status'] === 'ok' && $start !== null && is_string($item['place'] ?? null)
+                    ? route('maps.show', ['publicMall' => $mall->slug, 'from' => $start, 'to' => $item['place']])
+                    : null,
+            ], array_values(array_filter($nearby['items'] ?? [], 'is_array'))),
         ];
     }
 

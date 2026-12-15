@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AnnotationController;
 use App\Http\Controllers\Api\CheckpointController;
 use App\Http\Controllers\Api\DisplayController;
+use App\Http\Controllers\Api\DistanceController;
 use App\Http\Controllers\Api\EdgeController;
 use App\Http\Controllers\Api\EmbedLinkController;
 use App\Http\Controllers\Api\FacilityController;
@@ -33,9 +34,11 @@ Route::prefix('v1')->middleware('throttle:api-key')->name('api.')->group(functio
         Route::get('/maps/{mallMap}/annotations/{code}', [AnnotationController::class, 'show'])->name('annotations.show');
         Route::get('/maps/{mallMap}/places', [PlaceController::class, 'places'])->name('maps.places');
         Route::match(['get', 'post'], '/maps/{mallMap}/routes', [RouteController::class, 'forMap'])->name('maps.routes');
+        Route::match(['get', 'post'], '/maps/{mallMap}/distances', [DistanceController::class, 'forMap'])->name('maps.distances');
         Route::get('/maps/{mallMap}/closures', [EdgeController::class, 'closed'])->name('maps.closures');
         Route::get('/malls/{mallRef}', [PlaceController::class, 'mall'])->where('mallRef', '[a-z0-9][a-z0-9-]*')->name('malls.show');
         Route::match(['get', 'post'], '/malls/{mallRef}/routes', [RouteController::class, 'forMall'])->where('mallRef', '[a-z0-9][a-z0-9-]*')->name('malls.routes');
+        Route::match(['get', 'post'], '/malls/{mallRef}/distances', [DistanceController::class, 'forMall'])->where('mallRef', '[a-z0-9][a-z0-9-]*')->name('malls.distances');
         Route::post('/embed-links', [EmbedLinkController::class, 'store'])->name('embed-links.store');
         Route::get('/checkpoints/{slug}', [CheckpointController::class, 'show'])->where('slug', '[a-z0-9]{1,24}')->name('checkpoints.show');
     });

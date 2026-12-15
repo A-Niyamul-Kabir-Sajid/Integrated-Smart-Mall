@@ -73,6 +73,17 @@ class HttpMapServiceGateway implements MapServiceGateway
         ])['data'] ?? [];
     }
 
+    public function distances(string $mallSlug, string $from, array $to, bool $stepFree = false, array $hiddenFloors = []): array
+    {
+        // Asked while a visitor waits for an answer, so a map service that is down is reported at once, not retried.
+        return $this->send('post', '/api/v1/malls/'.rawurlencode($mallSlug).'/distances', array_filter([
+            'from' => $from,
+            'to' => array_values($to),
+            'step_free' => $stepFree,
+            'hidden_floors' => array_values($hiddenFloors),
+        ], fn ($value): bool => $value !== []), retryOnConnectionError: false)['data'] ?? [];
+    }
+
     public function embedLink(string $mallSlug, array $options = []): array
     {
         $mapId = is_string($options['map_id'] ?? null) && trim($options['map_id']) !== '' ? trim($options['map_id']) : null;

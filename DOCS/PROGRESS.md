@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-15: location-aware assistant (ISM-206)
+
+Branch `feature/ISM-206-location-aware-assistant`, on top of ISM-205. A visitor asks the mall's assistant "which shops are nearest?", "nearest toilet" or "a phone charger under 1500 taka near me", in English or Bangla, and the answer gets a **Near your location** section: up to five places with measured metres and minutes from the place they set, each with **Directions**. Decision D-040.
+
+- **Map service.** New `GET|POST /api/v1/malls/{mall}/distances` and `/api/v1/maps/{id}/distances` (`maps:read`): one start, up to 50 places, one search. Each place has its own status, and its figures equal those of the route to it.
+- **Smart Mall app.** `VisitorDistanceService` (MapsNavigation) measures from the visitor's saved place. `NearbyIntent` and `NearbyPlaces` (ChatbotRag) read the question and order the places. No model is asked how far anything is.
+- **When it cannot measure.** No place set: the answer asks for a scan, and asks the question again once a place is set. Place no longer on the map: it is forgotten and the visitor is told. No open walkway: "Currently unreachable". Map service down: the answer comes without distances.
+- **Also fixed.** The time a place was set (ISM-205) was shown in UTC; it is now in the mall's time zone.
+
+Evidence: whole suites, Smart Mall on PHP 8.5: 1,458 passed, 3 skipped; map service: 424 passed. `node --test tests/js/assistant-nearby.test.mjs` 2 passed; `npm run build` passed. Also run end to end over HTTP on scratch SQLite databases with the Blender test package: from G-C01 the shops came back at 19, 20 and 72 m, matching the route API (18.9, 20.2 and 71.5 m); with the lift closed the shops on the other floor were "Currently unreachable"; with the map service stopped the answer came without distances. Bangla was checked by the automatic tests only in that run. Manual guide 63. Not tried on a physical phone, and no distance was compared with a tape measure.
+
 ## 2026-12-15: Set My Location (ISM-205)
 
 Branch `feature/ISM-205-set-my-location`. A visitor presses **Set my location** on the mall home, map or assistant page and scans a QR location sign, with the camera or a photo (jsQR, approved by the user). The Smart Mall app asks the map service where that code hangs and keeps it in the visitor's session for that mall. Decision D-039.

@@ -86,4 +86,5 @@
             }
         });
     </script>
+    @vite('resources/js/assistant-nearby.js')
 </x-layouts.customer>

@@ -103,6 +103,74 @@ class RoutePlanner
         return ['route' => $route, 'graph' => $graph, 'nodes' => $nodes, 'edges' => $edges];
     }
 
+    /**
+     * How far each destination is from one start (ISM-206): the length and
+     * time of the route plan() would give for that one destination, from a
+     * single search. Each destination gets a status of its own: ok,
+     * unreachable (no open route), closed (closed or hidden now),
+     * floor_hidden or unknown_place. An unknown start fails the whole call.
+     *
+     * @param  list<string>  $destinations
+     * @param  'time'|'distance'  $cost
+     * @param  list<string>  $hiddenFloors  floor codes hidden from visitors
+     * @return array<string, mixed>
+     *
+     * @throws RouteNotPossible when the start cannot be used
+     */
+    public function distances(MallMap $map, string $from, array $destinations, bool $stepFree = false, string $cost = 'time', array $hiddenFloors = []): array
+    {
+        $graph = RouteGraph::load($map, $hiddenFloors);
+        $start = $this->places->resolve($map, $graph, $from, 'from', $hiddenFloors);
+
+        $resolved = [];
+        $refused = [];
+        foreach (array_values($destinations) as $index => $destination) {
+            try {
+                $resolved[$index] = $this->places->resolve($map, $graph, $destination, "to.{$index}", $hiddenFloors);
+            } catch (RouteNotPossible $error) {
+                $refused[$index] = $error;
+            }
+        }
+        $found = $graph->distancesFrom($start['node_ids'], array_map(fn (array $target): array => $target['node_ids'], $resolved), $cost, $stepFree);
+
+        $results = [];
+        foreach (array_values($destinations) as $index => $destination) {
+            if (isset($refused[$index])) {
+                $results[] = ['place' => $destination, 'label' => null, 'status' => $refused[$index]->reason, 'message' => $refused[$index]->getMessage(), 'length_m' => null, 'seconds' => null, 'minutes' => null, 'node_code' => null, 'floor_code' => null];
+
+                continue;
+            }
+            $target = $resolved[$index];
+            $route = $found[$index] ?? null;
+            if ($route === null) {
+                $results[] = ['place' => $destination, 'label' => $target['label'], 'status' => 'unreachable', 'message' => "There is no open {$this->kind($stepFree)}route from {$start['label']} to {$target['label']}.", 'length_m' => null, 'seconds' => null, 'minutes' => null, 'node_code' => null, 'floor_code' => null];
+
+                continue;
+            }
+            $results[] = [
+                'place' => $destination,
+                'label' => $target['label'],
+                'status' => 'ok',
+                'message' => null,
+                'length_m' => round($route['length'], 1),
+                'seconds' => round($route['seconds'], 1),
+                'minutes' => max(1, (int) ceil($route['seconds'] / 60)),
+                'node_code' => $graph->nodes[$route['node']]['code'],
+                'floor_code' => $graph->nodes[$route['node']]['floor'],
+            ];
+        }
+
+        return [
+            'map_id' => $map->id,
+            'mall_ref' => $map->mall_ref,
+            'cost' => $cost,
+            'step_free' => $stepFree,
+            'from' => ['place' => $start['place'], 'label' => $start['label'], 'floor_code' => $graph->nodes[$start['node_ids'][0]]['floor'] ?? null],
+            'results' => $results,
+            'computed_at' => now()->toIso8601String(),
+        ];
+    }
+
     private function kind(bool $stepFree): string
     {
         return $stepFree ? 'step-free ' : '';

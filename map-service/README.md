@@ -95,9 +95,10 @@ Every request needs a key: `Authorization: Bearer ism_...` (or `X-Api-Key: ism_.
 |---|---|---|
 | `GET /api/v1/malls/{mall}` | `maps:read` | The mall's published map and its `places` (floors, units, facilities, facility types, QR codes), each with its `kind:value` place |
 | `GET\|POST /api/v1/malls/{mall}/routes` | `maps:read` | A route: `from`, `to` (one place or up to 10 in order), `step_free`, `cost` `time` or `distance`; answers `total`, `floors`, `path`, `legs` and `steps` |
+| `GET\|POST /api/v1/malls/{mall}/distances` | `maps:read` | Walking distances from one place to up to 50 at once (ISM-206): `from`, `to`, `step_free`, `cost`, `hidden_floors`. Each of `results` has its own `status` (`ok`, `unreachable`, `closed`, `floor_hidden`, `unknown_place`) and, when `ok`, `length_m`, `seconds`, `minutes`, `node_code` and `floor_code`, exactly the figures `routes` gives for that one place. Only an unusable `from` is a 422 |
 | `GET /api/v1/checkpoints/{slug}` | `maps:read` | Where a scanned QR code puts the visitor, with `start` for routes and the code's `label` (its name in the mall's published map); 404 unknown, 410 retired, 409 not on the current map |
 | `POST /api/v1/embed-links` | `maps:read` | 201 `{data: {url, expires_at, map_id, mall_ref}}`: a signed link to the embedded map for an iframe; 422 `no_origins` when the key has no allowed sites |
-| `GET /api/v1/maps/{id}/places`, `GET\|POST /api/v1/maps/{id}/routes`, `GET /api/v1/maps/{id}/closures` | `maps:read` | The same for one map by id, and its closed walkways |
+| `GET /api/v1/maps/{id}/places`, `GET\|POST /api/v1/maps/{id}/routes`, `GET\|POST /api/v1/maps/{id}/distances`, `GET /api/v1/maps/{id}/closures` | `maps:read` | The same for one map by id, and its closed walkways |
 | `PATCH /api/v1/maps/{id}/edges` | `graph:write` | Close or reopen a walkway: `from`, `to` (node codes), `status`, `reason`, `both_ways` |
 | `GET /api/v1/maps` | `maps:read` | `{data: [{id, name, floor_codes, stats, annotations_count, package_generated_at, ...}]}` |
 | `GET /api/v1/maps/{id}` | `maps:read` | The whole `map_package.json` (floors, nodes, edges, connectors, checkpoints, shop entrances, facilities), plus `file_urls` (each floor's plan, preview and GLB), `urls_expire_at` and `map` |
@@ -170,7 +171,7 @@ The main app's client is `App\Modules\MapsNavigation\Contracts\MapServiceGateway
 ## Tests
 
 ```powershell
-php artisan test --compact          # API, files, import, admin, graph, QR codes, routes, closures, map editor, embed, AR page, docs and theme
+php artisan test --compact          # API, files, import, admin, graph, QR codes, routes, distances, closures, map editor, embed, AR page, docs and theme
 node --test tests/js/annotations.test.mjs   # 8 tests of the viewer's annotation logic (Node 20+, no packages)
 node --test tests/js/graph-tools.test.mjs   # picking, labels, counts, path snapping and the scene colours of the editor
 node --test tests/js/edit-list.test.mjs     # the Map points and edits lists: All / Recently edited / Previously edited and search

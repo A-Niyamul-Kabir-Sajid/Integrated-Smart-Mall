@@ -16,7 +16,7 @@ Implemented for EPIC-13 (decision D-018); tables, routes, commands, evaluation r
 | `Services/Knowledge` | Parsing, chunking, documents and revisions, capture of mall records |
 | `Services/Retrieval` | `RetrievableChunks` (the one access filter), PostgreSQL and portable search, query expansion, `KnowledgeRetriever` |
 | `Services/Generation` | Template driver, answer check, fallback; the Gemini driver is in `Adapters/` |
-| `Services/Assistant` | Input guard, tool router, tools, conversations, directions, interaction log |
+| `Services/Assistant` | Input guard, tool router, tools, conversations, directions, "near me" questions (`NearbyIntent`, `NearbyPlaces`), interaction log |
 | `Services/Evaluation` | The evaluation cases and runner |
 
-Rules that must hold: every chunk read goes through `RetrievableChunks::query()`; the scope of a conversation comes from the route and the account, never from the message; only `public` passages reach `GeminiAnswerGenerator`; nothing logs the API key, a prompt or an answer.
+Rules that must hold: every chunk read goes through `RetrievableChunks::query()`; the scope of a conversation comes from the route and the account, never from the message; only `public` passages reach `GeminiAnswerGenerator`; nothing logs the API key, a prompt or an answer; distances come only from MapsNavigation's `VisitorDistanceService`, never from a model or this module (D-040).

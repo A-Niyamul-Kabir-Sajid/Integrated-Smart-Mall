@@ -30,6 +30,7 @@ use App\Modules\MallShopDirectory\Enums\FacilityType;
 use App\Modules\MallShopDirectory\Models\Facility;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MallShopDirectory\Services\FacilityService;
+use App\Modules\MapsNavigation\Services\VisitorDistanceService;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
@@ -69,6 +70,8 @@ class AssistantService
         private GeneralInfoTool $general,
         private GeneralAnswerGenerator $generalGenerator,
         private TextAnalyzer $analyzer,
+        private NearbyIntent $nearbyIntent,
+        private NearbyPlaces $nearbyPlaces,
     ) {}
 
     /**
@@ -107,6 +110,26 @@ class AssistantService
 
         // What is searched for: the question without markup and without the masking placeholders.
         $asked = $this->masker->withoutPlaceholders(strip_tags($question));
+
+        // "Near me" is answered from the map, never by a tool or a model: the location words are taken
+        // out, the rest is answered as usual, and the places found are ranked by measured distance.
+        $nearby = $scope === AccessScope::Public ? $this->nearbyIntent->read($asked) : null;
+
+        if ($nearby !== null && $nearby['subject'] === '') {
+            return $this->nearestShops($mall, $question, $language);
+        }
+
+        $reply = $this->answer($mall, $scope, $user, $question, $nearby === null ? $asked : $nearby['question'], $language, $nearby['question'] ?? null);
+
+        return $nearby === null ? $reply : $this->withNearby($reply, $mall, $nearby['question']);
+    }
+
+    /**
+     * @param  string|null  $modelQuestion  What a model is asked instead of the question: the question
+     *                                      without its location words, so no model is asked how far anything is
+     */
+    private function answer(Mall $mall, AccessScope $scope, ?User $user, string $question, string $asked, string $language, ?string $modelQuestion = null): AssistantReplyData
+    {
         $tool = $this->router->route($asked, $scope);
 
         if (! $tool->allowedIn($scope)) {
@@ -155,7 +178,75 @@ class AssistantService
             }
         }
 
-        return $this->compose($mall, $scope, $question, $language, $tool, $result);
+        return $this->compose($mall, $scope, $question, $language, $tool, $result, $modelQuestion);
+    }
+
+    /**
+     * "Which shops are nearest?" with nothing else asked: every listed shop, ranked from the
+     * visitor's saved place. Without a place the reply asks them to set one.
+     */
+    private function nearestShops(Mall $mall, string $question, string $language): AssistantReplyData
+    {
+        $candidates = $this->nearbyPlaces->candidates($mall, [], null, true);
+        $section = $candidates === [] ? null : $this->nearbyPlaces->rank($mall, $candidates, $question);
+
+        $text = match ($section['status'] ?? null) {
+            null => __('No shops are listed in this mall yet.', [], $language),
+            VisitorDistanceService::NO_LOCATION => __('Set your location first: scan the QR code on the nearest location sign, and I will list the shops nearest to you.', [], $language),
+            VisitorDistanceService::STALE_LOCATION => __('Your saved location is no longer on the map. Scan a QR code again to set it, and I will list the shops nearest to you.', [], $language),
+            VisitorDistanceService::UNAVAILABLE => __('I cannot measure walking distances right now because the map is not answering. Please ask again in a moment.', [], $language),
+            default => __('Here are the shops nearest to you, measured along the mall\'s walkways.', [], $language),
+        };
+        $outcome = in_array($section['status'] ?? null, [VisitorDistanceService::OK], true) ? AnswerOutcome::Answered : AnswerOutcome::NoAnswer;
+
+        return new AssistantReplyData(
+            question: $question,
+            text: $text,
+            outcome: $outcome,
+            tool: AssistantTool::NearbyPlaces,
+            language: $language,
+            driver: GeneratedAnswerData::TEMPLATE,
+            meta: array_filter([
+                'tool' => AssistantTool::NearbyPlaces->value,
+                'outcome' => $outcome->value,
+                'language' => $language,
+                'driver' => GeneratedAnswerData::TEMPLATE,
+                'nearby' => $section,
+            ], fn (mixed $value): bool => $value !== null && $value !== []),
+        );
+    }
+
+    /**
+     * Adds the "Near your location" section to an answer: the places it found, ranked by measured
+     * walking distance. The answer's own text is left exactly as written.
+     */
+    private function withNearby(AssistantReplyData $reply, Mall $mall, string $asked): AssistantReplyData
+    {
+        if (! in_array($reply->tool, [AssistantTool::ProductSearch, AssistantTool::FacilityLookup, AssistantTool::KnowledgeSearch, AssistantTool::OpenShops], true)) {
+            return $reply;
+        }
+
+        $facilityType = $reply->tool === AssistantTool::FacilityLookup ? $this->facilities->typeIn($asked) : null;
+        $candidates = $this->nearbyPlaces->candidates($mall, $reply->meta['handoffs'] ?? [], $facilityType, false);
+
+        if ($candidates === []) {
+            return $reply;
+        }
+
+        return new AssistantReplyData(
+            question: $reply->question,
+            text: $reply->text,
+            outcome: $reply->outcome,
+            tool: $reply->tool,
+            language: $reply->language,
+            driver: $reply->driver,
+            modelLabel: $reply->modelLabel,
+            fallbackReason: $reply->fallbackReason,
+            refusalReason: $reply->refusalReason,
+            citations: $reply->citations,
+            recommendations: $reply->recommendations,
+            meta: [...$reply->meta, 'nearby' => $this->nearbyPlaces->rank($mall, $candidates, $reply->question)],
+        );
     }
 
     private function run(AssistantTool $tool, Mall $mall, AccessScope $scope, ?User $user, string $question, string $language): ToolResultData
@@ -191,7 +282,7 @@ class AssistantService
         };
     }
 
-    private function compose(Mall $mall, AccessScope $scope, string $question, string $language, AssistantTool $tool, ToolResultData $result): AssistantReplyData
+    private function compose(Mall $mall, AccessScope $scope, string $question, string $language, AssistantTool $tool, ToolResultData $result, ?string $modelQuestion = null): AssistantReplyData
     {
         $outcome = $result->outcome;
         $answer = null;
@@ -205,7 +296,7 @@ class AssistantService
         } else {
             $sources = $this->readableBy($scope, $result->sources);
             $answer = $this->generatorFor($scope)->generate(new GenerationRequestData(
-                question: $question,
+                question: $modelQuestion ?? $question,
                 language: $language,
                 mallName: $mall->name,
                 sources: $sources,

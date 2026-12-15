@@ -23,6 +23,7 @@
     <a href="#endpoints">Endpoints</a>
     <a href="#places">Places</a>
     <a href="#routes">Routes</a>
+    <a href="#distances">Distances</a>
     <a href="#checkpoints">QR checkpoints</a>
     <a href="#embed">Embedded map</a>
     <a href="#messages">Embed messages</a>
@@ -61,6 +62,7 @@
         <tr><td><span class="method">GET</span><code>/key</code></td><td>any active key</td><td>The calling key's own metadata (<code>prefix</code>, <code>name</code>, <code>mall_id</code>, <code>abilities</code>, <code>allowed_origins</code>, <code>expires_at</code>, map scope and editable-map count); with <code>?mall_ref=&lt;slug&gt;</code>, visitor-map readiness for maps this key may access</td></tr>
         <tr><td><span class="method">GET</span><code>/malls/{mall}</code></td><td><code>maps:read</code></td><td>The mall's published map (<code>id</code>, <code>name</code>, <code>floor_codes</code>, <code>stats</code>) and its <code>places</code>: floors, units, facilities, facility types, end points, QR codes</td></tr>
         <tr><td><span class="method">GET POST</span><code>/malls/{mall}/routes</code></td><td><code>maps:read</code></td><td>A <a href="#routes">route</a> on the mall's published map</td></tr>
+        <tr><td><span class="method">GET POST</span><code>/malls/{mall}/distances</code></td><td><code>maps:read</code></td><td>Walking <a href="#distances">distances</a> from one place to up to 50 places at once</td></tr>
         <tr><td><span class="method">GET</span><code>/checkpoints/{slug}</code></td><td><code>maps:read</code></td><td>Where a scanned <a href="#checkpoints">QR code</a> puts the visitor</td></tr>
         <tr><td><span class="method">POST</span><code>/embed-links</code></td><td><code>maps:read</code></td><td>A signed link for the <a href="#embed">embedded map</a> (201); accepts optional <code>hidden_floors</code> (floor codes hidden from visitors in 2D, 3D, routes and AR)</td></tr>
         <tr><td><span class="method">POST</span><code>/viewer-links</code></td><td>mall-bound write/sync key</td><td>A short-lived signed link that opens the 3D ISM Map Viewer (<code>/viewer/index.html?map=&lt;id&gt;</code>) scoped strictly to one map this mall may configure (201)</td></tr>
@@ -68,6 +70,7 @@
         <tr><td><span class="method">GET</span><code>/maps/{id}</code></td><td><code>maps:read</code></td><td>The whole map package with signed file links (<code>file_urls</code>, valid {{ $fileMinutes }} minutes)</td></tr>
         <tr><td><span class="method">GET</span><code>/maps/{id}/places</code></td><td><code>maps:read</code></td><td>The <a href="#places">places</a> of one map</td></tr>
         <tr><td><span class="method">GET POST</span><code>/maps/{id}/routes</code></td><td><code>maps:read</code></td><td>A route on one map</td></tr>
+        <tr><td><span class="method">GET POST</span><code>/maps/{id}/distances</code></td><td><code>maps:read</code></td><td>Distances on one map</td></tr>
         <tr><td><span class="method">GET</span><code>/maps/{id}/closures</code></td><td><code>maps:read</code></td><td>Walkways closed now</td></tr>
         <tr><td><span class="method">PATCH</span><code>/maps/{id}/edges</code></td><td><code>graph:write</code></td><td>Close or reopen a walkway (<a href="#closures">closures</a>)</td></tr>
         <tr><td><span class="method">GET</span><code>/maps/{id}/annotations</code></td><td><code>maps:read</code></td><td>Shop signs and advertisements placed in 3D, each with <code>node_code</code>, the node of its floor it is tied to (route to it with <code>node:&lt;code&gt;</code>), and <code>hidden</code>, <code>schedule</code>, <code>when_closed</code> and <code>availability</code> (what visitors see now); filters <code>floor</code>, <code>unit_code</code>, <code>kind</code>; only what visitors see now unless <code>all=1</code></td></tr>
@@ -133,6 +136,30 @@
   ]
 }}</code></pre>
 <p>Step types: <code>start</code>, <code>walk</code> (a new walk step begins at each turn of 30 degrees or more), <code>connector</code> (lift, escalator or stairs), <code>stop</code> (an intermediate destination) and <code>arrive</code>.</p>
+
+<h2 id="distances">Distances</h2>
+<p>How far several places are from one start, for example to sort shops by how near they are to a visitor who scanned a QR code. Each figure is exactly the <code>total</code> a <a href="#routes">route</a> to that one place would give, with the same rules: open walkways only, escalator directions, <code>step_free</code>, <code>cost</code> and the nearest door of a shop. Parameters (query string or JSON body):</p>
+<ul>
+    <li><code>from</code> (required): a place. An unknown or hidden start answers 422 like a route.</li>
+    <li><code>to</code> (required): a list of 1 to 50 places, each answered on its own.</li>
+    <li><code>step_free</code>, <code>cost</code>: as for routes.</li>
+    <li><code>hidden_floors</code>: floor codes the visitor cannot see; places there answer <code>floor_hidden</code> and no route passes through them, as in the embedded map.</li>
+</ul>
+<p>Each result has a <code>status</code>: <code>ok</code> (with <code>length_m</code>, <code>seconds</code>, <code>minutes</code>, the door reached as <code>node_code</code> and its <code>floor_code</code>), <code>unreachable</code> (no open route, for example step-free with the lift closed), <code>closed</code> (closed or hidden now), <code>floor_hidden</code> or <code>unknown_place</code>. Results come in the order asked. Nothing is stored.</p>
+<pre><code>POST {{ $base }}/malls/kuet-city-mall/distances
+{"from": "checkpoint:k3j9x2m1q8wa", "to": ["unit:1-205", "shop:shop-gadget-hub", "unit:G-999"], "step_free": true}
+
+200
+{"data": {
+  "map_id": "1ea35cd9-...", "mall_ref": "kuet-city-mall", "cost": "time", "step_free": true,
+  "from": {"place": "checkpoint:k3j9x2m1q8wa", "label": "Main entrance", "floor_code": "G"},
+  "results": [
+    {"place": "unit:1-205", "label": "Shop 1-205", "status": "ok", "message": null, "length_m": 37.0, "seconds": 61.7, "minutes": 2, "node_code": "E-1-205", "floor_code": "1"},
+    {"place": "shop:shop-gadget-hub", "label": null, "status": "closed", "message": "Gadget Hub is closed or hidden now.", "length_m": null, ...},
+    {"place": "unit:G-999", "label": null, "status": "unknown_place", "message": "...", "length_m": null, ...}
+  ],
+  "computed_at": "2026-12-15T10:00:00+06:00"
+}}</code></pre>
 
 <h2 id="checkpoints">QR checkpoints</h2>
 <p>Each QR code printed in the mall holds only an address of the Smart Mall app with a random slug, for example <code>http://127.0.0.1:8000/malls/kuet-city-mall/map/qr/k3j9x2m1q8wa</code>. The slug stays the same when a new map version is published. Your app resolves it:</p>

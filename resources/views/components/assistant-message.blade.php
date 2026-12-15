@@ -10,6 +10,48 @@
         </div>
     @else
         <article class="max-w-[92%] space-y-3 rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-4 py-3" aria-label="{{ __('Answer from the assistant') }}">
+            @if ($nearby = $message['nearby'] ?? null)
+                <section class="space-y-2" aria-label="{{ __('Near your location') }}" data-nearby="{{ $nearby['status'] }}" @if ($latest && in_array($nearby['status'], ['no_location', 'stale_location'], true)) data-nearby-reask="{{ $nearby['question'] }}" @endif>
+                    <h2 class="text-sm font-semibold text-slate-900">{{ __('Near your location') }}</h2>
+                    @if (in_array($nearby['status'], ['no_location', 'stale_location'], true))
+                        <p class="text-sm text-slate-700">{{ $nearby['status'] === 'no_location' ? __('Set your location to see which of these places are nearest to you. Scan the QR code on the nearest location sign.') : __('Your saved location is no longer on the map. Scan a QR code again to set it.') }}</p>
+                        <button type="button" class="rounded-lg border border-brand-600 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-50" data-nearby-set-location>{{ __('Set my location') }}</button>
+                        @if ($latest)
+                            <p class="text-xs text-slate-500">{{ __('Once your location is set, I will answer this question again.') }}</p>
+                        @endif
+                    @else
+                        @if ($nearby['location'])
+                            <p class="text-xs text-slate-500">{{ __('Walking distances from :place, set at :time.', ['place' => $nearby['location']['text'], 'time' => $nearby['location']['set_at_label']]) }}</p>
+                        @endif
+                        @if ($nearby['status'] === 'unavailable')
+                            <p class="text-sm text-slate-700" role="note">{{ __('Distances are unavailable right now because the map is not answering.') }}</p>
+                        @endif
+                        <ol class="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                            @foreach ($nearby['items'] as $item)
+                                <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm" data-nearby-item="{{ $item['status'] }}">
+                                    <span class="min-w-0">
+                                        <span class="font-medium text-slate-900">{{ $item['label'] }}</span>
+                                        @if ($item['detail']) <span class="text-slate-600">· {{ $item['detail'] }}</span>@endif
+                                        <span class="block text-xs @if ($item['status'] === 'ok') text-slate-700 @else text-slate-500 @endif">
+                                            @if ($item['status'] === 'ok')
+                                                {{ __(':metres m · about :minutes min walk', ['metres' => number_format((float) $item['lengthM']), 'minutes' => $item['minutes']]) }}
+                                            @elseif ($item['status'] === 'unreachable')
+                                                {{ __('Currently unreachable') }}
+                                            @else
+                                                {{ __('Distance unavailable') }}
+                                            @endif
+                                        </span>
+                                    </span>
+                                    @if ($item['directionsUrl'])
+                                        <a href="{{ $item['directionsUrl'] }}" class="inline-flex items-center gap-1 rounded-lg border border-brand-600 px-2.5 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50"><x-icon name="pin" class="size-3.5" />{{ __('Get directions') }}</a>
+                                    @endif
+                                </li>
+                            @endforeach
+                        </ol>
+                    @endif
+                </section>
+            @endif
+
             <p class="whitespace-pre-line break-words text-slate-900">{{ $message['text'] }}</p>
 
             @if ($message['outcome'] === 'low_confidence')
