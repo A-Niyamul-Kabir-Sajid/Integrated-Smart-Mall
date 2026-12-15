@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property string $name the mall or app the key was given to (the "mall name")
  * @property string|null $mall_id the stable id of the Smart Mall app mall the key serves (ISM-197); shops:sync needs it
+ * @property string|null $mall_ref the slug of that mall, learned when the Smart Mall app checks the key; maps given to the key without a mall are linked to it (D-041)
  * @property string $prefix
  * @property string $key_hash
  * @property string|null $key_encrypted

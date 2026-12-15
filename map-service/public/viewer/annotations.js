@@ -197,6 +197,20 @@ export function doorShopSign(position, { shop = null, name = '', unitCode = null
     };
 }
 
+/**
+ * Shop signs already hanging at a door: shop signs on its floor standing within radiusM across the floor.
+ * The shop entrance form names them next to "Also create a shop sign", so a second sign is not added by mistake.
+ *
+ * @param {object[]} annotations the map's signs and advertisements
+ * @param {{x:number, y:number, floor_code?:string|null}} door the door's place in the mall frame
+ * @param {number} radiusM how far from the door a sign still counts, in metres
+ */
+export function signsAtDoor(annotations, door, radiusM = 1.5) {
+    return (annotations ?? []).filter((annotation) => annotation?.kind === 'shop_sign'
+        && (annotation.floor_code ?? null) === (door.floor_code ?? null)
+        && Math.hypot(Number(annotation.position?.x) - door.x, Number(annotation.position?.y) - door.y) <= radiusM);
+}
+
 /** Problems with one annotation; an empty list means it is valid. */
 export function validateAnnotation(annotation) {
     const errors = [];

@@ -5,18 +5,22 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ApiKey;
 use App\Models\MallMap;
+use App\Services\MapPublisher;
 use App\Services\ViewerSessionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * GET /api/v1/key: read-only capability and identity check for the calling API
- * key. Returns only the caller's own metadata (never the raw key or hash, and
+ * GET /api/v1/key: capability and identity check for the calling API key.
+ * Returns only the caller's own metadata (never the raw key or hash, and
  * never ungranted maps), plus optional readiness for one mall slug (?mall_ref=).
+ * With a slug, the key remembers it as its mall's and the maps given to the
+ * key without a mall are linked to that mall first (D-041); nothing else
+ * changes.
  */
 class KeyController extends Controller
 {
-    public function __construct(private ViewerSessionService $viewer) {}
+    public function __construct(private ViewerSessionService $viewer, private MapPublisher $publisher) {}
 
     public function show(Request $request): JsonResponse
     {
@@ -26,9 +30,10 @@ class KeyController extends Controller
 
         /** @var ApiKey $key */
         $key = $request->attributes->get('api_key');
+        $mallRef = $validated['mall_ref'] ?? null;
+        $linkedMaps = is_string($mallRef) && $mallRef !== '' ? $this->publisher->learnMallOfKey($key, $mallRef) : [];
         $reachesEveryMap = $key->reachesEveryMap();
         $grantedIds = $reachesEveryMap ? [] : $key->grantedMapIds();
-        $mallRef = $validated['mall_ref'] ?? null;
 
         $editableMapsCount = $key->mall_id === null ? 0 : MallMap::query()
             ->where('shop_editor_mall_id', $key->mall_id)
@@ -78,6 +83,8 @@ class KeyController extends Controller
             'prefix' => $key->prefix,
             'name' => $key->name,
             'mall_id' => $key->mall_id,
+            'mall_ref' => $key->mall_ref,
+            'linked_maps' => $linkedMaps,
             'abilities' => array_values($key->abilities),
             'allowed_origins' => $key->origins(),
             'expires_at' => $key->expires_at?->toIso8601String(),

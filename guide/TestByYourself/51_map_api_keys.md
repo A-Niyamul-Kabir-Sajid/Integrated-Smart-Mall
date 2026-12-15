@@ -1,7 +1,7 @@
 # 51 Map service: API keys for chosen maps
 
 **Covers:** EPIC-15, Jira ISM-194, the separate app `map-service/` (decision D-030)
-**Automated tests:** `map-service/tests/Feature/ApiKeyGrantTest.php` (a key reads only its maps on every API address, writing keys cannot touch other maps, one key with several maps and several keys sharing one map, keys from before grants, a new map version given to the mall's keys, an open embedded map ending when its map is taken away, creating with maps and a mall name, redesigned Create a key sections, all supported abilities rendered with plain-language descriptions, mall ID required for mall-scoped sync abilities and full validation recovery restoring entered values and selections, one-time Copy API key disclosure, single Edit button per collapsed row with atomic inline editor, mall ID persistence and validation against final abilities without cross-row leakage, legacy "all maps" retention on rename, expiry preservation, accurate `Key prefix` copy labeling without ellipsis, revoke inside expanded panel and re-issue in place, fixed top flash toast popup, the mall names on the Maps page, the `--map` command option, guests refused), `map-service/tests/js/api-keys-form.test.mjs` (headless browser checks at 1360 px and 390 px: top-row layout, map search preserving checked maps and empty state, live mall ID requirement badge preserving entered UUID, full-key and key-prefix click/icon/keyboard copy with `"Select and copy manually"` failure fallback, single Edit toggle, Cancel restoring saved values and focus, legacy all-maps scope toggle, re-issued row pairing, and fixed top flash toast popup while scrolled), `map-service/tests/Feature/AdminTest.php`, `map-service/tests/Feature/EmbedTest.php`
+**Automated tests:** `map-service/tests/Feature/ApiKeyGrantTest.php` (a key reads only its maps on every API address, writing keys cannot touch other maps, one key with several maps and several keys sharing one map, keys from before grants, a new map version given to the mall's keys, an open embedded map ending when its map is taken away, creating with maps and a mall name, redesigned Create a key sections, all supported abilities rendered with plain-language descriptions, mall ID required for mall-scoped sync abilities and full validation recovery restoring entered values and selections, one-time Copy API key disclosure, single Edit button per collapsed row with atomic inline editor, mall ID persistence and validation against final abilities without cross-row leakage, legacy "all maps" retention on rename, expiry preservation, accurate `Key prefix` copy labeling without ellipsis, revoke inside expanded panel and re-issue in place, deleting only a revoked or expired key (grants removed, maps kept), fixed top flash toast popup, the mall names on the Maps page, the `--map` command option, guests refused), `map-service/tests/js/api-keys-form.test.mjs` (headless browser checks at 1360 px and 390 px: top-row layout, map search preserving checked maps and empty state, live mall ID requirement badge preserving entered UUID, full-key and key-prefix click/icon/keyboard copy with `"Select and copy manually"` failure fallback, single Edit toggle, Cancel restoring saved values and focus, legacy all-maps scope toggle, re-issued row pairing, and fixed top flash toast popup while scrolled), `map-service/tests/Feature/AdminTest.php`, `map-service/tests/Feature/EmbedTest.php`
 **Needs:** nothing else; this file is self-contained
 **Time:** about 25 minutes
 
@@ -127,6 +127,14 @@ try { Invoke-RestMethod "$api/malls/south-mall" -Headers $h } catch { $_.Excepti
 
 **Expect:** no new key row is created and no **Your new key** card appears at the top of the page. Directly below the **North Mall** row in **Keys**, a confirmation message reads "Key “North Mall” re-issued. The previous API key (`ism_…`) is active again with the same maps, abilities and sites." The same row returns to **active** with both maps, `maps:read` and `graph:write`, and the previous key (`$north`) works again on both maps. Typing another mall's name in **Search keys** hides the row, its inline confirmation message, and its editor row together.
 
+### 6. Delete a revoked key
+
+1. On <http://127.0.0.1:8100/admin/api-keys>, look at the **North Kiosk** row (active). **Expect:** it offers **Edit** only, no **Delete**: an active key cannot be deleted.
+2. Click **Edit** on **North Kiosk**, click **Revoke** in the danger section and confirm. **Expect:** the row shows **revoked** and offers **Edit**, **Re-issue** and a red **Delete**.
+3. Click **Delete**. **Expect:** a confirmation "Delete the key of North Kiosk (`ism_…`…) for good? It can no longer be re-issued. Its maps are kept." Click **Cancel**: the row is still there. Click **Delete** again and confirm.
+
+**Expect:** the notice "Key “North Kiosk” (`ism_…`…) deleted. Its maps are kept." pops up at the top; the row is gone from **Keys**; on <http://127.0.0.1:8100/admin/maps> "North mall map" still exists and its numbered list no longer names **North Kiosk**. The deleted key answers 401 on `Invoke-RestMethod "$api/maps" -Headers @{ Authorization = "Bearer <kiosk key>" }`.
+
 ## Things that must be refused
 
 | Account | Try | Expect |
@@ -138,6 +146,8 @@ try { Invoke-RestMethod "$api/malls/south-mall" -Headers $h } catch { $_.Excepti
 | admin | Rename a key to an empty name | refused; the name stays |
 | signed out | <http://127.0.0.1:8100/admin/api-keys> | sent to the sign-in page |
 | signed out | `POST http://127.0.0.1:8100/admin/api-keys/<id>/copy` (`Accept: application/json`) | 401 Unauthorized |
+| admin | `DELETE http://127.0.0.1:8100/admin/api-keys/<id of North Mall>` while it is active (for example from the browser console with the page's CSRF token) | "“North Mall” is still active: revoke it first, then delete it."; the key keeps working |
+| signed out | `DELETE http://127.0.0.1:8100/admin/api-keys/<id>` | sent to the sign-in page; nothing deleted |
 
 ## If something looks wrong
 

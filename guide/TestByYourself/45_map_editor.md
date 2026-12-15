@@ -95,6 +95,15 @@ As the signed-in map administrator, open <http://127.0.0.1:8100/admin/maps> and 
 **Expect:** "Path <second key> merged into <first key>: … m with 4 corners."; one path left.
 
 4. Open **Edit** on it, untick **Step-free**, **Save path**. **Expect:** "not step-free" in its row.
+5. A point made before its path. **Add a point**: What is it `Node`, Name `Late join`, Floor `G`, x `44`, y `26`, **Add point**.
+
+**Expect:** "It is not joined to a walkway yet: draw a path to it." and the row says **not connected** (the merged path ends at 46, 19, more than 6 m away). Now **Add a path** on floor G with corners `46, 19` and `46, 24`. **Expect:** the path is added, and the `Late join` row now says **on the map** 2.8 m from the walkway, without editing the point. (Before 2026-12-09 it stayed "not connected".) Open the Smart Mall app's map at <http://127.0.0.1:8000/malls/niagara-city-mall/map>, search `Late join` and **Show route**: the route ends at it.
+
+6. A point that a path joins to the walkways keeps no extra link of its own. **Add a point**: Node, Name `Path reached`, Floor `G`, x `20`, y `14`. **Expect:** **on the map** about 2.9 m from the walkway. Now **Add a path** with corners `21, 16` (the `Kiosk` point) and `20, 14`.
+
+**Expect:** `Kiosk` (made earlier) still says **on the map** 4.9 m from the walkway, and `Path reached` now says **on the map** "joined by a path" with no distance. In the 3D editor (**Open 3D editor** on Test mall) its short link line to the corridor is gone, and the new path runs from `Kiosk` to it. A route to `Path reached` in the Smart Mall app goes through `Kiosk`. Delete that path (**Delete** in its row) and confirm: `Path reached` says **on the map** about 2.9 m from the walkway again, and a route still reaches it.
+
+Refused: a path that joins only two points to each other never leaves both without a link to the corridor (the earlier one keeps its own), and a point more than 6 m from every walkway stays **not connected**. Automatic coverage: `map-service/tests/Feature/MapEditTest.php` (`test_a_point_made_before_a_path_joins_that_path_when_it_is_drawn`, `test_a_point_that_a_path_reaches_loses_its_own_link_to_another_walkway`, `test_a_path_between_two_points_only_keeps_them_joined_to_the_walkways`, `test_a_graph_change_on_a_points_link_still_applies_after_a_rebuild`).
 
 ### 4. The navigation graph
 
@@ -149,7 +158,11 @@ As the signed-in map administrator, open <http://127.0.0.1:8100/admin/maps> and 
 
 **Expect:** the new key is shown, and a shop sign reading "Sign check door" hangs over the door 3 m above the floor. It is listed under "Signs and advertisements", and the save status ends in "Saved". Reload the page: the door and the sign are both still there.
 
-20. Click the sign and raise it in the **Selected** panel; wait for "Saved". **Expect:** the sign moves up; the door's green pin and its key stay where they were, and a route to the door is unchanged. Then open **Edit** on `Sign check door` in **Points**: the form has **no** "Also create a shop sign" box (only a new entrance can add one). **Cancel**.
+20. Click the sign and raise it in the **Selected** panel; wait for "Saved". **Expect:** the sign moves up; the door's green pin and its key stay where they were, and a route to the door is unchanged. Then open **Edit** on `Sign check door` in **Points**. **Expect:** the form has the **Also create a shop sign** box, unticked, and under it the grey note "A shop sign already hangs at this door: “Sign check door”. Ticking the box adds another." **Cancel**: nothing changes and no second sign appears.
+
+   Now add a sign to a door that was saved without one. Click **＋ Point**, click the corridor floor a few metres from `Sign check door`, choose **Shop entrance**, Name `Later sign door`, leave **Also create a shop sign** unticked and click **Save point**. **Expect:** the door is saved and no sign appears. In **Points** click **Edit** on `Later sign door`. **Expect:** the **Also create a shop sign** box, unticked, and **no** grey note (no sign hangs there yet). Choose **Node (a place to go)**: the box goes; choose **Shop entrance** again: it comes back. Tick it, type `2.8` in **Sign height above door (m)** (a green board floats over the pin at that height) and click **Save changes**. **Expect:** the door keeps its key and place, a shop sign reading "Later sign door" hangs over it 2.8 m above the floor, it is listed under "Signs and advertisements", and the save status ends in "Saved". Reload the page: the door and the new sign are both there. Open **Edit** on `Later sign door` again. **Expect:** the grey note now names “Later sign door”. **Cancel**.
+
+   Refused: saving the edit with the box **unticked** never adds a sign, and a door edited into a **Node** or **Facility** never gets one, even if the box was ticked before the kind was changed.
 
 21. In **Points**, click **Edit** on the QR code `G-C11` from step 9, then **Move (click a wall)**, click another wall face a few metres along the corridor, and **Save changes**.
 

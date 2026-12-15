@@ -15,11 +15,14 @@ use InvalidArgumentException;
  * once and can never be shown again. Changing a key's mall name, mall id,
  * maps, abilities, expiry or origins keeps the same key (ISM-194, D-030).
  * A key with shops:sync must name the Smart Mall app mall it serves by its
- * stable id (ISM-197).
+ * stable id (ISM-197). A key whose mall slug is known links the maps it is
+ * given without a mall to that mall (D-041).
  */
 class ApiKeyIssuer
 {
     public const NAME_MAX = 80;
+
+    public function __construct(private MapPublisher $publisher) {}
 
     /**
      * @param  list<string>  $abilities
@@ -50,6 +53,7 @@ class ApiKeyIssuer
                 'expires_at' => $expiresAt,
             ]);
             $key->maps()->attach($mapIds);
+            $this->publisher->linkMapsOfKey($key);
 
             return [$key, $plain];
         });
@@ -157,6 +161,7 @@ class ApiKeyIssuer
             if ($cleanMapIds !== null) {
                 $key->maps()->sync($cleanMapIds);
                 $key->forgetGrants();
+                $this->publisher->linkMapsOfKey($key);
             }
 
             return $key;
@@ -180,6 +185,7 @@ class ApiKeyIssuer
     {
         $key->maps()->sync($this->checkMaps($mapIds, required: true));
         $key->forgetGrants();
+        $this->publisher->linkMapsOfKey($key);
     }
 
     /**
@@ -266,6 +272,27 @@ class ApiKeyIssuer
         if ($key->revoked_at === null) {
             $key->forceFill(['revoked_at' => now()])->save();
         }
+    }
+
+    /**
+     * Delete a revoked or expired key for good, with its map grants; a key
+     * re-issued from it forgets which key it replaced. Its maps, their malls
+     * and everything on them stay. An active key is refused: revoke it first,
+     * so no app loses its map by one click.
+     *
+     * @throws InvalidArgumentException when the key is still active
+     */
+    public function delete(ApiKey $key): void
+    {
+        if ($key->isActive()) {
+            throw new InvalidArgumentException("“{$key->name}” is still active: revoke it first, then delete it.");
+        }
+
+        DB::transaction(function () use ($key): void {
+            $key->maps()->detach();
+            ApiKey::query()->where('reissued_from_id', $key->id)->update(['reissued_from_id' => null]);
+            $key->delete();
+        });
     }
 
     /**

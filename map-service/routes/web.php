@@ -63,6 +63,7 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::patch('/api-keys/{apiKey}/expiry', [ApiKeyController::class, 'extend'])->name('api-keys.extend');
     Route::patch('/api-keys/{apiKey}/origins', [ApiKeyController::class, 'origins'])->name('api-keys.origins');
     Route::post('/api-keys/{apiKey}/revoke', [ApiKeyController::class, 'revoke'])->name('api-keys.revoke');
+    Route::delete('/api-keys/{apiKey}', [ApiKeyController::class, 'destroy'])->name('api-keys.destroy');
     Route::post('/api-keys/{apiKey}/reissue', [ApiKeyController::class, 'reissue'])->name('api-keys.reissue');
     Route::post('/api-keys/{apiKey}/regenerate', [ApiKeyController::class, 'regenerate'])->name('api-keys.regenerate');
     Route::post('/api-keys/{apiKey}/copy', [ApiKeyController::class, 'copySecret'])->name('api-keys.copy');

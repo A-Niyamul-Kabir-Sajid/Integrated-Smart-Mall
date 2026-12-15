@@ -1,7 +1,7 @@
 # 55 Per-mall map-service API key management
 
 **Covers:** EPIC-15 / MapsNavigation & MallOwnerAdmin — per-mall map-service API key connection, verification, live rotation, disconnect, and fallback precedence
-**Automated tests:** `tests/Feature/Modules/MallOwnerAdmin/MapServiceConnectionTest.php`, `map-service/tests/Feature/KeyCapabilityApiTest.php`
+**Automated tests:** `tests/Feature/Modules/MallOwnerAdmin/MapServiceConnectionTest.php`, `map-service/tests/Feature/KeyCapabilityApiTest.php`, `map-service/tests/Feature/KeyMallLinkTest.php` (a map takes its mall from the key, step 7)
 **Needs:** nothing else; this file is self-contained
 **Time:** about 15 minutes
 
@@ -132,6 +132,18 @@ Sign in to <http://127.0.0.1:8100/admin/api-keys> as `mapadmin@demo.test` and cr
 - On <http://127.0.0.1:8100/admin/api-keys>, `KEY_READ_ONLY` and `KEY_SYNC_2` remain active (not revoked remotely).
 - Reconnecting with `KEY_SYNC_2` restores visitor maps and sync immediately.
 
+### 7. A map takes its mall from the key (no typed slug)
+
+1. As `mapadmin@demo.test` on <http://127.0.0.1:8100/admin/maps>, import any `.glb` scan (the **Import** form on the page) as `Key link check`, then open **Edit** on its row: under **Mall**, choose **No mall** and **Save**. Click **Publish**. The row now says **published** and **No mall**. Note which map is published for `niagara-city-mall` now (its row says "mall niagara-city-mall" and **published**).
+2. On <http://127.0.0.1:8100/admin/api-keys> create a key `KEY_LINK`: Recipient name `Niagara Link Test`, Map **only** `Key link check`, Abilities `maps:read`, `shops:sync`, Smart Mall mall ID `<MALL_ID>`, Allowed embed sites `http://127.0.0.1:8000`. Copy the key.
+3. On `http://127.0.0.1:8000/admin/malls/<MALL_ID>/map-service`, paste `KEY_LINK` into **New map service API key** and click **Replace key**, then click **Test connection**.
+
+**Expect:** "Key accepted. Visitor map is ready." (not "No published map is available for this mall"). On <http://127.0.0.1:8100/admin/maps>, `Key link check` now says **published**, mall `niagara-city-mall`, without anyone typing it; the map that was published for `niagara-city-mall` before says **draft** (one published map per mall). Open **Edit** on any map: **Mall** is a list with **No mall** and `niagara-city-mall · key Niagara Link Test`, not a text box. <http://127.0.0.1:8000/malls/niagara-city-mall/map> shows `Key link check`.
+
+4. Clean up: on <http://127.0.0.1:8100/admin/maps> publish the map that was published before (it takes `niagara-city-mall` back), reconnect `KEY_SYNC_2` on `http://127.0.0.1:8000/admin/malls/<MALL_ID>/map-service`, and revoke `KEY_LINK` on <http://127.0.0.1:8100/admin/api-keys>.
+
+**Refused:** a map that already has a mall keeps it when a key of another mall connects (give `KEY_LINK` also a map of another mall and test again: that map's mall does not change), and a draft map linked this way stays a draft.
+
 ## Things that must be refused
 
 | Account | Try | Expect |
@@ -147,7 +159,7 @@ Sign in to <http://127.0.0.1:8100/admin/api-keys> as `mapadmin@demo.test` and cr
 
 - **Map service not reachable:** Confirm <http://127.0.0.1:8100> is running and `MAP_SERVICE_URL=http://127.0.0.1:8100` in Smart Mall's `.env`.
 - **Embed origin warning:** Confirm `http://127.0.0.1:8000` (exact scheme, host, and port, no trailing path) is listed under **Allowed embed sites** for that key in <http://127.0.0.1:8100/admin/api-keys>.
-- **No published map:** Publish a map with mall slug `niagara-city-mall` on <http://127.0.0.1:8100/admin/maps> and grant the key access to it.
+- **No published map:** On <http://127.0.0.1:8100/admin/api-keys> give the key the map, publish that map on <http://127.0.0.1:8100/admin/maps>, and click **Test connection** again: a map without a mall joins `niagara-city-mall` by itself. A map that already belongs to another mall keeps it; change it under **Mall** on the Maps page.
 - **429 Too Many Requests:** Wait one minute before retrying.
 
 ## Result

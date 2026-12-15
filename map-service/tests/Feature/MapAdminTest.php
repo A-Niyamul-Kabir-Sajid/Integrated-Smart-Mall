@@ -180,12 +180,12 @@ class MapAdminTest extends TestCase
         // Both rows render their own editor panels populated with their own saved values.
         $xpath = $this->xpath($this->get(route('admin.maps.index'))->assertOk()->getContent());
         $this->assertSame('First Mall Map', $xpath->query("//input[@id='map-name-{$first->id}']")->item(0)?->getAttribute('value'));
-        $this->assertSame('first-mall', $xpath->query("//input[@id='map-mall-{$first->id}']")->item(0)?->getAttribute('value'));
+        $this->assertSame('first-mall', $xpath->query("//select[@id='map-mall-{$first->id}']/option[@selected]")->item(0)?->getAttribute('value'));
         $this->assertSame('Asia/Tokyo', $xpath->query("//input[@id='map-timezone-{$first->id}']")->item(0)?->getAttribute('value'));
         $this->assertSame('mall-first-01', $xpath->query("//input[@id='map-shop-editor-{$first->id}']")->item(0)?->getAttribute('value'));
 
         $this->assertSame('Second Mall Map', $xpath->query("//input[@id='map-name-{$second->id}']")->item(0)?->getAttribute('value'));
-        $this->assertSame('', $xpath->query("//input[@id='map-mall-{$second->id}']")->item(0)?->getAttribute('value'));
+        $this->assertSame('', $xpath->query("//select[@id='map-mall-{$second->id}']/option[@selected]")->item(0)?->getAttribute('value'));
         $this->assertSame('', $xpath->query("//input[@id='map-timezone-{$second->id}']")->item(0)?->getAttribute('value'));
         $this->assertSame('', $xpath->query("//input[@id='map-shop-editor-{$second->id}']")->item(0)?->getAttribute('value'));
 
@@ -363,8 +363,8 @@ class MapAdminTest extends TestCase
         $this->assertFalse($secondDetail->hasAttribute('hidden'));
         $this->assertSame('true', $xpath->query("//button[@data-map-edit-toggle='{$second->id}']")->item(0)?->getAttribute('aria-expanded'));
         $this->assertSame('Alpha South Attempted', $xpath->query("//input[@id='map-name-{$second->id}']")->item(0)?->getAttribute('value'));
-        $this->assertSame('', $xpath->query("//input[@id='map-mall-{$second->id}']")->item(0)?->getAttribute('value'));
-        $this->assertSame('alpha-south', $xpath->query("//input[@id='map-mall-{$second->id}']")->item(0)?->getAttribute('data-saved-value'));
+        $this->assertSame('', $xpath->query("//select[@id='map-mall-{$second->id}']/option[@selected]")->item(0)?->getAttribute('value'));
+        $this->assertSame('alpha-south', $xpath->query("//select[@id='map-mall-{$second->id}']")->item(0)?->getAttribute('data-saved-value'));
         $this->assertSame('Mars/Olympus', $xpath->query("//input[@id='map-timezone-{$second->id}']")->item(0)?->getAttribute('value'));
         $this->assertSame('true', $xpath->query("//input[@id='map-timezone-{$second->id}']")->item(0)?->getAttribute('aria-invalid'));
         $this->assertSame(1, $xpath->query("//p[@id='map-timezone-error-{$second->id}']")->length);
@@ -376,7 +376,7 @@ class MapAdminTest extends TestCase
         $this->assertTrue($firstDetail->hasAttribute('hidden'));
         $this->assertSame('false', $xpath->query("//button[@data-map-edit-toggle='{$first->id}']")->item(0)?->getAttribute('aria-expanded'));
         $this->assertSame('Alpha North', $xpath->query("//input[@id='map-name-{$first->id}']")->item(0)?->getAttribute('value'));
-        $this->assertSame('alpha-mall', $xpath->query("//input[@id='map-mall-{$first->id}']")->item(0)?->getAttribute('value'));
+        $this->assertSame('alpha-mall', $xpath->query("//select[@id='map-mall-{$first->id}']/option[@selected]")->item(0)?->getAttribute('value'));
         $this->assertSame('Asia/Dhaka', $xpath->query("//input[@id='map-timezone-{$first->id}']")->item(0)?->getAttribute('value'));
         $this->assertSame(0, $xpath->query(".//p[contains(@class, 'field-error')]", $firstDetail)->length);
 

@@ -18,16 +18,21 @@ use InvalidArgumentException;
  * Administrators' edits on top of a map's own graph (ISM-114, decision D-022):
  *
  * - points: a plain node, a shop entrance, a facility or a QR code, joined to
- *   the nearest walkway of their floor (at most 6 m) through a junction;
+ *   the nearest walkway of their floor (at most 6 m) through a junction,
+ *   unless a drawn path or a graph change already reaches them;
  * - paths: walkways drawn corner by corner; a corner near an existing node or
  *   walkway joins it, the others become new nodes.
  *
  * Every edit has a unique key. Whatever an edit adds (nodes, edges, shop
  * entrance, facility and QR rows) carries its id, so the package's own graph
  * is never changed. Edits are applied again, in the order they were made,
- * after a graph rebuild, after an edit is deleted, and in a new map version
- * of the same mall (with the same keys). Edges added next to a walkway name it
- * as their parent and close with it.
+ * after a graph rebuild, after any edit is added, changed or deleted (a new
+ * point alone is added on top), and in a new map version of the same mall
+ * (with the same keys). A point's node is placed in that order, but it is
+ * joined to a walkway only after the paths and graph changes made after it,
+ * so it uses the nearest walkway there is now and gets no extra link where a
+ * path reaches it. Edges added next to a walkway name it as their parent and
+ * close with it.
  */
 class MapEditService
 {
@@ -44,6 +49,14 @@ class MapEditService
      * @var array<string, mixed>|null
      */
     private ?array $work = null;
+
+    /**
+     * Points whose node is placed but not yet joined to a walkway, in the
+     * order they were made; joinWaitingPoints() joins them.
+     *
+     * @var list<array{point: MapEndPoint, node: int, x: float, y: float, elevation: float}>
+     */
+    private array $waitingJoins = [];
 
     private const CODE_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9_.\-]*$/';
 
@@ -77,8 +90,12 @@ class MapEditService
             ]);
             // Linked first: a shop's entrance keeps its main door when the graph is built.
             $this->linkShop($map, $point, $shop);
+            // The newest edit: joining it now is what a full rebuild does too.
+            $this->waitingJoins = [];
+            $settings = $this->settings($map);
             $this->startWork($map);
-            $this->applyPoint($point, $map, $this->settings($map));
+            $this->applyPoint($point, $map, $settings);
+            $this->joinWaitingPoints($map, $settings);
             $this->finishWork();
             $this->syncCheckpoints($map);
 
@@ -265,9 +282,9 @@ class MapEditService
                 'sequence' => $this->nextSequence($map),
                 'edited_at' => now(),
             ]);
-            $this->startWork($map);
-            $this->applyPath($path, $map, $this->settings($map));
-            $this->finishWork();
+            // Rebuilt, not added on top: points made before the path now join it,
+            // and a point the path reaches loses the link it had to another walkway.
+            $this->applyAll($map);
             if ($path->refresh()->problem !== null) {
                 throw new InvalidArgumentException($path->problem);
             }
@@ -985,9 +1002,15 @@ class MapEditService
                 }, $edit->id));
             // Points and paths are applied in memory and written together; a change
             // to the graph reads and writes the tables, so what is pending goes first.
+            // Points wait to be joined to a walkway until the end, unless a change to
+            // the graph names one of them (its node or its junction) before that.
             $this->work = null;
+            $this->waitingJoins = [];
             foreach ($edits as $edit) {
                 if ($edit instanceof MapGraphEdit) {
+                    if ($this->namesWaitingPoint($edit)) {
+                        $this->joinWaitingPoints($map, $settings);
+                    }
                     $this->finishWork();
                     $this->applyGraphEdit($edit, $map, $settings);
 
@@ -998,6 +1021,7 @@ class MapEditService
                 }
                 $edit instanceof MapEndPoint ? $this->applyPoint($edit, $map, $settings) : $this->applyPath($edit, $map, $settings);
             }
+            $this->joinWaitingPoints($map, $settings);
             $this->finishWork();
 
             $this->restoreClosures($map, $closed);
@@ -1106,7 +1130,7 @@ class MapEditService
             'is_accessible' => true,
         ]);
 
-        $link = $this->joinToWalkway($map, $point->floor_code, $x, $y, (float) $elevation, $nodeId, $owner, 'P-'.$point->key.'-J', $settings);
+        $this->waitingJoins[] = ['point' => $point, 'node' => $nodeId, 'x' => (float) $x, 'y' => (float) $y, 'elevation' => (float) $elevation];
 
         if ($point->kind === 'shop_entrance') {
             $this->addAnchor('map_shop_entrances', $owner + [
@@ -1135,7 +1159,61 @@ class MapEditService
             $this->work['placed'][(string) $point->checkpoint_code][] = $point->id;
         }
 
-        $this->saveLater($point->forceFill(['map_node_id' => $nodeId, 'link_m' => $link, 'problem' => null]));
+        $this->saveLater($point->forceFill(['map_node_id' => $nodeId, 'link_m' => null, 'problem' => null]));
+    }
+
+    /**
+     * Join the waiting points to the nearest walkway of their floor, in the
+     * order they were made. A point that drawn paths or changes to the graph
+     * already join to its floor's main walkway network (the largest group of
+     * the floor's nodes joined by walkways) gets no link of its own; one that
+     * stands alone, or on paths that do not reach that network (a path
+     * between two doors only, say), is linked as usual.
+     *
+     * @param  array{walk: float, standoff: float, link_max: float}  $settings
+     */
+    private function joinWaitingPoints(MallMap $map, array $settings): void
+    {
+        if ($this->waitingJoins === []) {
+            return;
+        }
+        if ($this->work === null) {
+            $this->startWork($map);
+        }
+        $network = new WalkwayNetwork($this->work['nodes'], $this->work['edges']);
+        foreach ($this->waitingJoins as $waiting) {
+            $point = $waiting['point'];
+            if ($network->isOnMainNetwork($waiting['node'], $point->floor_code)) {
+                continue;
+            }
+            $added = count($this->work['new']['map_edges']);
+            $owner = ['mall_map_id' => $map->id, 'map_end_point_id' => $point->id];
+            $link = $this->joinToWalkway($map, $point->floor_code, $waiting['x'], $waiting['y'], $waiting['elevation'], $waiting['node'], $owner, 'P-'.$point->key.'-J', $settings);
+            if ($link !== null) {
+                $this->saveLater($point->forceFill(['link_m' => $link]));
+                foreach (array_slice($this->work['new']['map_edges'], $added) as $edge) {
+                    $network->join((int) $edge['from_node_id'], (int) $edge['to_node_id'], $this->work['nodes']);
+                }
+            }
+        }
+        $this->waitingJoins = [];
+    }
+
+    /**
+     * Whether a change to the graph names the node or the junction of a
+     * point that is still waiting to be joined.
+     */
+    private function namesWaitingPoint(MapGraphEdit $edit): bool
+    {
+        $codes = array_filter([$edit->node_code, $edit->from_code, $edit->to_code]);
+        foreach ($this->waitingJoins as $waiting) {
+            $node = 'P-'.$waiting['point']->key;
+            if (array_intersect($codes, [$node, $node.'-J']) !== []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
