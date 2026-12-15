@@ -148,10 +148,7 @@
                     <li class="flex gap-3"><span class="grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700">2</span><span>{{ $selectedShop ? __('The route to :place is drawn on the map.', ['place' => $selectedShop->name]) : __('Choose a destination in the map.') }}</span></li>
                     <li class="flex gap-3"><span class="grid size-7 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700">3</span><span>{{ __('Follow the route on the 2D plan or open AR on a supported Android phone.') }}</span></li>
                 </ol>
-                <div class="flex items-center gap-3 rounded-xl border border-slate-200 bg-surface p-3.5">
-                    <span class="grid size-10 shrink-0 place-items-center rounded-[10px] bg-saffron-100 text-saffron-800"><x-icon name="scan" class="size-5" /></span>
-                    <span class="flex flex-col"><span class="text-[15px] font-semibold">{{ $startLabel ? __('You are at: :place', ['place' => $startLabel]) : __('Scan a checkpoint') }}</span><span class="text-sm text-muted">{{ __('Point your phone camera at a QR sign to update where you are.') }}</span></span>
-                </div>
+                <x-my-location :mall="$mall" compact />
                 <p class="text-xs leading-5 text-muted">{{ __('Step-free routes use lifts and ramps only. Routes change at once when a walkway or lift is closed.') }}</p>
             </section>
 
@@ -342,6 +339,11 @@
                     pendingArTab = tab;
                     send({ type: 'ism-map:request-ar-link', to: targetTo });
                 }));
+
+                // A new place set by scanning becomes the map's start at once.
+                document.addEventListener('ism:location-changed', (event) => {
+                    if (event.detail && event.detail.start) send({ type: 'ism-map:navigate', from: event.detail.start });
+                });
 
                 window.addEventListener('message', (event) => {
                     if (event.origin !== origin || !event.data || event.data.source !== 'ism-map') return;

@@ -24,6 +24,8 @@ class RouteProtectionTest extends TestCase
         'malls/{publicMall}/assistant/go/{type}/{id}',
         'malls/{publicMall}/assistant/messages',
         'malls/{publicMall}/facilities',
+        // Set My Location (ISM-205): a guest's own place in the mall, kept in their session only.
+        'malls/{publicMall}/location',
         'malls/{publicMall}/map',
         'malls/{publicMall}/map/qr/{slug}',
         'malls/{publicMall}/shops',

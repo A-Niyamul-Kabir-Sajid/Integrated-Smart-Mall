@@ -141,7 +141,8 @@ class MallMapPageTest extends TestCase
 
         $this->get(route('maps.qr', ['publicMall' => 'demo-mall', 'slug' => 'k3j9x2m1q8wa']))
             ->assertOk()
-            ->assertSee('You are at: Main entrance');
+            ->assertSee('Start at Main entrance.')
+            ->assertSee('data-my-location', false);
 
         Http::assertSent(fn (Request $request): bool => $request->url() === 'http://map-service.test/api/v1/embed-links' && $request['from'] === 'checkpoint:k3j9x2m1q8wa');
     }

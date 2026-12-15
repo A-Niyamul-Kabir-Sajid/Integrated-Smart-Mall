@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-15: Set My Location (ISM-205)
+
+Branch `feature/ISM-205-set-my-location`. A visitor presses **Set my location** on the mall home, map or assistant page and scans a QR location sign, with the camera or a photo (jsQR, approved by the user). The Smart Mall app asks the map service where that code hangs and keeps it in the visitor's session for that mall. Decision D-039.
+
+- **Checked on the server.** Only the scanned text is sent. Another mall's address, text that is no sign, coordinates and graph nodes are refused before the map service is asked. Unknown, retired and hidden-floor codes are refused after. Each refusal keeps the previous place and says which one is kept.
+- **Not live tracking.** The card shows the place, its floor and when it was set. **Scan again** replaces it, **Clear** removes it, **View on map** opens the map there.
+- **Directions.** `/malls/{mall}/map` starts at the place unless the address names a start. Opening a sign's address sets the place too. A place the map no longer knows is forgotten with a notice. On the map page a new place moves the map's start at once.
+- **Browser.** The camera runs only while the scan window is open. Only the newest request's answer is shown, and overlapping requests end with a fresh read.
+
+Evidence: `tests/Feature/Modules/MapsNavigation/VisitorLocationTest.php` 14 passed; `node --test tests/js/location-scanner.test.mjs` 4 passed (Edge headless with its fake camera; it fails when the stale-answer check is removed); `npm run build` passed. The whole suite on PHP 8.5: 1,421 passed, 3 skipped (with the `pdo_sqlite`, `sqlite3` and `gd` extensions loaded; under the PHP 8.3 command line, `ShopDetailTest` needs `Dom\HTMLDocument` from PHP 8.4 and errors, on `main` too). Manual guide 62. Not tried on a physical phone.
+
 ## 2026-12-15: Test directions in the map service (ISM-204)
 
 Branch `feature/ISM-204-directions-tester`. Map-service administrators open **Test directions** on a map's row (published or draft) and ask for routes in the visitors' own embedded map. With **Show diagnostics** they see the graph, every segment of the route, the lifts and escalators taken and, for a place that cannot be reached, why. Decision D-038.

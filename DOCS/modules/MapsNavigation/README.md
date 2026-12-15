@@ -10,6 +10,8 @@ This module: `Contracts/MapServiceGateway` (maps, package, annotations, `mall()`
 
 Map-service administrators try routes before and after publishing on **Test directions** (`/admin/maps/{id}/directions` in the map service, decision D-038): the visitors' own embedded map with an administrator's session token, and optional diagnostics from the same route engine (graph summary, each segment, the connectors taken, why a place cannot be reached). It is not part of the Smart Mall app and adds nothing to the gateway. Manual check: [guide 61](../../../guide/TestByYourself/61_map_test_directions.md).
 
+Visitors set where they are with **Set My Location** (ISM-205, decision D-039): they scan a QR location sign on the mall home, map or assistant page; the place the map service names is kept in their session, one per mall, and is the start of directions until they scan again or clear it. It is not live tracking, and the browser never sends coordinates. Manual check: [guide 62](../../../guide/TestByYourself/62_set_my_location.md).
+
 ## Read before implementation
 
 Start with [the reading order](../../00_START_HERE.md) and [task checklist](../../IMPLEMENTATION_CHECKLIST.md).

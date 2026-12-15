@@ -14,6 +14,10 @@
             @endif
         </div>
 
+        @if (Route::has('maps.location.store'))
+            <x-my-location :mall="$mall" compact />
+        @endif
+
         @if ($messages === [])
             <section class="rounded-xl border border-dashed border-slate-300 bg-white p-6" aria-labelledby="examples-heading">
                 <h2 id="examples-heading" class="font-semibold">{{ __('Try asking') }}</h2>

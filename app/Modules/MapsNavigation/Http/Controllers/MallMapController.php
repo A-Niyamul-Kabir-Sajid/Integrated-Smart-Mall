@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Modules\MallShopDirectory\Models\Mall;
 use App\Modules\MapsNavigation\Contracts\MapServiceGateway;
 use App\Modules\MapsNavigation\Contracts\MapServiceUnavailable;
+use App\Modules\MapsNavigation\Exceptions\VisitorLocationRefused;
 use App\Modules\MapsNavigation\Services\MapFloorVisibilityService;
 use App\Modules\MapsNavigation\Services\MapServiceCredentialResolver;
+use App\Modules\MapsNavigation\Services\VisitorLocationService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -16,7 +18,9 @@ use Illuminate\Support\Facades\Log;
  * The visitor's indoor map of a mall (ISM-64): the map service's embedded
  * map in an iframe, opened from a signed link this server asks for with the
  * mall's API key (its own from MAP_SERVICE_KEYS, else MAP_SERVICE_KEY). A
- * scanned QR code lands on qr(), which starts the map where the code hangs.
+ * scanned QR code lands on qr(), which starts the map where the code hangs
+ * and keeps that code as the visitor's place (ISM-205). Without a start in
+ * the address, the map starts at the place the visitor set.
  */
 class MallMapController extends Controller
 {
@@ -26,6 +30,7 @@ class MallMapController extends Controller
         private MapServiceGateway $maps,
         private MapFloorVisibilityService $floorVisibility,
         private MapServiceCredentialResolver $credentials,
+        private VisitorLocationService $locations,
     ) {}
 
     public function show(Request $request, Mall $publicMall): Response
@@ -39,6 +44,12 @@ class MallMapController extends Controller
 
         if ($requestedMapId !== null && $fromMapId !== null && $requestedMapId !== $fromMapId && ($from !== null || $to !== null)) {
             $notice = __('Connect two map feature is not implemented yet.');
+        }
+
+        // The place the visitor set by scanning is the start unless the address names one.
+        $saved = $request->has('from') ? null : $this->locations->current($publicMall);
+        if ($saved !== null) {
+            return $this->page($publicMall, $saved['start'], $to, $request->boolean('step_free'), $notice, $saved['label'], $requestedMapId, fromSavedLocation: true);
         }
 
         return $this->page($publicMall, $from, $to, $request->boolean('step_free'), $notice, null, $requestedMapId);
@@ -72,10 +83,16 @@ class MallMapController extends Controller
             );
         }
 
+        // Opening a code's address sets the visitor's place too; a code that cannot be kept still opens the map there.
+        try {
+            $this->locations->remember($publicMall, $checkpoint);
+        } catch (VisitorLocationRefused) {
+        }
+
         return $this->page($publicMall, (string) $checkpoint['start'], null, false, null, $checkpoint['label'] ?? null, $checkpointMapId);
     }
 
-    private function page(Mall $mall, ?string $from, ?string $to, bool $stepFree, ?string $notice = null, ?string $startLabel = null, ?string $requestedMapId = null): Response
+    private function page(Mall $mall, ?string $from, ?string $to, bool $stepFree, ?string $notice = null, ?string $startLabel = null, ?string $requestedMapId = null, bool $fromSavedLocation = false): Response
     {
         $publishedMaps = $this->publishedMapsFor($mall);
         $activeMapId = $this->resolveActiveMapId($publishedMaps, $mall->slug, $requestedMapId);
@@ -95,6 +112,12 @@ class MallMapController extends Controller
         try {
             $link = $this->maps->forMall($mall->getKey())->embedLink($mall->slug, $embedOptions);
         } catch (MapServiceUnavailable $error) {
+            if ($error->reason === 'unknown_place' && $fromSavedLocation) {
+                // The QR code the visitor scanned is no longer on the map: forget it rather than keep failing.
+                $this->locations->clear($mall);
+
+                return $this->page($mall, null, $to, $stepFree, __('Your saved location is no longer on the map. Scan a QR code again to set it.'), null, $requestedMapId);
+            }
             if ($error->reason === 'unknown_place') {
                 return $this->page($mall, null, null, $stepFree, __('That place is not on the map. Choose it from the list.'), null, $requestedMapId);
             }
@@ -114,7 +137,8 @@ class MallMapController extends Controller
             'mapOrigin' => $this->origin($link['url']),
             'notice' => $notice,
             'startLabel' => $startLabel,
-            'from' => $from,
+            // Links carry the start only when the address named it; a saved place comes from the session.
+            'from' => $fromSavedLocation ? null : $from,
             'to' => $to,
             'hiddenFloors' => $hiddenFloors,
             'publishedMaps' => $publishedMaps,
