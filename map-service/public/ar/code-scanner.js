@@ -10,7 +10,7 @@
  * not specified, so both are tried until a code gives a good pose, and the
  * one that worked is kept.
  */
-import * as M from './ar-math.js?v=5';
+import * as M from './ar-math.js?v=6';
 
 const VERTEX = `#version 300 es
 out vec2 uv;
@@ -116,15 +116,52 @@ export class CodeScanner {
             .finally(() => { this.busy = false; });
     }
 
-    read(texture, width, height) {
+    /**
+     * The camera picture's brightness, read very small (32 × 24), for telling when the camera is
+     * covered (ISM-203). Null when this frame has no camera picture (tracking lost gives none).
+     *
+     * @returns {{mean: number, darkShare: number, p90: number}|null}
+     */
+    luminance(frame, referenceSpace) {
+        const pose = frame.getViewerPose(referenceSpace);
+        const view = pose?.views?.[0];
+        if (!view || !view.camera) {
+            return null;
+        }
+        let texture = null;
+        try {
+            texture = this.binding.getCameraImage(view.camera);
+        } catch {
+            return null;
+        }
+        if (!texture) {
+            return null;
+        }
+        const target = this.renderer.getRenderTarget();
+        try {
+            return M.lumaStats(this.read(texture, 32, 24, 'small'), 32, 24);
+        } catch {
+            return null;
+        } finally {
+            this.renderer.resetState();
+            this.renderer.setRenderTarget(target);
+        }
+    }
+
+    read(texture, width, height, slotName = 'main') {
         const gl = this.gl;
         if (!this.program) {
             this.setup(gl);
         }
-        if (this.width !== width || this.height !== height) {
-            this.resize(gl, width, height);
+        this.slots ??= {};
+        let slot = this.slots[slotName];
+        if (!slot) {
+            slot = this.slots[slotName] = { framebuffer: gl.createFramebuffer(), target: gl.createTexture(), width: 0, height: 0, buffer: null };
         }
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+        if (slot.width !== width || slot.height !== height) {
+            this.resize(gl, slot, width, height);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, slot.framebuffer);
         gl.viewport(0, 0, width, height);
         gl.disable(gl.DEPTH_TEST);
         gl.disable(gl.STENCIL_TEST);
@@ -139,12 +176,12 @@ export class CodeScanner {
         gl.bindSampler(0, this.sampler);
         gl.uniform1i(this.pictureUniform, 0);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, this.buffer);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, slot.buffer);
         gl.bindSampler(0, null);
         gl.bindTexture(gl.TEXTURE_2D, null);
         gl.bindVertexArray(null);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        return this.buffer.slice();
+        return slot.buffer.slice();
     }
 
     setup(gl) {
@@ -173,22 +210,20 @@ export class CodeScanner {
         gl.samplerParameteri(this.sampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.samplerParameteri(this.sampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.samplerParameteri(this.sampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        this.framebuffer = gl.createFramebuffer();
-        this.target = gl.createTexture();
     }
 
-    resize(gl, width, height) {
-        gl.bindTexture(gl.TEXTURE_2D, this.target);
+    resize(gl, slot, width, height) {
+        gl.bindTexture(gl.TEXTURE_2D, slot.target);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.bindTexture(gl.TEXTURE_2D, null);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.target, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, slot.framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, slot.target, 0);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        this.buffer = new Uint8Array(width * height * 4);
-        this.width = width;
-        this.height = height;
+        slot.buffer = new Uint8Array(width * height * 4);
+        slot.width = width;
+        slot.height = height;
     }
 
     async detect(snapshot) {
@@ -216,14 +251,14 @@ export class CodeScanner {
         if (this.program) gl.deleteProgram(this.program);
         if (this.vertexArray) gl.deleteVertexArray(this.vertexArray);
         if (this.sampler) gl.deleteSampler(this.sampler);
-        if (this.framebuffer) gl.deleteFramebuffer(this.framebuffer);
-        if (this.target) gl.deleteTexture(this.target);
+        for (const slot of Object.values(this.slots || {})) {
+            gl.deleteFramebuffer(slot.framebuffer);
+            gl.deleteTexture(slot.target);
+        }
         this.program = null;
         this.vertexArray = null;
         this.sampler = null;
-        this.framebuffer = null;
-        this.target = null;
-        this.buffer = null;
+        this.slots = {};
     }
 }
 

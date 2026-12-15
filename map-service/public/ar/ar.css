@@ -423,6 +423,71 @@ body.is-xr .scrim {
     margin-top: 12px;
 }
 
+/* ---- connecting the phone to the wall (ISM-203) ------------------------ */
+.wall-figure {
+    display: block;
+    width: 160px;
+    height: 72px;
+    margin: 10px auto 0;
+}
+
+.wall-figure-wall { fill: rgba(203, 213, 225, 0.28); }
+.wall-figure-code { fill: #f8fafc; }
+.wall-figure-dot { fill: #07111e; }
+.wall-figure-phone { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+.wall-figure-arrow { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wall-figure-label { fill: var(--muted); font-size: 12px; font-weight: 700; }
+
+.wall-progress {
+    height: 6px;
+    margin: 12px auto 0;
+    max-width: 260px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    overflow: hidden;
+}
+
+.wall-progress-fill {
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width 0.15s linear;
+}
+
+.wall-status {
+    margin: 8px 0 0;
+    min-height: 1.4em;
+    font-size: 13px;
+    font-weight: 650;
+    line-height: 1.4;
+}
+
+.wall-status:empty { display: none; }
+
+.recal-pill {
+    background: rgba(7, 17, 30, 0.82);
+    border-color: rgba(56, 189, 248, 0.58);
+    color: var(--ink);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.ar-debug {
+    pointer-events: none;
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: 50%;
+    z-index: 30;
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.72);
+    color: #e2e8f0;
+    font: 10.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre-wrap;
+}
+
 .cam-badge.is-warn {
     background: rgba(245, 158, 11, 0.28);
     color: #fde68a;

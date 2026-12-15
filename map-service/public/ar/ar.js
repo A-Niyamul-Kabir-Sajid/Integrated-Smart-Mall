@@ -7,9 +7,10 @@
  *  - Live 2D corner mini-map radar showing current step position on the floor
  *  - Floating turn-by-turn HUD with Prev / Steps / Next controls
  */
-import * as M from './ar-math.js?v=5';
-import { CodeScanner } from './code-scanner.js';
+import * as M from './ar-math.js?v=6';
+import { CodeScanner } from './code-scanner.js?v=6';
 import { XrSceneRenderer } from './xr-renderer.js';
+import { WallCalibration } from './wall-calibration.js?v=1';
 
 const config = JSON.parse(document.getElementById('ar-config').textContent);
 const $ = (id) => document.getElementById(id);
@@ -57,7 +58,39 @@ const TEXT = {
         alignedMsg: 'Aligned to {code}.',
         alignedCorridorMsg: 'Direction aligned to corridor.',
         backToMap: 'Back to map',
-        touchAlign: 'Hold phone flat on QR',
+        verifiedEyebrow: 'QR code verified',
+        verifiedTitle: '{floor} — {place}',
+        wallOffer: 'Place the back of your phone flat against the wall at the scanned QR code. Keep your phone upright and hold it still.',
+        wallConnect: 'Connect to Wall',
+        wallSkip: 'Continue without calibration',
+        wallRetry: 'Try again',
+        wallCancel: 'Cancel',
+        recalibrate: 'Recalibrate',
+        wallEyebrow: 'Connect to wall · {code}',
+        wallTitle: 'Phone flat on the wall',
+        wall_waiting: 'Waiting for wall contact',
+        wall_moveCloser: 'Move closer to the wall at {code}',
+        wall_keepUpright: 'Keep your phone upright',
+        wall_holdStill: 'Wall contact detected. Hold still',
+        wall_wrongWall: 'This wall does not face the way the QR code’s wall faces. Use the wall with the QR code.',
+        wall_unsteady: 'The phone moved while touching. Hold it flat and still.',
+        wall_noGravity: 'This phone does not report its tilt, so the touch cannot be checked.',
+        wall_noHeading: 'This phone does not share its gyroscope here, so the touch cannot be checked.',
+        wall_lift: 'Calibrating. Now take the phone off the wall and point it along the corridor.',
+        wall_checking: 'Checking that tracking is back…',
+        wall_levelCamera: 'Point the camera along the corridor, not at the floor.',
+        wallSuccess: 'Calibration successful.',
+        wallSuccessDetail: 'Calibration successful. Heading corrected by {deg}°.',
+        wallFailedTitle: 'Calibration could not be verified',
+        wallFailedHint: 'Please try again, or continue with the QR code line-up.',
+        wall_reset: 'Tracking restarted while the phone was on the wall.',
+        wall_trackingMoved: 'Tracking came back turned by {deg}°, so the result was not used.',
+        wall_trackingNotBack: 'Tracking did not come back after the phone left the wall.',
+        wall_stillCovered: 'The camera still sees dark. Take the phone off the wall.',
+        wall_notInFront: 'Afterwards the phone was not in front of that wall.',
+        wall_contactTimeout: 'No wall contact was detected.',
+        wallNeedQr: 'Point the camera at a QR code first, then connect to the wall.',
+        trackingReset: 'Tracking restarted. Point the camera at a QR code again.',
         quickAlign: 'Quick align ahead',
         realign: 'Re-align',
         doneExit: 'Done · Back to map',
@@ -66,6 +99,7 @@ const TEXT = {
         stateLost: 'Tracking paused',
         stateFloorChange: 'Floor change',
         stateArrived: 'Arrived',
+        stateCalibrating: 'Calibrating',
         alignEyebrow: 'Step 1 · Physical alignment',
         alignTitle: 'Point your camera at the checkpoint',
         alignHintQr: 'Aim at a printed mall QR sign (such as {code}) to lock arrows and doorway signs to the real corridor.',
@@ -74,7 +108,6 @@ const TEXT = {
         alignedCompassMsg: 'Roughly lined up by the compass. Point at a QR code for an exact line-up.',
         qrSizeMsg: '{code} looks about {measured} cm wide, but the map says {map} cm. The camera measured the distance instead.',
         driftMsg: 'The arrows may have drifted. Point the camera at the next QR code.',
-        touchAlignFlat: 'Hold the phone upright against the printed QR wall sign, then tap again.',
         lostEyebrow: 'Tracking paused',
         lostTitle: 'Tracking lost or camera covered',
         lostHint: '3D overlays are paused while keeping destination {place}. Tap Re-align to continue.',
@@ -140,7 +173,39 @@ const TEXT = {
         alignedMsg: '{code}-এর সাথে মেলানো হয়েছে।',
         alignedCorridorMsg: 'দিকনির্দেশনা করিডোরের সাথে মেলানো হয়েছে।',
         backToMap: 'ম্যাপে ফিরুন',
-        touchAlign: 'ফোনটি কিউআর কোডে ধরুন',
+        verifiedEyebrow: 'কিউআর কোড যাচাই হয়েছে',
+        verifiedTitle: '{floor} — {place}',
+        wallOffer: 'স্ক্যান করা কিউআর কোডের দেয়ালে ফোনের পেছনের দিক সমানভাবে লাগিয়ে ধরুন। ফোন সোজা রাখুন এবং স্থির ধরে রাখুন।',
+        wallConnect: 'দেয়ালে লাগান',
+        wallSkip: 'ক্যালিব্রেশন ছাড়াই চালিয়ে যান',
+        wallRetry: 'আবার চেষ্টা করুন',
+        wallCancel: 'বাতিল',
+        recalibrate: 'আবার ক্যালিব্রেট করুন',
+        wallEyebrow: 'দেয়ালে লাগান · {code}',
+        wallTitle: 'ফোন দেয়ালে সমানভাবে',
+        wall_waiting: 'দেয়ালের স্পর্শের অপেক্ষা',
+        wall_moveCloser: '{code}-এর দেয়ালের কাছে যান',
+        wall_keepUpright: 'ফোন সোজা রাখুন',
+        wall_holdStill: 'দেয়ালের স্পর্শ পাওয়া গেছে। স্থির ধরুন',
+        wall_wrongWall: 'এই দেয়ালটি কিউআর কোডের দেয়ালের দিকে মুখ করা নয়। কিউআর কোড যে দেয়ালে আছে সেটি ব্যবহার করুন।',
+        wall_unsteady: 'স্পর্শের সময় ফোন নড়েছে। সমানভাবে ও স্থির ধরুন।',
+        wall_noGravity: 'এই ফোন তার কাত হওয়া জানায় না, তাই স্পর্শ যাচাই করা যাচ্ছে না।',
+        wall_noHeading: 'এই ফোন এখানে জাইরোস্কোপের তথ্য দেয় না, তাই স্পর্শ যাচাই করা যাচ্ছে না।',
+        wall_lift: 'ক্যালিব্রেট হচ্ছে। এবার ফোন দেয়াল থেকে সরিয়ে করিডোর বরাবর ধরুন।',
+        wall_checking: 'ট্র্যাকিং ফিরেছে কিনা দেখা হচ্ছে…',
+        wall_levelCamera: 'ক্যামেরা মেঝের দিকে নয়, করিডোর বরাবর ধরুন।',
+        wallSuccess: 'ক্যালিব্রেশন সফল হয়েছে।',
+        wallSuccessDetail: 'ক্যালিব্রেশন সফল হয়েছে। দিক {deg}° ঠিক করা হয়েছে।',
+        wallFailedTitle: 'ক্যালিব্রেশন যাচাই করা যায়নি',
+        wallFailedHint: 'আবার চেষ্টা করুন, অথবা কিউআর কোডের মেলানো দিয়েই চালিয়ে যান।',
+        wall_reset: 'ফোন দেয়ালে থাকার সময় ট্র্যাকিং নতুন করে শুরু হয়েছে।',
+        wall_trackingMoved: 'ট্র্যাকিং {deg}° ঘুরে ফিরেছে, তাই ফলাফল ব্যবহার করা হয়নি।',
+        wall_trackingNotBack: 'ফোন দেয়াল থেকে সরানোর পর ট্র্যাকিং ফেরেনি।',
+        wall_stillCovered: 'ক্যামেরা এখনো অন্ধকার দেখছে। ফোন দেয়াল থেকে সরান।',
+        wall_notInFront: 'পরে ফোনটি সেই দেয়ালের সামনে ছিল না।',
+        wall_contactTimeout: 'দেয়ালের কোনো স্পর্শ পাওয়া যায়নি।',
+        wallNeedQr: 'আগে একটি কিউআর কোডের দিকে ক্যামেরা ধরুন, তারপর দেয়ালে লাগান।',
+        trackingReset: 'ট্র্যাকিং নতুন করে শুরু হয়েছে। আবার একটি কিউআর কোডের দিকে ক্যামেরা ধরুন।',
         quickAlign: 'সামনে দ্রুত মেলান',
         realign: 'পুনরায় মেলান',
         doneExit: 'সম্পন্ন · ম্যাপে ফিরুন',
@@ -149,6 +214,7 @@ const TEXT = {
         stateLost: 'ট্র্যাকিং থেমেছে',
         stateFloorChange: 'তলা পরিবর্তন',
         stateArrived: 'পৌঁছেছেন',
+        stateCalibrating: 'ক্যালিব্রেট হচ্ছে',
         alignEyebrow: 'ধাপ ১ · অবস্থান মেলানো',
         alignTitle: 'ক্যামেরাটি চেকপয়েন্টের দিকে ধরুন',
         alignHintQr: 'সঠিক করিডোর ও দোকানের সাইন দেখাতে প্রিন্ট করা কিউআর চিহ্নের ({code}) দিকে ধরুন।',
@@ -157,7 +223,6 @@ const TEXT = {
         alignedCompassMsg: 'কম্পাস দিয়ে মোটামুটি মেলানো হয়েছে। ঠিকভাবে মেলাতে একটি কিউআর কোডের দিকে ক্যামেরা ধরুন।',
         qrSizeMsg: '{code} প্রায় {measured} সেমি চওড়া দেখাচ্ছে, কিন্তু ম্যাপে লেখা {map} সেমি। দূরত্ব ক্যামেরা নিজে মেপেছে।',
         driftMsg: 'তীরগুলো সরে গিয়ে থাকতে পারে। পরের কিউআর কোডের দিকে ক্যামেরা ধরুন।',
-        touchAlignFlat: 'ফোনটি দেয়ালের কিউআর চিহ্নের উপর সোজা করে ধরে আবার চাপুন।',
         lostEyebrow: 'ট্র্যাকিং থেমেছে',
         lostTitle: 'ক্যামেরা ঢাকা পড়েছে বা ট্র্যাকিং হারিয়েছে',
         lostHint: 'গন্তব্য ({place}) সংরক্ষিত আছে। আবার শুরু করতে "পুনরায় মেলান" চাপুন।',
@@ -239,6 +304,31 @@ const state = {
         absolute: false,     // The readings are compass headings (deviceorientationabsolute), not relative turns
         lastAt: 0,           // When the last reading came (performance.now)
         trackedAtReading: null, // Live mode: the tracked heading when that reading came
+        gyroBasis: null,     // The last orientation reading without the compass (deviceorientation), for the wall touch
+        gyroAt: 0,
+        gravity: null,       // devicemotion: accelerometer with gravity, device frame (m/s²)
+        accel: null,         // devicemotion: acceleration without gravity (m/s²)
+        rotation: null,      // devicemotion: gyroscope { alpha, beta, gamma } in degrees per second
+        motionAt: 0,
+        yawTotal: null,      // The gyroscope's turning about the vertical, added up (radians)
+        motionStamp: null,   // event.timeStamp of the last devicemotion event
+    },
+    // Connecting the phone to the wall at a QR code (ISM-203)
+    wall: {
+        calibration: null,   // The WallCalibration under way
+        status: null,        // Its last status
+        mode: null,          // 'xr' or 'camera'
+        fix: null,           // What it started from (see currentWallFix)
+        returnTo: null,      // The phase Cancel goes back to: 'verified' or 'guiding'
+        luma: null,          // { mean, darkShare, p90, at }: brightness of the last camera picture read for it
+        lumaAt: 0,
+        result: null,        // The last successful calibration's result (for the diagnostics panel)
+        failure: null,
+        calibratedSlug: null, // The code the current line-up was calibrated at
+        resetPending: false,  // The tracking frame was reset since the last sample
+        debug: false,
+        debugAt: -Infinity,
+        lumaCanvas: null,
     },
     walk: {
         offsetM: 0,
@@ -273,6 +363,9 @@ const state = {
         roughCompass: false, // Lined up by the compass only, not yet by a QR code
         drift: null,         // M.watchDrift state since the last line-up
         driftWarnedAt: 0,
+        qrFix: null,         // The last QR line-up: { slug, code, centre, heading, eye, spreadDeg, ambiguous, at } (WebXR frame)
+        headingSource: null, // What the line-up's facing came from: 'qr', 'wall', 'compass' or 'corridor'
+        resetAt: 0,          // When the tracking frame was last reset
     },
     rafId: null,
 };
@@ -388,7 +481,6 @@ function setPhase(phase, extra = {}) {
     const eyebrow = $('align-eyebrow');
     const title = $('align-title');
     const hint = $('align-hint');
-    const touchBtn = $('touch-align-btn');
     const quickBtn = $('quick-align-btn');
     const realignBtn = $('realign-btn');
     const floorBtn = $('confirm-floor-btn');
@@ -415,6 +507,10 @@ function setPhase(phase, extra = {}) {
         } else if (phase === 'arrived') {
             badge.hidden = false;
             badge.textContent = t('stateArrived');
+        } else if (phase === 'verified' || phase === 'calibrating') {
+            badge.hidden = false;
+            badge.textContent = t('stateCalibrating');
+            badge.classList.add('is-warn');
         } else if (phase === 'failed') {
             badge.hidden = true;
         } else {
@@ -423,9 +519,15 @@ function setPhase(phase, extra = {}) {
         }
     }
 
+    renderWallPanel();
+    const recalBtn = $('recal-btn');
+    if (recalBtn) {
+        recalBtn.hidden = !(phase === 'guiding' && canCalibrate());
+        recalBtn.textContent = state.wall.calibratedSlug ? t('recalibrate') : t('wallConnect');
+    }
+
     if (!panel) return;
     panel.classList.remove('is-warn', 'is-arrived');
-    if (touchBtn) touchBtn.hidden = true;
     if (quickBtn) quickBtn.hidden = true;
     if (realignBtn) realignBtn.hidden = true;
     if (floorBtn) floorBtn.hidden = true;
@@ -439,7 +541,6 @@ function setPhase(phase, extra = {}) {
         hint.textContent = extra.hint || (hasQr
             ? t('alignHintQr', { code: cp?.checkpoint_code || 'QR' })
             : t('alignHintNoQr'));
-        if (touchBtn) touchBtn.hidden = !hasQr;
         if (quickBtn) quickBtn.hidden = false;
         panel.hidden = false;
     } else if (phase === 'lost') {
@@ -599,6 +700,11 @@ async function handleCameraCodes(found, frameWidth, frameHeight, now) {
         if (state.qrAligned?.slug === code.slug && now - state.qrAligned.at < QR_REALIGN_MS) {
             return false;
         }
+        // While calibrating at a wall, and at the code the view was calibrated at, the code's rougher facing is not used.
+        if (state.wall.calibration || state.wall.calibratedSlug === code.slug) {
+            return false;
+        }
+        state.wall.calibratedSlug = null;
         state.qrAligned = { slug: code.slug, at: now };
 
         if (state.sensor.smoothBasis && code.qr) {
@@ -622,6 +728,7 @@ async function handleCameraCodes(found, frameWidth, frameHeight, now) {
             renderStep();
         }
         if (state.phase === 'aligning' || state.phase === 'floor_change') setPhase('guiding');
+        else if (state.phase === 'guiding') setPhase('guiding'); // Offers Connect to Wall for this code
         renderArScene(performance.now());
         toast(t('alignedMsg', { code: code.checkpoint_code }));
         return true;
@@ -1503,6 +1610,8 @@ function startArLoop() {
     if (state.rafId !== null) return;
     const tick = (now) => {
         if (!state.xr.session) {
+            feedCameraWall(performance.now());
+            renderWallDebug(performance.now());
             renderArScene(now, null);
         }
         state.rafId = requestAnimationFrame(tick);
@@ -1834,6 +1943,8 @@ function reportCodeSize(code, sized) {
 
 function handleXrCodes(codes, snapshot) {
     if (!codes?.length) return false;
+    // The QR-verified offer and a calibration under way keep the line-up they started from.
+    if (state.phase === 'verified' || state.phase === 'calibrating') return false;
     let sawForeign = false;
     for (const item of codes) {
         const slug = M.slugFromCode(item.text);
@@ -1842,8 +1953,12 @@ function handleXrCodes(codes, snapshot) {
             sawForeign = true;
             continue;
         }
-        // While guiding, a code just lined up on is left alone for a while (no jitter while standing at it).
+        // While guiding, a code just lined up on is left alone for a while (no jitter while standing at it),
+        // and the code the view was calibrated at by a wall touch is not used again: its facing is rougher.
         if (state.phase === 'guiding' && state.xr.alignedSlug === code.slug && performance.now() - state.xr.alignedAt < QR_REALIGN_MS) {
+            continue;
+        }
+        if (state.phase === 'guiding' && state.wall.calibratedSlug === code.slug && state.xr.frame) {
             continue;
         }
         const fit = M.estimateCodePose(item.corners, snapshot.projection, snapshot.transform, code.qr.width || 0.18);
@@ -1857,12 +1972,14 @@ function handleXrCodes(codes, snapshot) {
         // so a code printed at another size than the map says still lines up in the right place.
         const eye = [snapshot.transform[12], snapshot.transform[13], snapshot.transform[14]];
         const hit = state.xr.wallHit && performance.now() - state.xr.wallHit.at < 1500 ? state.xr.wallHit : null;
-        state.xr.sightings.push({ centre: fit.centre, heading: fit.heading, eye, wallScale: hit ? M.scaleFromWall(eye, fit, hit) : null });
+        state.xr.sightings.push({ centre: fit.centre, heading: fit.heading, eye, ambiguity: fit.ambiguity, distance: fit.distance, wallScale: hit ? M.scaleFromWall(eye, fit, hit) : null });
         if (state.xr.sightings.length > 3) state.xr.sightings.shift();
 
         const sized = M.chooseScale(state.xr.sightings, state.xr.codeScales.get(code.slug) ?? null);
         const avg = M.averagePose(M.rescaleSightings(state.xr.sightings, sized.scale));
-        const enough = state.xr.sightings.length >= 3 || (state.xr.sightings.length >= 2 && avg.spreadDeg < 10);
+        // Two or three sightings, always agreeing within 10°: three that disagree are not averaged into a
+        // facing (the oldest drops out and the next sighting is waited for).
+        const enough = state.xr.sightings.length >= 2 && avg.spreadDeg < 10;
         if (!enough) {
             if (state.phase === 'aligning') {
                 setPhase('aligning', {
@@ -1873,7 +1990,21 @@ function handleXrCodes(codes, snapshot) {
         }
 
         // Physical alignment locked to surveyed QR checkpoint position & wall heading!
+        const sightings = state.xr.sightings;
         state.xr.frame = M.alignAt(avg.centre, avg.heading, code.qr);
+        state.xr.qrFix = {
+            slug: code.slug,
+            frame: state.xr.frame,
+            centre: avg.centre,
+            heading: avg.heading,
+            eye: sightings.reduce((sum, s) => sum.map((value, i) => value + s.eye[i] / sightings.length), [0, 0, 0]),
+            spreadDeg: avg.spreadDeg,
+            ambiguity: Math.min(...sightings.map((s) => s.ambiguity ?? Infinity)),
+            distance: sightings.reduce((sum, s) => sum + (s.distance || 0), 0) / sightings.length,
+            at: performance.now(),
+        };
+        state.xr.headingSource = 'qr';
+        state.wall.calibratedSlug = null;
         state.xr.alignedCode = code.checkpoint_code;
         state.xr.alignedSlug = code.slug;
         state.xr.alignedAt = performance.now();
@@ -1896,7 +2027,9 @@ function handleXrCodes(codes, snapshot) {
             if (select && [...select.options].some((o) => o.value === place)) select.value = place;
             loadRoute(place);
         }
-        setPhase('guiding');
+        // The first line-up (and the one on a new floor) offers to connect to the wall; later ones guide on.
+        const offer = state.phase === 'aligning' || state.phase === 'floor_change';
+        setPhase(offer ? 'verified' : 'guiding');
         toast(t('alignedMsg', { code: code.checkpoint_code }));
         return true;
     }
@@ -1906,42 +2039,354 @@ function handleXrCodes(codes, snapshot) {
     return false;
 }
 
-function touchAlignCheckpoint() {
-    const cp = activeCheckpoint();
-    if (!cp?.qr) {
-        quickAlignCorridor();
-        return;
+// ---- connecting the phone to the wall at a QR code (ISM-203) -----------------
+
+/** A QR line-up older than this is not used for a wall calibration: tracking may have drifted since. */
+const WALL_FIX_MAX_AGE_MS = 120000;
+/** Brightness of the camera picture is read this often while calibrating (ms). */
+const WALL_LUMA_MS = 100;
+
+/**
+ * What a wall calibration starts from. Live tracking: the last QR line-up in the WebXR frame (code centre,
+ * the code's facing, where the camera was). Camera mode: the code last lined up on, with the wall's facing
+ * in the gyroscope's frame as that line-up put it. Null when there is nothing recent to calibrate.
+ */
+function currentWallFix(mode) {
+    if (mode === 'xr') {
+        const fix = state.xr.qrFix;
+        const code = fix ? state.codesBySlug.get(fix.slug) : null;
+        if (!fix || !code?.qr || !state.xr.frame || performance.now() - fix.at > WALL_FIX_MAX_AGE_MS) return null;
+        return {
+            slug: code.slug,
+            code: code.checkpoint_code,
+            label: code.label || code.checkpoint_code,
+            floor: code.floor_code,
+            qr: code.qr,
+            frame: fix.frame,
+            heading: fix.heading,
+            centre: fix.centre,
+            eye: fix.eye,
+        };
     }
-    if (state.xr.session && state.xr.lastCamMat) {
-        const m = state.xr.lastCamMat;
-        const eye = [m[12], m[13], m[14]];
-        const fwd = [-m[8], -m[9], -m[10]];
-        const aligned = M.alignByTouch(eye, fwd, cp.qr);
-        if (!aligned) {
-            toast(t('touchAlignFlat'));
-            return;
+    const code = state.qrAligned ? state.codesBySlug.get(state.qrAligned.slug) : null;
+    if (!code?.qr || state.sensor.mallOffset === null || !state.sensor.relativeSeen) return null;
+    return {
+        slug: code.slug,
+        code: code.checkpoint_code,
+        label: code.label || code.checkpoint_code,
+        floor: code.floor_code,
+        qr: code.qr,
+        heading: M.wrapAngle((Number(code.qr.yaw) || 0) * M.DEG - state.sensor.mallOffset),
+    };
+}
+
+/** Whether a wall calibration can start now (a recent QR line-up and its sensors). */
+function canCalibrate() {
+    if (state.wall.calibration) return false;
+    if (state.xr.session) return Boolean(state.xr.qrFix && state.xr.frame);
+    return state.cameraActive && Boolean(currentWallFix('camera'));
+}
+
+/** The text of a calibration message (the keys wall_<message>). */
+function wallMessage(key, details = {}) {
+    const deg = Number.isFinite(details?.linkChangeDeg) ? details.linkChangeDeg.toFixed(1) : '';
+    return t(`wall_${key}`, { code: state.wall.fix?.code || 'QR', deg });
+}
+
+/** Shows the QR-verified offer, the calibration under way, or its failure (phases verified and calibrating). */
+function renderWallPanel() {
+    const panel = $('wall-panel');
+    if (!panel) return;
+    const phase = state.phase;
+    const shown = phase === 'verified' || phase === 'calibrating';
+    panel.hidden = !shown;
+    if (!shown) return;
+
+    const fix = state.wall.fix || currentWallFix(state.xr.session ? 'xr' : 'camera');
+    const code = fix?.code || 'QR';
+    const running = Boolean(state.wall.calibration);
+    const failure = !running && phase === 'calibrating' ? state.wall.failure : null;
+    const status = running ? state.wall.status : null;
+    const set = (id, text) => {
+        const element = $(id);
+        if (element) element.textContent = text;
+    };
+    const show = (id, visible) => {
+        const element = $(id);
+        if (element) element.hidden = !visible;
+    };
+
+    panel.classList.toggle('is-warn', Boolean(failure));
+    if (failure) {
+        set('wall-eyebrow', t('wallEyebrow', { code }));
+        set('wall-title', t('wallFailedTitle'));
+        set('wall-hint', t('wallFailedHint'));
+        set('wall-status', wallMessage(failure.reason, failure));
+    } else if (running) {
+        set('wall-eyebrow', t('wallEyebrow', { code }));
+        set('wall-title', t('wallTitle'));
+        set('wall-hint', t('wallOffer'));
+        set('wall-status', wallMessage(status?.message || 'waiting', status?.details));
+    } else {
+        set('wall-eyebrow', t('verifiedEyebrow'));
+        set('wall-title', fix ? t('verifiedTitle', { floor: floorName(fix.floor), place: fix.label }) : '');
+        set('wall-hint', t('wallOffer'));
+        set('wall-status', '');
+    }
+    show('wall-progress', running);
+    const fill = $('wall-progress-fill');
+    if (fill) fill.style.width = `${Math.round((status?.progress || 0) * 100)}%`;
+    show('wall-connect-btn', phase === 'verified');
+    show('wall-retry-btn', Boolean(failure));
+    show('wall-skip-btn', !running);
+    show('wall-cancel-btn', running);
+}
+
+/** Connect to Wall (and Try again, and Recalibrate): starts a calibration at the last QR code. */
+function startWallCalibration() {
+    const mode = state.xr.session ? 'xr' : 'camera';
+    const fix = currentWallFix(mode);
+    if (!fix) {
+        // Nothing recent to calibrate against: scan a QR code first.
+        state.wall.fix = null;
+        state.wall.calibration = null;
+        if (state.xr.session) {
+            state.xr.alignedSlug = null;
+            setPhase('aligning', { hint: t('wallNeedQr') });
+        } else {
+            setPhase('guiding');
         }
-        state.xr.frame = aligned;
-        state.xr.alignedCode = cp.checkpoint_code;
-        state.xr.floorLocked = false;
-        state.xr.roughCompass = false;
-        state.xr.compassStart = false;
-        state.xr.drift = null;
-        state.confirmedFloor = cp.floor_code;
-        state.pendingFloor = null;
-        setPhase('guiding');
-        toast(t('alignedMsg', { code: cp.checkpoint_code }));
+        toast(t('wallNeedQr'));
+        return false;
+    }
+    if (state.phase !== 'calibrating') state.wall.returnTo = state.phase === 'verified' ? 'verified' : 'guiding';
+    state.wall.fix = fix;
+    state.wall.mode = mode;
+    state.wall.failure = null;
+    state.wall.resetPending = false;
+    state.wall.luma = null;
+    state.wall.lumaAt = 0;
+    state.wall.calibration = new WallCalibration({ fix, mode, now: performance.now() });
+    state.wall.status = state.wall.calibration.status;
+    clearXrDomBillboards();
+    setPhase('calibrating');
+    return true;
+}
+
+/** Cancel: stops the calibration and goes back to where it started (the offer, or guiding). */
+function cancelWallCalibration() {
+    state.wall.calibration?.cancel();
+    state.wall.calibration = null;
+    state.wall.status = null;
+    state.wall.failure = null;
+    setPhase(state.wall.returnTo === 'verified' && currentWallFix(state.wall.mode || 'xr') ? 'verified' : 'guiding');
+}
+
+/** Continue without calibration: guides with the QR code's own line-up (or the last calibrated one). */
+function continueWithoutCalibration() {
+    state.wall.calibration?.cancel();
+    state.wall.calibration = null;
+    state.wall.status = null;
+    state.wall.failure = null;
+    if (state.xr.session && !state.xr.headingSource) state.xr.headingSource = 'qr';
+    setPhase('guiding');
+}
+
+/**
+ * Feeds one sample to the calibration under way and acts on its status: a success replaces the line-up,
+ * a failure is shown with its reason (Try again or Continue without calibration).
+ */
+function wallStep(sample) {
+    const calibration = state.wall.calibration;
+    if (!calibration) return null;
+    const status = calibration.update(sample);
+    state.wall.status = status;
+    if (status.stage === 'success') {
+        applyWallResult(calibration.result);
+    } else if (status.stage === 'failed') {
+        failWallCalibration(calibration.failure);
+    } else {
+        renderWallPanel();
+    }
+    return status;
+}
+
+function failWallCalibration(failure) {
+    state.wall.calibration = null;
+    state.wall.failure = failure;
+    if (failure?.reason === 'reset' || (state.xr.session && !state.xr.frame)) {
+        // The tracking frame was reset: the QR line-up no longer holds, so scan a QR code again.
+        state.wall.fix = null;
+        setPhase('aligning', { hint: t('trackingReset') });
+        toast(wallMessage('reset'));
         return;
     }
-    // Non-WebXR sensor fallback: align to checkpoint's known wall heading
-    if (state.sensor.smoothBasis) {
-        const faceRad = ((Number(cp.qr.yaw) || 0) * Math.PI) / 180 + Math.PI;
-        state.sensor.mallOffset = M.wrapAngle(faceRad - state.sensor.smoothBasis.yaw);
+    setPhase('calibrating');
+    renderWallDebug(performance.now(), null, true);
+}
+
+/** A successful calibration: the touched wall's facing replaces the QR code's (live tracking: the whole line-up). */
+function applyWallResult(result) {
+    const fix = state.wall.fix;
+    state.wall.calibration = null;
+    state.wall.failure = null;
+    let correction = null;
+    if (state.wall.mode === 'xr') {
+        state.xr.frame = result.alignment;
+        state.xr.floorLocked = false;
+        state.xr.headingSource = 'wall';
+        state.xr.alignedSlug = fix.slug;
+        state.xr.alignedAt = performance.now();
+        state.xr.drift = null;
+        state.wall.calibratedSlug = fix.slug;
+        correction = result.headingCorrectionDeg;
+        const lookingAt = state.xr.lastCamMat ? trackedHeading(state.xr.lastCamMat) : null;
+        if (lookingAt !== null) learnCompass(M.wrapAngle(lookingAt - state.xr.frame.angle));
+    } else {
+        const before = state.sensor.mallOffset;
+        state.sensor.mallOffset = M.wrapAngle((Number(fix.qr.yaw) || 0) * M.DEG - result.wallHeading);
+        correction = before === null ? null : M.wrapAngle(state.sensor.mallOffset - before) / M.DEG;
+        state.wall.calibratedSlug = fix.slug;
+        if (state.sensor.smoothBasis) learnCompass(M.wrapAngle(state.sensor.smoothBasis.yaw + state.sensor.mallOffset));
     }
-    state.confirmedFloor = cp.floor_code;
+    state.wall.result = { ...result, headingCorrectionDeg: correction, mode: state.wall.mode, slug: fix.slug };
+    state.confirmedFloor = fix.floor;
     state.pendingFloor = null;
     setPhase('guiding');
-    toast(t('alignedMsg', { code: cp.checkpoint_code }));
+    toast(Number.isFinite(correction)
+        ? t('wallSuccessDetail', { deg: Math.abs(correction).toFixed(1) })
+        : t('wallSuccess'));
+    renderWallDebug(performance.now(), null, true);
+}
+
+/** The phone's motion and orientation readings for a calibration sample, each only while fresh. */
+function wallSensorReadings(now) {
+    const sensor = state.sensor;
+    const motionFresh = sensor.motionAt > 0 && now - sensor.motionAt < 500;
+    const basisFresh = sensor.gyroAt > 0 && now - sensor.gyroAt < 1500;
+    return {
+        gravity: motionFresh ? sensor.gravity : null,
+        rotation: motionFresh ? sensor.rotation : null,
+        accel: motionFresh ? sensor.accel : null,
+        yawTotal: motionFresh ? sensor.yawTotal : null,
+        basis: basisFresh ? sensor.gyroBasis : null,
+    };
+}
+
+/** Live tracking: one calibration sample per XR frame, with or without a pose. */
+function feedXrWall(xrFrame, camMat, now) {
+    if (!state.wall.calibration || state.wall.mode !== 'xr') return;
+    let luma = null;
+    if (camMat && state.xr.scanner?.luminance && now - state.wall.lumaAt >= WALL_LUMA_MS) {
+        state.wall.lumaAt = now;
+        luma = state.xr.scanner.luminance(xrFrame, state.xr.refSpace);
+        if (luma) state.wall.luma = { ...luma, at: now };
+    }
+    const hit = state.xr.wallHit && now - state.xr.wallHit.at < 1500 ? state.xr.wallHit : null;
+    const reset = state.wall.resetPending;
+    state.wall.resetPending = false;
+    wallStep({ time: now, pose: camMat, luma, wallHit: hit, reset, ...wallSensorReadings(now) });
+}
+
+/** The brightness of the camera picture (camera mode), read at 32 × 24 pixels. */
+function videoLuma() {
+    const video = $('camera');
+    if (!video || video.readyState < 2 || !video.videoWidth) return null;
+    state.wall.lumaCanvas ??= Object.assign(document.createElement('canvas'), { width: 32, height: 24 });
+    const context = state.wall.lumaCanvas.getContext('2d', { willReadFrequently: true });
+    try {
+        context.drawImage(video, 0, 0, 32, 24);
+        return M.lumaStats(context.getImageData(0, 0, 32, 24).data, 32, 24);
+    } catch {
+        return null;
+    }
+}
+
+/** Camera mode: one calibration sample per animation frame. */
+function feedCameraWall(now) {
+    if (!state.wall.calibration || state.wall.mode !== 'camera') return;
+    let luma = null;
+    if (now - state.wall.lumaAt >= WALL_LUMA_MS) {
+        state.wall.lumaAt = now;
+        luma = videoLuma();
+        if (luma) state.wall.luma = { ...luma, at: now };
+    }
+    wallStep({ time: now, pose: null, luma, ...wallSensorReadings(now) });
+}
+
+/**
+ * The tracking frame was reset (XRReferenceSpace "reset"): every WebXR position from before means
+ * something else now, so the line-up, the QR line-up and any calibration under way are dropped rather
+ * than carried over, and the visitor scans a QR code again.
+ */
+function handleTrackingReset() {
+    state.xr.resetAt = performance.now();
+    state.xr.frame = null;
+    state.xr.qrFix = null;
+    state.xr.alignedCode = null;
+    state.xr.alignedSlug = null;
+    state.xr.sightings = [];
+    state.xr.floorLocked = false;
+    state.xr.drift = null;
+    state.xr.wallHit = null;
+    state.xr.roughCompass = false;
+    state.xr.compassStart = false;
+    state.xr.headingSource = null;
+    state.xr.liveMallPos = null;
+    state.xr.liveYaw = null;
+    state.wall.calibratedSlug = null;
+    clearXrDomBillboards();
+    if (state.wall.calibration) {
+        // The calibration fails with the reason on its next sample.
+        state.wall.resetPending = true;
+        return;
+    }
+    state.wall.fix = null;
+    setPhase('aligning', { hint: t('trackingReset') });
+    toast(t('trackingReset'));
+}
+
+/** Whether the hidden diagnostics panel is on: #debug in the address, or localStorage ism-ar-debug = 1. */
+function wallDebugEnabled() {
+    if (/(^|[#&])debug\b/.test(location.hash)) return true;
+    try {
+        return localStorage.getItem('ism-ar-debug') === '1';
+    } catch {
+        return false;
+    }
+}
+
+/** The hidden diagnostics panel: what the line-up and the calibration are based on, at most 4 times a second. */
+function renderWallDebug(now, poseGood = null, force = false) {
+    const panel = $('ar-debug');
+    if (!panel || !state.wall.debug || (!force && now - state.wall.debugAt < 250)) return;
+    state.wall.debugAt = now;
+    panel.hidden = false;
+    const sensor = state.sensor;
+    const round = (value, digits = 1) => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(digits) : '–');
+    const degrees = (radians) => (typeof radians === 'number' ? radians / M.DEG : null);
+    const tilt = M.tiltFromGravity(sensor.gravity);
+    const back = M.backTiltDeg(sensor.gravity);
+    const speed = sensor.rotation ? Math.hypot(sensor.rotation.alpha, sensor.rotation.beta, sensor.rotation.gamma) : null;
+    const accel = sensor.accel ? Math.hypot(...sensor.accel) : null;
+    const fix = state.xr.qrFix;
+    const status = state.wall.status;
+    const result = state.wall.result;
+    const position = state.xr.session ? state.xr.liveMallPos : null;
+    const facing = state.xr.session
+        ? state.xr.liveYaw
+        : sensor.smoothBasis && sensor.mallOffset !== null ? M.wrapAngle(sensor.smoothBasis.yaw + sensor.mallOffset) : null;
+    const lines = [
+        `map position ${position ? `x ${round(position.x, 2)} y ${round(position.y, 2)} m` : '–'} · facing ${round(degrees(facing))}° (map yaw)`,
+        `phase ${state.phase} · ${state.xr.session ? 'live tracking' : 'camera mode'} · heading from ${state.xr.headingSource || (state.wall.calibratedSlug ? 'wall' : 'qr')}`,
+        `tracking ${poseGood === null ? '–' : poseGood ? 'good' : 'lost'} · last good ${state.xr.lastGoodPoseMs ? Math.round(now - state.xr.lastGoodPoseMs) : '–'} ms · reset ${state.xr.resetAt ? Math.round((now - state.xr.resetAt) / 1000) + ' s ago' : 'never'}`,
+        `QR ${fix ? `${state.codesBySlug.get(fix.slug)?.checkpoint_code || fix.slug} facing ${round(degrees(fix.heading))}° spread ${round(fix.spreadDeg)}° ambiguity ${round(fix.ambiguity, 2)} at ${round(fix.distance, 2)} m` : '–'}`,
+        `tilt pitch ${round(tilt?.pitchDeg)}° roll ${round(tilt?.rollDeg)}° · back ${round(back)}° · turning ${round(speed)}°/s · accel ${round(accel, 2)} m/s²`,
+        `gyro yaw ${round(degrees(M.basisHeading(sensor.gyroBasis)))}° · added ${round(degrees(sensor.yawTotal))}° · luma ${round(state.wall.luma?.mean, 3)} dark ${round(state.wall.luma?.darkShare, 2)}`,
+        `calibration ${state.wall.calibration ? `${status?.stage} · ${status?.message} · ${(status?.reasons || []).join(', ')}` : state.wall.failure ? `failed: ${state.wall.failure.reason}` : '–'}`,
+        `last result ${result ? `${result.mode} at ${result.slug}: corrected ${round(result.headingCorrectionDeg)}° · moved ${round((result.shiftM ?? NaN) * 100)} cm · plane ${result.planeSource || '–'} · link change ${round(result.linkChangeDeg)}° · spread ${round(result.spreadDeg, 2)}° · ${result.headingSource}` : '–'}`,
+    ];
+    panel.textContent = lines.join('\n');
 }
 
 function quickAlignCorridor() {
@@ -1976,6 +2421,9 @@ function quickAlignCorridor() {
 function confirmFloorTransition() {
     const targetFloor = state.pendingFloor;
     state.xr.frame = null;
+    state.xr.qrFix = null;
+    state.xr.headingSource = null;
+    state.wall.calibratedSlug = null;
     state.xr.alignedCode = null;
     state.xr.sightings = [];
     state.xr.floorLocked = false;
@@ -2053,6 +2501,15 @@ async function startXrSession() {
         state.xr.compassStart = true;
         state.xr.roughCompass = false;
         state.xr.drift = null;
+        state.xr.qrFix = null;
+        state.xr.headingSource = null;
+        state.wall.calibration = null;
+        state.wall.failure = null;
+        state.wall.fix = null;
+        state.wall.calibratedSlug = null;
+        state.wall.resetPending = false;
+        // A reset tracking frame (lost and found again elsewhere) invalidates every WebXR position kept.
+        refSpace.addEventListener?.('reset', handleTrackingReset);
         clearXrDomBillboards();
         document.documentElement.classList.add('is-xr');
         document.body.classList.add('is-xr');
@@ -2077,9 +2534,16 @@ async function startXrSession() {
             state.xr.sightings = [];
             state.xr.lastCamMat = null;
             state.xr.frame = null;
+            state.xr.qrFix = null;
+            state.xr.headingSource = null;
             state.xr.alignedCode = null;
             state.xr.liveMallPos = null;
             state.xr.liveYaw = null;
+            state.wall.calibration?.cancel();
+            state.wall.calibration = null;
+            state.wall.failure = null;
+            state.wall.fix = null;
+            state.wall.calibratedSlug = null;
             clearXrDomBillboards();
             document.documentElement.classList.remove('is-xr');
             document.body.classList.remove('is-xr');
@@ -2107,7 +2571,10 @@ async function startXrSession() {
             const hasGoodPose = Boolean(pose?.views?.length && pose.emulatedPosition !== true);
 
             // Detect tracking loss / camera covered -> pause overlays while preserving destination!
+            // (A wall calibration covers the camera on purpose: it gets its sample without a pose.)
             if (!hasGoodPose) {
+                feedXrWall(xrFrame, null, performance.now());
+                renderWallDebug(performance.now(), false);
                 if (state.phase === 'guiding' && time - state.xr.lastGoodPoseMs > 1200) {
                     clearXrDomBillboards();
                     setPhase('lost');
@@ -2129,6 +2596,13 @@ async function startXrSession() {
                 }
             }
 
+            if (state.wall.calibration) {
+                feedXrWall(xrFrame, state.xr.lastCamMat, performance.now());
+                gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+                gl.viewport(0, 0, layer.framebufferWidth, layer.framebufferHeight);
+            }
+            renderWallDebug(performance.now(), true);
+
             // Look for QR codes while aligning, on floor transitions, and about once a second while guiding,
             // so walking past any QR code of the map lines the view up with it again.
             const guidingScan = state.phase === 'guiding' && time - state.xr.lastGuidingScanMs >= GUIDING_SCAN_MS;
@@ -2144,8 +2618,9 @@ async function startXrSession() {
                 tryCompassStart(camMat);
             }
 
-            // Do not draw 3D route/signs until alignment succeeded (or while paused/lost/floor-changing)
-            if (!state.xr.frame || state.phase === 'aligning' || state.phase === 'lost' || state.phase === 'floor_change') {
+            // Do not draw 3D route/signs until alignment succeeded (or while paused/lost/floor-changing, or
+            // while the QR-verified offer or a wall calibration is on screen)
+            if (!state.xr.frame || ['aligning', 'lost', 'floor_change', 'verified', 'calibrating'].includes(state.phase)) {
                 clearXrDomBillboards();
                 return;
             }
@@ -2156,8 +2631,10 @@ async function startXrSession() {
                     if (hits.length) {
                         const hitPose = hits[0].getPose(refSpace);
                         const hitY = hitPose?.transform?.position?.y;
+                        // Only a level surface is the floor: a hit on a wall must not set the floor height.
+                        const hitUp = hitPose?.transform?.matrix?.[5];
                         const eyeY = camMat[13];
-                        if (typeof hitY === 'number' && hitY < eyeY - 0.6 && hitY > eyeY - 2.3) {
+                        if (typeof hitY === 'number' && typeof hitUp === 'number' && hitUp > 0.9 && hitY < eyeY - 0.6 && hitY > eyeY - 2.3) {
                             const floorZ = activeFloorSlice()?.floorZ ?? 0;
                             state.xr.frame = M.onFloor(state.xr.frame, hitY, floorZ);
                             state.xr.floorLocked = true;
@@ -2294,7 +2771,12 @@ function handleOrientation(event) {
         state.sensor.trackedAtReading = state.xr.session && state.xr.lastCamMat ? trackedHeading(state.xr.lastCamMat) : null;
         state.sensor.compassBasis = blendBasis(state.sensor.compassBasis, raw);
         if (state.sensor.relativeSeen) return;
-    } else if (!state.sensor.relativeSeen) {
+    } else {
+        // Without the compass: what the wall touch bridges the covered camera with (unsmoothed).
+        state.sensor.gyroBasis = raw;
+        state.sensor.gyroAt = performance.now();
+    }
+    if (!isCompass && !state.sensor.relativeSeen) {
         state.sensor.relativeSeen = true;
         // From now on the view turns by the gyroscope: keep the mall heading it shows.
         if (state.sensor.smoothBasis && state.sensor.mallOffset !== null) {
@@ -2311,9 +2793,37 @@ function bindOrientation() {
     window.addEventListener('deviceorientation', handleOrientation);
 }
 
+/**
+ * Keeps the latest motion readings for the wall touch: gravity (accelerometer with gravity), acceleration,
+ * the gyroscope's turning speeds, and the turning about the vertical added up (radians, counterclockwise
+ * seen from above). A gap of more than 0.1 s between readings adds at most 0.1 s of turning.
+ */
+function recordMotion(event) {
+    const sensor = state.sensor;
+    const finite = (value) => typeof value === 'number' && Number.isFinite(value);
+    const g = event.accelerationIncludingGravity;
+    sensor.gravity = g && finite(g.x) && finite(g.y) && finite(g.z) ? [g.x, g.y, g.z] : null;
+    const a = event.acceleration;
+    sensor.accel = a && finite(a.x) && finite(a.y) && finite(a.z) ? [a.x, a.y, a.z] : null;
+    const r = event.rotationRate;
+    sensor.rotation = r && (finite(r.alpha) || finite(r.beta) || finite(r.gamma))
+        ? { alpha: Number(r.alpha) || 0, beta: Number(r.beta) || 0, gamma: Number(r.gamma) || 0 }
+        : null;
+    const now = performance.now();
+    const stamp = finite(event.timeStamp) && event.timeStamp > 0 ? event.timeStamp : now;
+    const rate = sensor.rotation && sensor.gravity ? M.yawRate(sensor.rotation, sensor.gravity) : null;
+    if (rate !== null) {
+        const dt = sensor.motionStamp === null ? 0 : Math.min(0.1, Math.max(0, (stamp - sensor.motionStamp) / 1000));
+        sensor.yawTotal = (sensor.yawTotal ?? 0) + rate * dt;
+    }
+    sensor.motionStamp = stamp;
+    sensor.motionAt = now;
+}
+
 function bindMotion() {
     if (typeof window === 'undefined' || !('DeviceMotionEvent' in window)) return;
     window.addEventListener('devicemotion', (event) => {
+        recordMotion(event);
         // In WebXR 6-DoF mode, ARCore tracks exact metres directly; stride detector is fallback
         if (state.xr.session || !state.cameraActive || !state.route?.path?.length) return;
         const acc = event.acceleration;
@@ -2685,7 +3195,16 @@ function boot() {
     $('done-ar-btn')?.addEventListener('click', exitPage);
     $('align-btn')?.addEventListener('click', alignToRoute);
     $('realign-btn')?.addEventListener('click', alignToRoute);
-    $('touch-align-btn')?.addEventListener('click', touchAlignCheckpoint);
+    $('wall-connect-btn')?.addEventListener('click', startWallCalibration);
+    $('wall-retry-btn')?.addEventListener('click', startWallCalibration);
+    $('recal-btn')?.addEventListener('click', startWallCalibration);
+    $('wall-skip-btn')?.addEventListener('click', continueWithoutCalibration);
+    $('wall-cancel-btn')?.addEventListener('click', cancelWallCalibration);
+    state.wall.debug = wallDebugEnabled();
+    window.addEventListener('hashchange', () => {
+        state.wall.debug = wallDebugEnabled();
+        if (!state.wall.debug && $('ar-debug')) $('ar-debug').hidden = true;
+    });
     $('quick-align-btn')?.addEventListener('click', quickAlignCorridor);
     $('confirm-floor-btn')?.addEventListener('click', confirmFloorTransition);
     $('voice-toggle')?.addEventListener('click', toggleVoice);
@@ -2751,7 +3270,13 @@ window.ismAr = {
     setPhase,
     handleXrCodes,
     handleCameraCodes,
-    touchAlignCheckpoint,
+    startWallCalibration,
+    cancelWallCalibration,
+    continueWithoutCalibration,
+    wallStep,
+    currentWallFix,
+    handleTrackingReset,
+    recordMotion,
     quickAlignCorridor,
     confirmFloorTransition,
     tryCompassStart,

@@ -9,7 +9,7 @@
     <link rel="icon" href="{{ asset('favicon.svg') }}?v=1" type="image/svg+xml">
     <link rel="icon" href="{{ asset('favicon.ico') }}?v=1" sizes="any">
     <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}?v=1">
-    <link rel="stylesheet" href="{{ asset('ar/ar.css') }}?v=10">
+    <link rel="stylesheet" href="{{ asset('ar/ar.css') }}?v=11">
 </head>
 <body>
 <video id="camera" class="camera" autoplay playsinline muted></video>
@@ -65,13 +65,40 @@
         <h2 id="align-title" class="align-title"></h2>
         <p id="align-hint" class="align-hint"></p>
         <div class="align-actions">
-            <button type="button" id="touch-align-btn" class="pill-btn primary" hidden data-t="touchAlign">Hold phone flat on QR</button>
             <button type="button" id="quick-align-btn" class="pill-btn" hidden data-t="quickAlign">Quick align ahead</button>
             <button type="button" id="realign-btn" class="pill-btn primary" hidden data-t="realign">Re-align</button>
             <button type="button" id="confirm-floor-btn" class="pill-btn primary" hidden></button>
             <button type="button" id="done-ar-btn" class="pill-btn primary" hidden data-t="doneExit">Done · Back to map</button>
         </div>
     </section>
+
+    <section id="wall-panel" class="align-panel wall-panel" hidden aria-live="polite">
+        <p id="wall-eyebrow" class="align-eyebrow"></p>
+        <h2 id="wall-title" class="align-title"></h2>
+        <svg class="wall-figure" viewBox="0 0 160 72" role="img" aria-label="Phone held flat against the wall at the QR code">
+            <rect x="6" y="4" width="14" height="64" rx="2" class="wall-figure-wall"/>
+            <rect x="22" y="22" width="16" height="16" class="wall-figure-code"/>
+            <rect x="24" y="24" width="5" height="5" class="wall-figure-dot"/>
+            <rect x="31" y="24" width="5" height="5" class="wall-figure-dot"/>
+            <rect x="24" y="31" width="5" height="5" class="wall-figure-dot"/>
+            <rect x="40" y="10" width="9" height="40" rx="3" class="wall-figure-phone"/>
+            <path d="M64 30 H108 M100 24 L108 30 L100 36" class="wall-figure-arrow"/>
+            <text x="116" y="34" class="wall-figure-label">hold</text>
+        </svg>
+        <p id="wall-hint" class="align-hint"></p>
+        <div id="wall-progress" class="wall-progress" hidden aria-hidden="true">
+            <div id="wall-progress-fill" class="wall-progress-fill"></div>
+        </div>
+        <p id="wall-status" class="wall-status" role="status"></p>
+        <div class="align-actions">
+            <button type="button" id="wall-connect-btn" class="pill-btn primary" hidden data-t="wallConnect">Connect to Wall</button>
+            <button type="button" id="wall-retry-btn" class="pill-btn primary" hidden data-t="wallRetry">Try again</button>
+            <button type="button" id="wall-skip-btn" class="pill-btn" hidden data-t="wallSkip">Continue without calibration</button>
+            <button type="button" id="wall-cancel-btn" class="pill-btn" hidden data-t="wallCancel">Cancel</button>
+        </div>
+    </section>
+
+    <pre id="ar-debug" class="ar-debug" hidden></pre>
 
     <div class="hud-footer-stack">
         <div id="turn-cue" class="turn-cue" role="status" aria-live="polite" hidden></div>
@@ -81,6 +108,7 @@
                 <canvas id="minimap" width="184" height="184"></canvas>
                 <span id="minimap-floor" class="minimap-floor"></span>
             </div>
+            <button type="button" id="recal-btn" class="xr-pill recal-pill" hidden data-t="wallConnect">Connect to Wall</button>
             <button type="button" id="xr-btn" class="xr-pill" hidden data-t="enableXr">⚡ Live 6-DoF AR</button>
         </div>
 
@@ -112,6 +140,6 @@
 </div>
 
 <script type="application/json" id="ar-config">@json($config)</script>
-<script type="module" src="{{ asset('ar/ar.js') }}?v=20"></script>
+<script type="module" src="{{ asset('ar/ar.js') }}?v=21"></script>
 </body>
 </html>

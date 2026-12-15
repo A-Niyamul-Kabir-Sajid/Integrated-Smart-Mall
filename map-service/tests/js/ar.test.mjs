@@ -72,20 +72,6 @@ test('aligning at a QR code recovers the frame and converts both ways', () => {
     close(M.wrapAngle(M.headingOf([b[0] - a[0], 0, b[2] - a[2]]) - (30 * DEG + 0.7)), 0, 1e-12, 'direction');
 });
 
-test('holding the phone flat on the code faces the code the other way', () => {
-    const truth = { angle: -1.1, offset: [0.4, 0.2, -2] };
-    const qr = { x: -0.8, y: 0, z: 1.4, yaw: 0 };
-    const centre = M.toXr(truth, qr);
-    const facing = M.rotateY([1, 0, 0], 0 + truth.angle);
-    // The camera looks into the wall, a little downwards.
-    const forward = [-facing[0], -0.2, -facing[2]];
-    const aligned = M.alignByTouch(centre, forward, qr);
-
-    close(M.wrapAngle(aligned.angle - truth.angle), 0, 1e-12, 'angle');
-    closeVec(aligned.offset, truth.offset, 1e-9, 'offset');
-    assert.equal(M.alignByTouch(centre, [0.1, -0.95, 0], qr), null, 'a phone lying flat says nothing about the wall');
-});
-
 test('the floor can be put where the phone found it', () => {
     const aligned = M.onFloor({ angle: 0.3, offset: [1, 2, 3] }, -1.32, 5);
     assert.deepEqual(aligned.offset, [1, -6.32, 3]);
@@ -296,19 +282,47 @@ test('CodeScanner.dispose releases WebGL resources cleanly and foreign QR codes 
         scanner.program = 'p1';
         scanner.vertexArray = 'v1';
         scanner.sampler = 's1';
-        scanner.framebuffer = 'f1';
-        scanner.target = 't1';
-        scanner.buffer = new Uint8Array(4);
+        // The QR picture and the small brightness read for the wall touch (ISM-203) each have their own target.
+        scanner.slots = {
+            main: { framebuffer: 'f1', target: 't1', buffer: new Uint8Array(4) },
+            small: { framebuffer: 'f2', target: 't2', buffer: new Uint8Array(4) },
+        };
         scanner.dispose();
-        assert.deepEqual(deleted, [['program', 'p1'], ['vao', 'v1'], ['sampler', 's1'], ['fbo', 'f1'], ['tex', 't1']]);
+        assert.deepEqual(deleted, [['program', 'p1'], ['vao', 'v1'], ['sampler', 's1'], ['fbo', 'f1'], ['tex', 't1'], ['fbo', 'f2'], ['tex', 't2']]);
         assert.equal(scanner.program, null);
-        assert.equal(scanner.buffer, null);
+        assert.deepEqual(scanner.slots, {});
     } finally {
         globalThis.window = origWindow;
     }
 
     const mapCodes = new Map([['k3j9x2m1q8wa', { checkpoint_code: 'G-C01' }]]);
     assert.equal(mapCodes.get(M.slugFromCode('https://other-mall.example/malls/other/map/qr/foreign999999')), undefined);
+});
+
+test('CodeScanner.luminance reads the camera picture small for the wall touch, and gives nothing without a camera picture', () => {
+    const origWindow = globalThis.window;
+    globalThis.window = {
+        XRWebGLBinding: class { getCameraImage() { return 'camera-texture'; } },
+        BarcodeDetector: class {},
+    };
+    try {
+        const renderer = { getContext: () => ({}), getRenderTarget: () => 'target', resetState: () => {}, setRenderTarget: (value) => { renderer.restored = value; } };
+        const scanner = new CodeScanner(renderer, {}, () => false);
+        const reads = [];
+        scanner.read = (texture, width, height, slot) => {
+            reads.push([texture, width, height, slot]);
+            return new Uint8Array(width * height * 4).fill(5); // nearly black: a covered camera
+        };
+        const frame = (camera) => ({ getViewerPose: () => ({ views: [{ camera }] }) });
+        const luma = scanner.luminance(frame({ width: 1920, height: 1080 }), {});
+        assert.deepEqual(reads, [['camera-texture', 32, 24, 'small']]);
+        assert.ok(luma.mean < 0.03 && luma.darkShare === 1, JSON.stringify(luma));
+        assert.equal(renderer.restored, 'target', 'the renderer gets its own render target back');
+        assert.equal(scanner.luminance(frame(undefined), {}), null, 'no camera picture (tracking lost): no reading');
+        assert.equal(scanner.luminance({ getViewerPose: () => null }, {}), null);
+    } finally {
+        globalThis.window = origWindow;
+    }
 });
 
 test('3D deviceCameraBasis has zero gimbal lock upright and rotates full 360 degrees accurately', () => {
