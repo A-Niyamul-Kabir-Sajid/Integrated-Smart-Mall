@@ -227,8 +227,12 @@ class EmbedController extends Controller
             return response()->json(['message' => $error->getMessage(), 'reason' => $error->reason, 'errors' => [$error->field => [$error->getMessage()]]], 422);
         }
 
-        /** @var array{key: ApiKey, map: MallMap, hidden_floors?: list<string>} $session */
+        /** @var array{key: ApiKey|null, map: MallMap, hidden_floors?: list<string>} $session */
         $session = $request->attributes->get('embed');
+        if (! ($session['key'] ?? null) instanceof ApiKey) {
+            // The administrators' directions tester has no API key, and AR opens for visitors from the Smart Mall app.
+            return response()->json(['message' => 'AR links open for visitors from the Smart Mall app, not from the directions tester.', 'reason' => 'admin_preview'], 403);
+        }
         $hiddenFloors = $this->embeds->normaliseHiddenFloors($session['hidden_floors'] ?? []);
 
         if ($hiddenFloors !== []) {

@@ -11,7 +11,7 @@
     <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}?v=1">
     <meta name="theme-color" content="#2563eb">
     {{-- Every page uses the light indoor theme (decision D-027). --}}
-    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=10">
+    <link rel="stylesheet" href="{{ asset('theme/indoor.css') }}?v=11">
     <script src="{{ asset('theme/admin.js') }}?v=7" defer></script>
 </head>
 <body class="{{ trim('indoor '.($bodyClass ?? '')) }}">

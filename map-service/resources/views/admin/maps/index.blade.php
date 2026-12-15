@@ -208,6 +208,7 @@
                                 <div class="map-secondary-links">
                                     <a class="button" href="{{ route('admin.maps.qr-codes', $map) }}">QR codes</a>
                                     <a class="button" href="{{ route('admin.maps.closures', $map) }}">Closures</a>
+                                    <a class="button" href="{{ route('admin.maps.directions', $map) }}">Test directions</a>
                                 </div>
                                 <div class="map-lifecycle-actions">
                                     <form method="post" action="{{ route('admin.maps.status', $map) }}" class="inline"

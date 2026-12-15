@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\ApiKeyController;
 use App\Http\Controllers\Admin\CheckpointController;
 use App\Http\Controllers\Admin\ClosureController;
+use App\Http\Controllers\Admin\DirectionsTestController;
 use App\Http\Controllers\Admin\EndPointController;
 use App\Http\Controllers\Admin\GraphController;
 use App\Http\Controllers\Admin\LoginController;
@@ -40,6 +41,11 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::patch('/maps/{mallMap}/timezone', [MapController::class, 'timezone'])->name('maps.timezone');
     Route::delete('/maps/{mallMap}', [MapController::class, 'destroy'])->name('maps.destroy');
     Route::patch('/maps/{mallMap}/shop-editor', [MapShopController::class, 'editor'])->name('maps.shop-editor');
+
+    // Test directions (ISM-204): published and draft maps in the visitors' viewer, for signed-in administrators only.
+    Route::get('/maps/{mallMap}/directions', [DirectionsTestController::class, 'show'])->name('maps.directions');
+    Route::get('/maps/{mallMap}/directions/viewer', [DirectionsTestController::class, 'viewer'])->name('maps.directions.viewer');
+    Route::get('/maps/{mallMap}/directions/diagnostics', [DirectionsTestController::class, 'diagnostics'])->middleware('throttle:60,1')->name('maps.directions.diagnostics');
 
     // QR codes belong to their map (ISM-193); the old page of every mall's codes leads to Maps.
     Route::redirect('/checkpoints', '/admin/maps')->name('checkpoints.index');

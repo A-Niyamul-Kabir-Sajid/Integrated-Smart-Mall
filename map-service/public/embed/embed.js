@@ -438,15 +438,20 @@
     }
 
     function postSelection() {
-        post('selection', { to: $('to').value || '', from: $('from').value || '', hasGraph: hasNavigableGraph() });
+        post('selection', { to: $('to').value || '', from: $('from').value || '', hasGraph: hasNavigableGraph(), step_free: $('step-free').checked });
     }
 
     function showArButton() {
-        $('ar').hidden = !hasNavigableGraph();
+        // The administrators' directions tester (ISM-204) has no AR link.
+        $('ar').hidden = !config.arLinkUrl || !hasNavigableGraph();
         postSelection();
     }
 
     async function handleHostArLinkRequest(explicitTo) {
+        if (!config.arLinkUrl) {
+            post('ar-link', { error: 'AR is not offered here.', reason: 'admin_preview' });
+            return;
+        }
         const to = explicitTo || $('to').value;
         if (!to) {
             post('ar-link', { error: t('arPickTo'), reason: 'no_to' });

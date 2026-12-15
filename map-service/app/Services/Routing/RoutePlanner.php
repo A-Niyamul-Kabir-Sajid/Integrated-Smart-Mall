@@ -31,6 +31,23 @@ class RoutePlanner
      */
     public function plan(MallMap $map, string $from, array $stops, bool $stepFree = false, string $cost = 'time', array $hiddenFloors = []): array
     {
+        return $this->planWithPath($map, $from, $stops, $stepFree, $cost, $hiddenFloors)['route'];
+    }
+
+    /**
+     * The route of plan() together with the graph it was found on and the
+     * node ids and edges it walks, for the administrators' directions tester
+     * (ISM-204) to show each segment without searching a second time.
+     *
+     * @param  list<string>  $stops
+     * @param  'time'|'distance'  $cost
+     * @param  list<string>  $hiddenFloors
+     * @return array{route: array<string, mixed>, graph: RouteGraph, nodes: list<int>, edges: list<array{to: int, length: float, seconds: float, accessible: bool, open: bool, connector: int|null}>}
+     *
+     * @throws RouteNotPossible
+     */
+    public function planWithPath(MallMap $map, string $from, array $stops, bool $stepFree = false, string $cost = 'time', array $hiddenFloors = []): array
+    {
         $graph = RouteGraph::load($map, $hiddenFloors);
         $start = $this->places->resolve($map, $graph, $from, 'from', $hiddenFloors);
         $targets = [];
@@ -68,7 +85,7 @@ class RoutePlanner
         $length = array_sum(array_column($edges, 'length'));
         $seconds = array_sum(array_column($edges, 'seconds'));
 
-        return [
+        $route = [
             'map_id' => $map->id,
             'mall_ref' => $map->mall_ref,
             'cost' => $cost,
@@ -82,6 +99,8 @@ class RoutePlanner
             'steps' => $this->steps($graph, $nodes, $edges, $start['label'], $legs),
             'computed_at' => now()->toIso8601String(),
         ];
+
+        return ['route' => $route, 'graph' => $graph, 'nodes' => $nodes, 'edges' => $edges];
     }
 
     private function kind(bool $stepFree): string
