@@ -8,6 +8,8 @@ Status: the map, its navigation graph, QR checkpoints, routes and the embedded m
 
 This module: `Contracts/MapServiceGateway` (maps, package, annotations, `mall()`, `checkpoint()`, `route()`, `embedLink()`; adapter `Adapters/HttpMapServiceGateway`, configuration `services.map_service`, check command `php artisan maps:service-check`) and `Http/Controllers/MallMapController` with the public pages `/malls/{mall}/map` (the embedded map in an iframe from a signed link) and `/malls/{mall}/map/qr/{slug}` (the address printed in QR codes). The embedded map offers **View in AR** on Android phones: the map service's AR directions page (decision D-023) opens in its own tab, lines the phone up at a QR code and draws the route on the floor; the iframe allows `xr-spatial-tracking` for it. Manual checks: [guide 42](../../../guide/TestByYourself/42_map_graph_checkpoints_and_routes.md), [guide 43](../../../guide/TestByYourself/43_mall_map_embed_and_docs.md) and [guide 46](../../../guide/TestByYourself/46_ar_directions.md) (AR directions).
 
+Map-service administrators try routes before and after publishing on **Test directions** (`/admin/maps/{id}/directions` in the map service, decision D-038): the visitors' own embedded map with an administrator's session token, and optional diagnostics from the same route engine (graph summary, each segment, the connectors taken, why a place cannot be reached). It is not part of the Smart Mall app and adds nothing to the gateway. Manual check: [guide 61](../../../guide/TestByYourself/61_map_test_directions.md).
+
 ## Read before implementation
 
 Start with [the reading order](../../00_START_HERE.md) and [task checklist](../../IMPLEMENTATION_CHECKLIST.md).

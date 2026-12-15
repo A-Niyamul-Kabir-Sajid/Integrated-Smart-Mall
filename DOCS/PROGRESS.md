@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-15: Test directions in the map service (ISM-204)
+
+Branch `feature/ISM-204-directions-tester`. Map-service administrators open **Test directions** on a map's row (published or draft) and ask for routes in the visitors' own embedded map. With **Show diagnostics** they see the graph, every segment of the route, the lifts and escalators taken and, for a place that cannot be reached, why. Decision D-038.
+
+- **One route engine.** The frame asks the visitors' route endpoint. The diagnostics call `RoutePlanner::planWithPath()`, which `plan()` now wraps, so both use the same planner and `RouteGraph`. The segment lengths add up to the route's total (tested).
+- **Why unreachable** (`RouteDiagnostics`): what the start reaches, then the first cause found by searching the same graph with one rule relaxed: closed walkways on the edge of what is reached (named), only walkways that are not step-free, only one-way walkways, or separate parts.
+- **Drafts stay private.** An administrator's session token (signed-in user and map, at most 120 minutes) replaces the key token in the tester's frame only. Key tokens, the API and visitors still refuse drafts. The tester asks for no AR links (`ar-link` answers 403 `admin_preview`).
+- **The panel** (`public/theme/directions-test.js`) accepts messages only from its own frame and origin, ignores an older answer that arrives late, and remembers its switch in the browser.
+
+Evidence: `php artisan test --compact` in `map-service` 415 passed (`tests/Feature/DirectionsTesterTest.php` 9 passed); `node --test tests/js/directions-test.test.mjs` 1 passed (Edge headless; it fails when the stale-answer check is removed); `node --test tests/js/visitor-map.test.mjs` 7 passed. The guide's expected numbers were taken from the Blender test mall (`tests/Blender/test_ism_map.py`, 66 passed) imported into the in-memory test database. Manual guide 61.
+
 ## 2026-12-06: map content registration (ISM-197, ISM-94, ISM-198), in progress
 
 Shops, facilities, and ads and signs are kept in the Smart Mall app and placed in the map service's 3D editor; a mall works before it has a map. Plan, findings, field ownership, API design, slices, checklist and verification log: [MAP_CONTENT_REGISTRATION_PROGRESS.md](MAP_CONTENT_REGISTRATION_PROGRESS.md). Branch `feature/ISM-197-map-content-registration`.
