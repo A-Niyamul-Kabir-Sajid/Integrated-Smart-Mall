@@ -373,18 +373,19 @@ class ShopSyncTest extends TestCase
 
     public function test_the_gateway_attaches_detaches_and_lists_with_the_malls_key_only(): void
     {
+        $otherMallId = Mall::factory()->create(['slug' => 'another-mall'])->getKey();
         Http::fake([
             'map-service.test/api/v1/maps/map-1/shops/*' => fn (Request $request) => $request->method() === 'PUT'
                 ? Http::response(['data' => ['shop_id' => $this->shop->getKey()], 'attached' => true, 'details' => 'created'], 201)
                 : Http::response(['message' => 'Clear its 1 assigned entrance first: G-07 main door.', 'reason' => 'still_assigned', 'entrances' => [['node_code' => 'G-E01']]], 409),
-            'map-service.test/api/v1/maps/map-1/shops' => Http::response(['data' => [['shop_id' => $this->shop->getKey(), 'name' => 'Cafe Aroma']], 'editor_mall_id' => 'another-mall']),
+            'map-service.test/api/v1/maps/map-1/shops' => Http::response(['data' => [['shop_id' => $this->shop->getKey(), 'name' => 'Cafe Aroma']], 'editor_mall_id' => $otherMallId]),
         ]);
         $gateway = app(MapServiceGateway::class);
         $details = ['name' => 'Cafe Aroma', 'codes' => ['G-07'], 'schedule' => null, 'timezone' => 'Asia/Dhaka', 'version' => 1];
 
         $this->assertSame(['attached' => true, 'details' => 'created', 'shop' => ['shop_id' => $this->shop->getKey()]], $gateway->attachShop($this->mall->getKey(), 'map-1', $this->shop->getKey(), $details));
         $listed = $gateway->mapShops($this->mall->getKey(), 'map-1');
-        $this->assertSame(['Cafe Aroma', 'another-mall'], [$listed['shops'][0]['name'], $listed['editor_mall_id']]);
+        $this->assertSame(['Cafe Aroma', $otherMallId], [$listed['shops'][0]['name'], $listed['editor_mall_id']]);
 
         try {
             $gateway->detachShop($this->mall->getKey(), 'map-1', $this->shop->getKey());
@@ -398,9 +399,9 @@ class ShopSyncTest extends TestCase
         Http::assertNotSent(fn (Request $request): bool => $request->hasHeader('Authorization', 'Bearer '.self::MAP_KEY));
 
         // A mall without its own key sends no shops, not even with MAP_SERVICE_KEY.
-        $this->assertFalse($gateway->hasMallKey('another-mall'));
+        $this->assertFalse($gateway->hasMallKey($otherMallId));
         $this->expectExceptionMessage('MAP_SERVICE_KEYS');
-        $gateway->syncShop('another-mall', $this->shop->getKey(), $details);
+        $gateway->syncShop($otherMallId, $this->shop->getKey(), $details);
     }
 
     public function test_the_command_attaches_the_malls_listed_shops_and_lists_them(): void
