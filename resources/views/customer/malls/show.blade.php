@@ -109,6 +109,9 @@
                 </li>
             @endforeach
         </ul>
+        @if (Route::has('maps.location.store'))
+            <x-my-location :mall="$mall" class="mt-4" />
+        @endif
     </div>
 
     <div class="mx-auto flex max-w-[1280px] flex-col gap-14 px-4 pb-4 pt-14 sm:px-10">

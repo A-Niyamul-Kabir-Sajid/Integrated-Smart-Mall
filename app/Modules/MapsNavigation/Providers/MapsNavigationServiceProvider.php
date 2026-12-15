@@ -48,5 +48,9 @@ class MapsNavigationServiceProvider extends ModuleServiceProvider
         // Each map page view asks the map service for a new embed link.
         RateLimiter::for('maps', fn (Request $request): Limit => Limit::perMinute(30)
             ->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
+
+        // Each scan asks the map service where a QR code hangs.
+        RateLimiter::for('map-location', fn (Request $request): Limit => Limit::perMinute(20)
+            ->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
     }
 }
