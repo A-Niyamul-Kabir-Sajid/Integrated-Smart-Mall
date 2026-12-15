@@ -14,7 +14,7 @@ Implemented for EPIC-13 (decision D-018); tables, routes, commands, evaluation r
 | Folder | Holds |
 |---|---|
 | `Services/Knowledge` | Parsing, chunking, documents and revisions, capture of mall records |
-| `Services/Retrieval` | `RetrievableChunks` (the one access filter), PostgreSQL and portable search, query expansion, `KnowledgeRetriever` |
+| `Services/Retrieval` | `RetrievableChunks` (the one access filter), PostgreSQL and portable search, query expansion (`QueryExpander`, `Vocabulary`: fixed and per-mall word groups, phrases), `KnowledgeRetriever` |
 | `Services/Generation` | Template driver, answer check, fallback; the Gemini driver is in `Adapters/` |
 | `Services/Assistant` | Input guard, tool router, tools, conversations, directions, "near me" questions (`NearbyIntent`, `NearbyPlaces`), interaction log |
 | `Services/Evaluation` | The evaluation cases and runner |

@@ -51,13 +51,14 @@ class KnowledgeRetriever
         $mallId = (string) $mall->getKey();
         $scopes = $reader->readableScopes();
         $kindValues = $kinds === null ? null : array_map(fn (SourceKind $kind): string => $kind->value, $kinds);
-        $alternatives = $this->alternativesByTerm($question);
+        $alternatives = $this->alternativesByTerm($this->expander->vocabulary($mallId), $question);
 
         if ($alternatives === []) {
             return [];
         }
 
-        $candidates = $this->search->search($mallId, $scopes, $this->wordGroups($question), $kindValues, (int) config('assistant.retrieval.candidates', 40));
+        $wordGroups = array_map(fn (string $term, array $synonyms): array => [$term, ...$synonyms], array_keys($alternatives), $alternatives);
+        $candidates = $this->search->search($mallId, $scopes, $wordGroups, $kindValues, (int) config('assistant.retrieval.candidates', 40));
 
         if ($candidates === []) {
             return [];
@@ -80,6 +81,7 @@ class KnowledgeRetriever
                 $alternatives,
                 $this->analyzer->termCounts((string) $row->search_text),
                 array_fill_keys(explode(' ', (string) $row->search_text), true),
+                $this->matcher->stemmedText((string) $row->search_text),
             );
 
             if ($coverage <= 0.0) {
@@ -115,54 +117,39 @@ class KnowledgeRetriever
     }
 
     /**
-     * What is handed to the database search: each content word of the question with its synonyms.
+     * Each term of the question (a word, or a phrase the vocabulary knows) with the words and
+     * phrases that mean the same in this mall.
      *
-     * @return list<list<string>>
+     * @return array<string, list<string>> Keyed by the term as typed
      */
-    private function wordGroups(string $question): array
-    {
-        return array_map(
-            fn (string $word): array => array_values(array_unique([$word, ...$this->expander->alternatives($word)])),
-            $this->analyzer->contentWords($question),
-        );
-    }
-
-    /**
-     * Each content word of the question with its stem and the stems that mean the same.
-     *
-     * @return array<string, array{stem: string, synonyms: list<string>}> Keyed by the word as typed
-     */
-    private function alternativesByTerm(string $question): array
+    private function alternativesByTerm(Vocabulary $vocabulary, string $question): array
     {
         $terms = [];
 
-        foreach ($this->analyzer->contentWords($question) as $word) {
-            $terms[$word] = [
-                'stem' => $this->analyzer->stem($word),
-                'synonyms' => array_values(array_unique(array_map($this->analyzer->stem(...), $this->expander->alternatives($word)))),
-            ];
+        foreach ($vocabulary->terms($question) as $term) {
+            $terms[$term] = $vocabulary->alternatives($term);
         }
 
         return $terms;
     }
 
     /**
-     * Share of the question's words found in the chunk. A synonym counts fully, a near match (a
+     * Share of the question's terms found in the chunk. A synonym counts fully, a near match (a
      * spelling mistake in the word the visitor typed) a little less.
      *
-     * @param  array<string, array{stem: string, synonyms: list<string>}>  $alternatives
+     * @param  array<string, list<string>>  $alternatives
      * @param  array<string, int>  $chunkTerms
      * @param  array<string, true>  $chunkWords
      */
-    private function coverage(array $alternatives, array $chunkTerms, array $chunkWords): float
+    private function coverage(array $alternatives, array $chunkTerms, array $chunkWords, string $stemmedText): float
     {
         $matched = 0.0;
 
-        foreach ($alternatives as $word => $term) {
-            $best = $this->matcher->match((string) $word, $term['stem'], $chunkTerms, $chunkWords);
+        foreach ($alternatives as $term => $synonyms) {
+            $best = $this->matcher->matchTerm((string) $term, $chunkTerms, $chunkWords, $stemmedText);
 
-            foreach ($term['synonyms'] as $synonym) {
-                if ($best < TermMatcher::EXACT && isset($chunkTerms[$synonym])) {
+            foreach ($synonyms as $synonym) {
+                if ($best < TermMatcher::EXACT && $this->matcher->holds($synonym, $chunkTerms, $stemmedText)) {
                     $best = TermMatcher::EXACT;
                 }
             }
