@@ -2,7 +2,7 @@
     $labels = [
         'answered' => __('Answered'), 'low_confidence' => __('Answered with a warning'), 'no_answer' => __('Not answered'), 'refused' => __('Refused'),
         'small_talk' => __('Greeting or help'), 'general_info' => __('General question'), 'human_help' => __('Asked for a person'), 'knowledge_search' => __('Documents'), 'product_search' => __('Product finder'),
-        'open_shops' => __('Shops open now'), 'facility_lookup' => __('Facilities'), 'metric_lookup' => __('Figures'), 'report_draft' => __('Report draft'), 'admin_action' => __('Request to change something'), 'none' => __('Refused before routing'),
+        'open_shops' => __('Shops open now'), 'facility_lookup' => __('Facilities'), 'nearby_places' => __('Nearest shops'), 'metric_lookup' => __('Figures'), 'report_draft' => __('Report draft'), 'admin_action' => __('Request to change something'), 'none' => __('Refused before routing'),
         'template' => __('Built-in templates'), 'gemini' => __('AI model (Gemini)'),
         'missing_key' => __('No API key'), 'rate_limited' => __('Rate limit reached'), 'api_error' => __('API error'), 'connection_failed' => __('Connection failed'), 'no_output' => __('Model gave no output'),
         'malformed_output' => __('Model output unreadable'), 'invalid_output' => __('Model answer failed the source check'), 'restricted_context' => __('Context was not public'),

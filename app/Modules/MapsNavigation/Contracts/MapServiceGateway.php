@@ -93,6 +93,21 @@ interface MapServiceGateway
     public function route(string $mallSlug, string $from, array $to, bool $stepFree = false, string $cost = 'time'): array;
 
     /**
+     * Walking distances from one place to up to 50 places on the mall's
+     * published map (ISM-206), each exactly what route() would give for
+     * that one place. Each result has place, label, status (ok,
+     * unreachable, closed, floor_hidden or unknown_place), message and,
+     * when ok, length_m, seconds, minutes, node_code and floor_code.
+     *
+     * @param  list<string>  $to
+     * @param  list<string>  $hiddenFloors  floor codes hidden from visitors
+     * @return array{from?: array<string, mixed>, results?: list<array<string, mixed>>, computed_at?: string}
+     *
+     * @throws MapServiceUnavailable reason unknown_place or floor_hidden (the start), no_map, or an outage
+     */
+    public function distances(string $mallSlug, string $from, array $to, bool $stepFree = false, array $hiddenFloors = []): array;
+
+    /**
      * A short-lived signed link to the embedded map, for an iframe.
      *
      * @param  array{map_id?: string|null, from?: string|null, to?: list<string>, step_free?: bool, cost?: string, lang?: string, hidden_floors?: list<string>}  $options

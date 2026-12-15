@@ -162,6 +162,92 @@ class RouteGraph
     }
 
     /**
+     * The route cheapestPath() would give from $sources to each set of
+     * $targetSets, from one search (ISM-206): its end node, length and time,
+     * or null when there is none. It follows cheapestPath()'s rules exactly:
+     * the same heap order and tie-break, closed walkways skipped, and on a
+     * step-free search a node that is not step-free entered only as a target
+     * and never walked through. For each set the first of its nodes settled
+     * is the end, as cheapestPath() returns at the first target it settles,
+     * so lengths and times equal that route's.
+     *
+     * @param  list<int>  $sources
+     * @param  array<array-key, list<int>>  $targetSets
+     * @param  'time'|'distance'  $cost
+     * @return array<array-key, array{node: int, length: float, seconds: float}|null>
+     */
+    public function distancesFrom(array $sources, array $targetSets, string $cost, bool $stepFree): array
+    {
+        $targetSet = [];
+        foreach ($targetSets as $nodeIds) {
+            foreach ($nodeIds as $nodeId) {
+                $targetSet[$nodeId] = true;
+            }
+        }
+        $best = [];
+        $walked = [];
+        $heap = new \SplPriorityQueue;
+        $heap->setExtractFlags(\SplPriorityQueue::EXTR_DATA);
+        $sequence = PHP_INT_MAX;
+        $push = function (int $node, float $distance) use ($heap, &$sequence): void {
+            $heap->insert([$node, $distance], [-round($distance, 6), $this->tieBreak($node), $sequence--]);
+        };
+
+        foreach ($sources as $source) {
+            if (isset($this->nodes[$source])) {
+                $best[$source] = 0.0;
+                $walked[$source] = [0.0, 0.0];
+                $push($source, 0.0);
+            }
+        }
+
+        $settled = [];
+        $order = [];
+        while (! $heap->isEmpty()) {
+            [$node, $distance] = $heap->extract();
+            if (isset($settled[$node]) || $distance > $best[$node] + 1e-9) {
+                continue;
+            }
+            $settled[$node] = true;
+            $order[$node] = count($order);
+
+            // A step-free search reaches a node that is not step-free only as a destination.
+            if ($stepFree && ! $this->nodes[$node]['accessible'] && ! in_array($node, $sources, true)) {
+                continue;
+            }
+
+            foreach ($this->adjacency[$node] ?? [] as $edge) {
+                $next = $edge['to'];
+                if (! $edge['open'] || isset($settled[$next])) {
+                    continue;
+                }
+                if ($stepFree && (! $edge['accessible'] || (! $this->nodes[$next]['accessible'] && ! isset($targetSet[$next])))) {
+                    continue;
+                }
+                $candidate = $distance + ($cost === 'distance' ? $edge['length'] : $edge['seconds']);
+                if (! isset($best[$next]) || $candidate < $best[$next] - 1e-9) {
+                    $best[$next] = $candidate;
+                    $walked[$next] = [$walked[$node][0] + $edge['length'], $walked[$node][1] + $edge['seconds']];
+                    $push($next, $candidate);
+                }
+            }
+        }
+
+        $results = [];
+        foreach ($targetSets as $key => $nodeIds) {
+            $end = null;
+            foreach ($nodeIds as $nodeId) {
+                if (isset($order[$nodeId]) && ($end === null || $order[$nodeId] < $order[$end])) {
+                    $end = $nodeId;
+                }
+            }
+            $results[$key] = $end === null ? null : ['node' => $end, 'length' => $walked[$end][0], 'seconds' => $walked[$end][1]];
+        }
+
+        return $results;
+    }
+
+    /**
      * @param  array<int, array{0: int, 1: array{to: int, length: float, seconds: float, accessible: bool, open: bool, connector: int|null}}>  $previous
      * @return array{nodes: list<int>, edges: list<array{to: int, length: float, seconds: float, accessible: bool, open: bool, connector: int|null}>}
      */

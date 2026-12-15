@@ -31,6 +31,9 @@ enum AssistantTool: string
     /** Facilities by type, read from the directory. */
     case FacilityLookup = 'facility_lookup';
 
+    /** "Which shops are nearest?": every listed shop ranked by the walking distance the map measured (ISM-206). */
+    case NearbyPlaces = 'nearby_places';
+
     /** A predefined figure of the mall's metric catalogue. */
     case MetricLookup = 'metric_lookup';
 

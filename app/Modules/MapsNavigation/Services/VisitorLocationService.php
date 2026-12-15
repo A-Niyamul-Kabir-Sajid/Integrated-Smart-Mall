@@ -122,7 +122,9 @@ class VisitorLocationService
         if ($location === null) {
             return null;
         }
-        $setAt = Carbon::parse($location['set_at'])->setTimezone(config('app.timezone'));
+        // Shown in the mall's own time, as every other time on the visitor's pages.
+        $timezone = filled($mall->timezone) ? $mall->timezone : config('app.timezone');
+        $setAt = Carbon::parse($location['set_at'])->setTimezone($timezone);
 
         return [
             'label' => $location['label'],
@@ -131,7 +133,7 @@ class VisitorLocationService
             'floor_code' => $location['floor_code'],
             'start' => $location['start'],
             'set_at' => $location['set_at'],
-            'set_at_label' => $setAt->isToday() ? $setAt->format('H:i') : $setAt->format('d M H:i'),
+            'set_at_label' => $setAt->isSameDay(Carbon::now($timezone)) ? $setAt->format('H:i') : $setAt->format('d M H:i'),
             'map_url' => route('maps.show', ['publicMall' => $mall->slug, 'from' => $location['start']]),
         ];
     }

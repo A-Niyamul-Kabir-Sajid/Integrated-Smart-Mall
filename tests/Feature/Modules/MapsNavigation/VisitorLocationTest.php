@@ -33,7 +33,8 @@ class VisitorLocationTest extends TestCase
         parent::setUp();
         config(['services.map_service' => ['url' => 'http://map-service.test', 'key' => self::KEY, 'timeout' => 5]]);
         $this->mall = Mall::factory()->create(['slug' => 'demo-mall', 'name' => 'Demo Mall']);
-        $this->travelTo(now()->setTime(14, 5));
+        // 14:05 in the mall (Asia/Dhaka), where the visitor's pages show their times.
+        $this->travelTo(now('Asia/Dhaka')->setTime(14, 5));
     }
 
     /**

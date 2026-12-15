@@ -1020,5 +1020,18 @@
     "View on map": "মানচিত্রে দেখুন",
     "Clear": "মুছুন",
     "Scan a location sign": "একটি অবস্থান-চিহ্ন স্ক্যান করুন",
-    "Take a photo instead": "বদলে ছবি তুলুন"
+    "Take a photo instead": "বদলে ছবি তুলুন",
+    "No shops are listed in this mall yet.": "এই মলে এখনো কোনো দোকান তালিকাভুক্ত নেই।",
+    "Set your location first: scan the QR code on the nearest location sign, and I will list the shops nearest to you.": "আগে আপনার অবস্থান ঠিক করুন: কাছের অবস্থান-চিহ্নের QR কোড স্ক্যান করুন, তারপর আমি আপনার সবচেয়ে কাছের দোকানগুলো দেখাব।",
+    "Your saved location is no longer on the map. Scan a QR code again to set it, and I will list the shops nearest to you.": "আপনার সংরক্ষিত অবস্থান আর ম্যাপে নেই। আবার একটি QR কোড স্ক্যান করে অবস্থান ঠিক করুন, তারপর আমি আপনার সবচেয়ে কাছের দোকানগুলো দেখাব।",
+    "I cannot measure walking distances right now because the map is not answering. Please ask again in a moment.": "ম্যাপ এখন সাড়া দিচ্ছে না, তাই হাঁটার দূরত্ব মাপতে পারছি না। একটু পরে আবার জিজ্ঞেস করুন।",
+    "Here are the shops nearest to you, measured along the mall's walkways.": "মলের হাঁটার পথ ধরে মাপা আপনার সবচেয়ে কাছের দোকানগুলো এখানে।",
+    "Near your location": "আপনার অবস্থানের কাছে",
+    "Set your location to see which of these places are nearest to you. Scan the QR code on the nearest location sign.": "এর মধ্যে কোনগুলো আপনার সবচেয়ে কাছে তা দেখতে আপনার অবস্থান ঠিক করুন। কাছের অবস্থান-চিহ্নের QR কোড স্ক্যান করুন।",
+    "Once your location is set, I will answer this question again.": "অবস্থান ঠিক হলে আমি এই প্রশ্নের উত্তর আবার দেব।",
+    "Walking distances from :place, set at :time.": ":place থেকে হাঁটার দূরত্ব, :time-এ ঠিক করা।",
+    "Distances are unavailable right now because the map is not answering.": "ম্যাপ এখন সাড়া দিচ্ছে না, তাই দূরত্ব এখন পাওয়া যাচ্ছে না।",
+    ":metres m · about :minutes min walk": ":metres মি · হেঁটে প্রায় :minutes মিনিট",
+    "Currently unreachable": "এখন যাওয়া যাচ্ছে না",
+    "Distance unavailable": "দূরত্ব পাওয়া যায়নি"
 }
