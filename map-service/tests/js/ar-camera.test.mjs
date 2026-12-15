@@ -47,6 +47,7 @@ async function visitAr(exercise, options = {}) {
     const arCss = await readFile(new URL('public/ar/ar.css', root));
     const arMath = await readFile(new URL('public/ar/ar-math.js', root));
     const codeScanner = await readFile(new URL('public/ar/code-scanner.js', root));
+    const wallCalibration = await readFile(new URL('public/ar/wall-calibration.js', root));
     const xrRenderer = await readFile(new URL('public/ar/xr-renderer.js', root));
     const annotationsJs = await readFile(new URL('public/viewer/annotations.js', root));
     const scheduleJs = await readFile(new URL('public/viewer/schedule.js', root));
@@ -174,6 +175,7 @@ async function visitAr(exercise, options = {}) {
             '/ar.css': ['text/css', arCss],
             '/ar-math.js': ['text/javascript', arMath],
             '/code-scanner.js': ['text/javascript', codeScanner],
+            '/wall-calibration.js': ['text/javascript', wallCalibration],
             '/xr-renderer.js': ['text/javascript', xrRenderer],
             '/viewer/annotations.js': ['text/javascript', annotationsJs],
             '/viewer/schedule.js': ['text/javascript', scheduleJs],
@@ -1179,4 +1181,226 @@ test('In camera mode the counted place does not jump when the step card moves on
     assert.deepEqual(result.afterCard, [8.5, 0], 'the visitor stays 1.5 m before the corner, not at it');
     assert.equal(result.offset, -1.5, 'counted from the turn, so before it is below zero');
     assert.deepEqual(result.roundCorner, [10, 0.66], 'three strides later the visitor is round the corner');
+});
+
+/** One QR code (G-L22, 10 cm wide, facing +x on the map) and a straight route from it, for the wall touch tests. */
+const wallTouchData = {
+    map: { id: 'map-1', name: 'Niagara City Mall', mall_ref: 'niagara-city-mall' },
+    floors: [{ floor_code: 'G', name: 'Ground floor', elevation_m: 0 }],
+    nodes: [
+        { code: 'G-L22', floor: 'G', type: 'checkpoint', x: 0, y: 0, z: 0 },
+        { code: 'G-STYLE', floor: 'G', type: 'shop_entrance', x: 12, y: 0, z: 0 },
+    ],
+    edges: [['G-L22', 'G-STYLE', 'G', 'open']],
+    qr_codes: [
+        { slug: 'gl22slug1234', checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', node_code: 'G-L22', qr: { x: 0, y: 0, z: 1.4, yaw: 0, height: 1.4, width: 0.1 } },
+    ],
+    annotations: [],
+    signs: {},
+    labels: { 'G-STYLE': 'Style Avenue' },
+    places: {
+        checkpoints: [{ checkpoint_code: 'G-L22', label: 'Near room 422', floor_code: 'G', place: 'checkpoint:gl22slug1234' }],
+        shops: [{ shop_id: 'style-avenue', name: 'Style Avenue', codes: ['G-08'], place: 'shop:style-avenue' }],
+        units: [],
+        facilities: [],
+        end_points: [],
+        facility_types: [],
+    },
+};
+
+test('Live tracking: a verified QR code offers Connect to Wall; the touch corrects the facing, a failure says why, and a reset drops the line-up', { skip: !browser && 'Set CHROME_BIN' }, async () => {
+    const result = await visitAr(async function exerciseWallTouch() {
+        const get = (id) => document.getElementById(id);
+        const visible = (id) => !get(id).hidden;
+        const ar = window.ismAr;
+        const M = ar.maths;
+        while (get('hud').getAttribute('aria-busy') === 'true') await new Promise((r) => setTimeout(r, 20));
+        const round = (value, digits = 1) => Math.round(value * 10 ** digits) / 10 ** digits;
+
+        // The camera 1 m in front of the code, looking straight at it: the QR line-up (code facing WebXR heading -90°).
+        const f = 1 / Math.tan(Math.PI / 6);
+        const projection = new Float32Array(16);
+        Object.assign(projection, { 0: f / 0.75, 5: f, 10: -1.001, 11: -1, 14: -0.1 });
+        const eyeCamera = Float64Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.4, 0, 1]);
+        const corners = M.codeCorners([0, 1.4, -1], -Math.PI / 2, 0.1).map((corner) => M.projectToNdc(projection, M.invertRigid(eyeCamera), corner));
+        const seen = [{ text: 'https://mall.example/malls/niagara-city-mall/map/qr/gl22slug1234', corners }];
+        const snapshot = { projection, transform: eyeCamera };
+        // A camera at a WebXR heading (degrees) and place.
+        const camera = (headingDeg, at) => {
+            const yaw = ((headingDeg - 90) * Math.PI) / 180;
+            return Float64Array.from([Math.cos(yaw), 0, -Math.sin(yaw), 0, 0, 1, 0, 0, Math.sin(yaw), 0, Math.cos(yaw), 0, at[0], at[1], at[2], 1]);
+        };
+        const still = { gravity: [0, 9.81, 0], rotation: { alpha: 0, beta: 0, gamma: 0 }, accel: [0, 0, 0], yawTotal: 0 };
+        let now = 10000;
+        // Walk up to the wall looking into it, cover the camera on it for 1.6 s, then take it away for 0.7 s.
+        const touch = (approachDeg, liftDeg) => {
+            for (let i = 0; i < 10; i++, now += 50) ar.wallStep({ time: now, pose: camera(approachDeg, [0, 1.4, -0.9]), ...still });
+            for (let i = 0; i < 33; i++, now += 50) ar.wallStep({ time: now, pose: null, ...still });
+            for (let i = 0; i < 16 && ar.state.wall.calibration; i++, now += 50) ar.wallStep({ time: now, pose: camera(liftDeg, [0, 1.4, -0.5]), ...still });
+        };
+
+        ar.state.xr.session = {};
+        ar.setPhase('aligning');
+        ar.handleXrCodes(seen, snapshot);
+        ar.handleXrCodes(seen, snapshot);
+        const offer = {
+            phase: ar.state.phase,
+            panel: visible('wall-panel'), alignPanel: visible('align-panel'),
+            eyebrow: get('wall-eyebrow').textContent, title: get('wall-title').textContent, hint: get('wall-hint').textContent,
+            connect: visible('wall-connect-btn'), skip: visible('wall-skip-btn'), retry: visible('wall-retry-btn'), cancel: visible('wall-cancel-btn'),
+            qrAngle: round((ar.state.xr.frame.angle * 180) / Math.PI), fix: Boolean(ar.state.xr.qrFix), source: ar.state.xr.headingSource,
+        };
+
+        // Continue without calibration: guided by the QR code, with Connect to Wall still offered.
+        get('wall-skip-btn').click();
+        const skipped = { phase: ar.state.phase, panel: visible('wall-panel'), recal: visible('recal-btn'), recalText: get('recal-btn').textContent, source: ar.state.xr.headingSource };
+
+        // Connect to Wall: waiting for the touch.
+        get('recal-btn').click();
+        const waiting = { phase: ar.state.phase, title: get('wall-title').textContent, status: get('wall-status').textContent, cancel: visible('wall-cancel-btn'), progress: visible('wall-progress') };
+
+        // The real wall faces 5° away from what the small code said.
+        touch(95, 95);
+        const success = {
+            phase: ar.state.phase, toast: get('toast').textContent, source: ar.state.xr.headingSource,
+            angle: round((ar.state.xr.frame.angle * 180) / Math.PI), correction: round(ar.state.wall.result.headingCorrectionDeg),
+            recalText: get('recal-btn').textContent, calibrated: ar.state.wall.calibratedSlug,
+        };
+        const calibratedFrame = ar.state.xr.frame;
+
+        // The same code seen again later does not replace the wall's facing with its own.
+        ar.state.xr.alignedAt -= 7000;
+        const seenAgain = { lined: ar.handleXrCodes(seen, snapshot), kept: ar.state.xr.frame === calibratedFrame };
+
+        // Tracking comes back turned by 10°: not used, and the reason is shown.
+        get('recal-btn').click();
+        touch(95, 105);
+        const moved = {
+            phase: ar.state.phase, warn: get('wall-panel').classList.contains('is-warn'),
+            title: get('wall-title').textContent, status: get('wall-status').textContent,
+            retry: visible('wall-retry-btn'), skip: visible('wall-skip-btn'), connect: visible('wall-connect-btn'),
+            kept: ar.state.xr.frame === calibratedFrame,
+        };
+        get('wall-skip-btn').click();
+        const afterFailure = { phase: ar.state.phase, kept: ar.state.xr.frame === calibratedFrame };
+
+        // Darkness alone (a phone lying on a table: not upright) is not a touch.
+        get('recal-btn').click();
+        for (let i = 0; i < 10; i++, now += 50) ar.wallStep({ time: now, pose: camera(95, [0, 1.4, -0.9]), ...still });
+        for (let i = 0; i < 40; i++, now += 50) ar.wallStep({ time: now, pose: null, ...still, gravity: [0, 0, 9.81] });
+        const flat = { phase: ar.state.phase, status: get('wall-status').textContent, running: Boolean(ar.state.wall.calibration) };
+        get('wall-cancel-btn').click();
+        const cancelled = { phase: ar.state.phase, kept: ar.state.xr.frame === calibratedFrame };
+
+        // The tracking frame is reset while the phone is on the wall: the line-up is dropped, scan a QR code again.
+        get('recal-btn').click();
+        ar.handleTrackingReset();
+        const resetPending = ar.state.wall.resetPending;
+        ar.wallStep({ time: now, pose: null, reset: true, ...still });
+        const reset = {
+            pending: resetPending, phase: ar.state.phase, frame: ar.state.xr.frame, fix: ar.state.xr.qrFix,
+            toast: get('toast').textContent, hint: get('align-hint').textContent, recal: visible('recal-btn'),
+        };
+        ar.state.xr.session = null;
+
+        document.querySelector('output').textContent = JSON.stringify({ offer, skipped, waiting, success, seenAgain, moved, afterFailure, flat, cancelled, reset });
+    }, {
+        headScript: mockCameraScript,
+        config: { to: 'shop:style-avenue', from: 'checkpoint:gl22slug1234' },
+        data: wallTouchData,
+    });
+
+    assert.deepEqual(result.offer, {
+        phase: 'verified', panel: true, alignPanel: false,
+        eyebrow: 'QR code verified', title: 'Ground floor — Near room 422',
+        hint: 'Place the back of your phone flat against the wall at the scanned QR code. Keep your phone upright and hold it still.',
+        connect: true, skip: true, retry: false, cancel: false,
+        qrAngle: -90, fix: true, source: 'qr',
+    });
+    assert.deepEqual(result.skipped, { phase: 'guiding', panel: false, recal: true, recalText: 'Connect to Wall', source: 'qr' });
+    assert.deepEqual(result.waiting, { phase: 'calibrating', title: 'Phone flat on the wall', status: 'Waiting for wall contact', cancel: true, progress: true });
+    assert.deepEqual(result.success, {
+        phase: 'guiding', toast: 'Calibration successful. Heading corrected by 5.0°.', source: 'wall',
+        angle: -85, correction: 5, recalText: 'Recalibrate', calibrated: 'gl22slug1234',
+    });
+    assert.deepEqual(result.seenAgain, { lined: false, kept: true });
+    assert.deepEqual(result.moved, {
+        phase: 'calibrating', warn: true, title: 'Calibration could not be verified',
+        status: 'Tracking came back turned by 10.0°, so the result was not used.',
+        retry: true, skip: true, connect: false, kept: true,
+    });
+    assert.deepEqual(result.afterFailure, { phase: 'guiding', kept: true });
+    assert.deepEqual(result.flat, { phase: 'calibrating', status: 'Keep your phone upright', running: true });
+    assert.deepEqual(result.cancelled, { phase: 'guiding', kept: true });
+    assert.deepEqual(result.reset, {
+        pending: true, phase: 'aligning', frame: null, fix: null,
+        toast: 'Tracking restarted while the phone was on the wall.',
+        hint: 'Tracking restarted. Point the camera at a QR code again.', recal: false,
+    });
+});
+
+test('Camera mode: after a QR code, Connect to Wall turns the view by the touched wall (the camera turning dark plus the sensors)', { skip: !browser && 'Set CHROME_BIN' }, async () => {
+    const cameraWithCodes = mockCameraScript + `
+        window.BarcodeDetector = class {
+            static async getSupportedFormats() { return ['qr_code']; }
+            async detect() { return []; }
+        };
+        localStorage.setItem('ism-ar-debug', '1');
+    `;
+    const result = await visitAr(async function exerciseCameraWallTouch() {
+        const get = (id) => document.getElementById(id);
+        const ar = window.ismAr;
+        const M = ar.maths;
+        while (get('hud').getAttribute('aria-busy') === 'true') await new Promise((r) => setTimeout(r, 20));
+        window.dispatchEvent(Object.assign(new Event('deviceorientation'), { alpha: 30, beta: 90, gamma: 0 }));
+        await new Promise((r) => setTimeout(r, 60));
+
+        await ar.handleCameraCodes([{
+            rawValue: 'https://mall.example/malls/niagara-city-mall/map/qr/gl22slug1234',
+            cornerPoints: [{ x: 200, y: 280 }, { x: 280, y: 280 }, { x: 280, y: 360 }, { x: 200, y: 360 }],
+        }], 480, 640, 1000);
+        const offered = { phase: ar.state.phase, recal: !get('recal-btn').hidden, text: get('recal-btn').textContent };
+        const offsetBefore = ar.state.sensor.mallOffset;
+
+        get('recal-btn').click();
+        const started = { phase: ar.state.phase, mode: ar.state.wall.mode };
+        // On the wall the gyroscope says the camera looks 4° further left than the QR line-up assumed.
+        const onWall = M.deviceCameraBasis(34, 90, 0);
+        const away = M.deviceCameraBasis(30, 90, 0);
+        const still = { gravity: [0, 9.81, 0], rotation: { alpha: 0, beta: 0, gamma: 0 }, accel: [0, 0, 0] };
+        const bright = { mean: 0.45, darkShare: 0.04 };
+        const dark = { mean: 0.03, darkShare: 0.97 };
+        let now = 5000;
+        for (let i = 0; i < 12; i++, now += 50) ar.wallStep({ time: now, pose: null, luma: bright, basis: away, ...still });
+        const statusBright = get('wall-status').textContent;
+        for (let i = 0; i < 34; i++, now += 50) ar.wallStep({ time: now, pose: null, luma: dark, basis: onWall, ...still });
+        for (let i = 0; i < 16 && ar.state.wall.calibration; i++, now += 50) ar.wallStep({ time: now, pose: null, luma: bright, basis: away, ...still });
+        const wallHeading = M.wrapAngle(M.basisHeading(onWall) + Math.PI);
+        await new Promise((r) => setTimeout(r, 300));
+        const debug = { shown: !get('ar-debug').hidden, text: get('ar-debug').textContent };
+
+        document.querySelector('output').textContent = JSON.stringify({
+            offered, started, statusBright, debug,
+            phase: ar.state.phase, toast: get('toast').textContent,
+            offset: Math.round(M.wrapAngle(ar.state.sensor.mallOffset) * 1e6) / 1e6,
+            expected: Math.round(M.wrapAngle(0 - wallHeading) * 1e6) / 1e6,
+            turnedDeg: Math.round((M.wrapAngle(ar.state.sensor.mallOffset - offsetBefore) * 180) / Math.PI),
+        });
+    }, {
+        headScript: cameraWithCodes,
+        config: { to: 'shop:style-avenue', from: 'checkpoint:gl22slug1234' },
+        data: wallTouchData,
+    });
+
+    assert.deepEqual(result.offered, { phase: 'guiding', recal: true, text: 'Connect to Wall' });
+    assert.deepEqual(result.started, { phase: 'calibrating', mode: 'camera' });
+    assert.equal(result.statusBright, 'Waiting for wall contact');
+    assert.equal(result.phase, 'guiding');
+    assert.match(result.toast, /^Calibration successful\. Heading corrected by 4\.0°\.$/);
+    assert.equal(result.offset, result.expected, 'the view turns so the touched wall faces the way the map says');
+    assert.equal(Math.abs(result.turnedDeg), 4);
+    // The hidden diagnostics panel (localStorage ism-ar-debug = 1, or #debug) shows what the line-up is based on.
+    assert.equal(result.debug.shown, true);
+    assert.match(result.debug.text, /phase guiding · camera mode/);
+    assert.match(result.debug.text, /last result camera at gl22slug1234: corrected -4\.0° .* orientation/);
 });

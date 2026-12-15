@@ -1,13 +1,13 @@
 # 46 AR directions on an Android phone
 
-**Covers:** EPIC-05 Maps & Navigation, Jira ISM-65 (story ISM-63), the separate app `map-service/` (decision D-023) and the Smart Mall app's Map page (`app/Modules/MapsNavigation`)
-**Automated tests:** `map-service/tests/Feature/ArDirectionsTest.php`, `map-service/tests/Feature/HiddenFloorAndViewerLaunchTest.php`, `map-service/tests/js/ar.test.mjs`, `map-service/tests/js/ar-camera.test.mjs`, `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php`
-**Needs:** nothing else; this file is self-contained. Part B also needs an Android phone that supports ARCore, its USB cable, a printer and tape.
-**Time:** part A about 15 minutes on a computer; part B about 40 minutes with the phone.
+**Covers:** EPIC-05 Maps & Navigation, Jira ISM-65 (story ISM-63) and ISM-203 (Connect to Wall), the separate app `map-service/` (decision D-023) and the Smart Mall app's Map page (`app/Modules/MapsNavigation`)
+**Automated tests:** `map-service/tests/Feature/ArDirectionsTest.php`, `map-service/tests/Feature/HiddenFloorAndViewerLaunchTest.php`, `map-service/tests/js/ar.test.mjs`, `map-service/tests/js/wall-calibration.test.mjs`, `map-service/tests/js/ar-camera.test.mjs`, `tests/Feature/Modules/MapsNavigation/MallMapPageTest.php`
+**Needs:** nothing else; this file is self-contained. Part B also needs an Android phone that supports ARCore, its USB cable, a printer, tape, a tape measure of at least 5 m and a large set square (or a sheet of A4 paper for a right angle).
+**Time:** part A about 20 minutes on a computer; part B about 60 minutes with the phone.
 
 ## What you are proving
 
-A visitor on an Android phone taps **AR navigation**. The rear camera opens straight away: no `Start AR` screen, and no QR code is needed first. Over the camera the page draws the walking lane on the floor with chevrons and a moving glow, a pin that stays at the destination, turn cues (`← Turn left`, `Turn right →`, `↶ Turn around`), a red edge with `⚠ Off route — move left/right` when the visitor leaves the lane, a small map in the corner whose cone turns with the phone, **🧭 Align**, a voice on/off button (`🔇`/`🔊`), and boards for the visible ads (`AD`) and shop signs (`SHOP`) on the current floor. On ARCore phones in Chrome, **⚡ Live 6-DoF AR** switches to WebXR tracking (`local-floor`, `hit-test`, `dom-overlay`), so walking moves the view without pressing **Next ›**. While the camera is on, any QR code of the mall it sees is read and lines the view up again, in both modes, so walking past a printed code corrects the position and direction without pressing anything. In live 6-DoF mode the compass and the tracking work together (ISM-204): the phone remembers how its compass sits against the map each time a QR code lines it up, so the next live start lines up roughly by the compass before any code is seen; a code's real distance is measured from the wall it hangs on (hit test) or from the phone's own movement, so a code printed at another size still lines up in the right place and the page says what size it looks; and the compass warns when the tracked direction drifts away from it. Hidden ads and signs, and anything on a hidden floor, never appear. Computers and iPhones never show the AR button, and tampered, expired or revoked AR links are refused. Part B also records how well the AR view lines up, which conflict C-07 still needs.
+A visitor on an Android phone taps **AR navigation**. The rear camera opens straight away: no `Start AR` screen, and no QR code is needed first. Over the camera the page draws the walking lane on the floor with chevrons and a moving glow, a pin that stays at the destination, turn cues (`← Turn left`, `Turn right →`, `↶ Turn around`), a red edge with `⚠ Off route — move left/right` when the visitor leaves the lane, a small map in the corner whose cone turns with the phone, **🧭 Align**, a voice on/off button (`🔇`/`🔊`), and boards for the visible ads (`AD`) and shop signs (`SHOP`) on the current floor. On ARCore phones in Chrome, **⚡ Live 6-DoF AR** switches to WebXR tracking (`local-floor`, `hit-test`, `dom-overlay`), so walking moves the view without pressing **Next ›**. While the camera is on, any QR code of the mall it sees is read and lines the view up again, in both modes, so walking past a printed code corrects the position and direction without pressing anything. In live 6-DoF mode the compass and the tracking work together (ISM-204): the phone remembers how its compass sits against the map each time a QR code lines it up, so the next live start lines up roughly by the compass before any code is seen; a code's real distance is measured from the wall it hangs on (hit test) or from the phone's own movement, so a code printed at another size still lines up in the right place and the page says what size it looks; and the compass warns when the tracked direction drifts away from it. After a QR code lines the view up, the page says **QR code verified** with the floor and the code's place and offers **Connect to Wall** (ISM-203): the visitor holds the back of the phone flat and still on the wall at the code and then takes it away, which measures which way the wall faces more exactly than a small code seen nearly straight on. The touch is told from the camera turning dark or the tracking pausing **together with** the phone being upright, still, facing the code's wall and near the code, never from a dark picture alone; the result is used only when tracking comes back unchanged, otherwise the page says why and offers **Try again** or **Continue without calibration**. The page never claims an exact or zero error: part B measures it. Hidden ads and signs, and anything on a hidden floor, never appear. Computers and iPhones never show the AR button, and tampered, expired or revoked AR links are refused. Part B also records how well the AR view lines up, which conflict C-07 still needs.
 
 ## Setup
 
@@ -162,11 +162,20 @@ and reload. **Expect:** "This page is open inside another app, which often block
 **Expect:** the section **AR directions**:
 - the embedded map's **View in AR**;
 - `xr-spatial-tracking` in the iframe's `allow` list;
-- lining up by camera or by holding the phone to the code;
+- lining up by camera, then **Connect to Wall** (back of the phone flat on the wall at the code, never a dark picture alone), with **Continue without calibration** and **Recalibrate**;
 - printing at real size with **Print signs at real size**;
 - the need for https or `127.0.0.1`.
 
 Under **Embedded map** the iframe example reads `allow="fullscreen; xr-spatial-tracking"`.
+
+### A6. The hidden diagnostics panel
+
+1. In PowerShell, in `map-service`: `php artisan tinker ..\guide\TestByYourself\scripts\ar-preview-link.php`. Open the printed address (it ends in `#preview`) in Chrome on the computer.
+2. Press F12, open **Console**, type `localStorage.setItem('ism-ar-debug', '1')` and press Enter, then reload the page.
+
+**Expect:** a dark box in the middle of the screen with lines starting `map position`, `phase guiding · camera mode`, `tracking –`, `QR –`, `tilt pitch –°`, `gyro yaw –°`, `calibration –` and `last result –` (a computer has no sensors, so the values are `–`).
+
+3. In the console type `localStorage.removeItem('ism-ar-debug')` and reload. **Expect:** the box is gone; visitors never see it.
 
 ## Part B: on the Android phone
 
@@ -205,13 +214,18 @@ Do this part standing by the printed G-C02 sign, with the phone connected and th
 
 ### Accuracy record (for C-07)
 
-| Line-up | How | Frame offset on the code (cm) | Arrows against a straight line on the floor (degrees, by eye) | Frame offset after 10 m and back (cm) | Notes |
-|---|---|---|---|---|---|
-| Camera | about 0.5 m, to one side | | | | |
-| Camera | about 1 m, straight on | | | | |
-| Touch | phone flat on the code | | | | |
+Fill this in from B10 (live tracking) and B11 (camera mode). Write what you measured, even when it is bad: the page makes no accuracy claim, and these numbers are the only evidence.
 
-For the arrow check, lay a tape line on the floor along a straight piece of the route and estimate the angle between it and the arrows.
+| Mode | Line-up | Run | Sideways offset after 5 m (cm) | Heading error (degrees) = atan(offset ÷ 500) | Heading corrected by (from the toast) | Notes (lighting, wall, phone) |
+|---|---|---|---|---|---|---|
+| Live | QR only (Continue without calibration) | 1 | | | – | |
+| Live | QR only | 2 | | | – | |
+| Live | QR only | 3 | | | – | |
+| Live | QR + Connect to Wall | 1 | | | | |
+| Live | QR + Connect to Wall | 2 | | | | |
+| Live | QR + Connect to Wall | 3 | | | | |
+| Camera | QR only | 1 | – | facing − code's yaw: | – | |
+| Camera | QR + Connect to Wall | 1 | – | facing − code's yaw: | | |
 
 ### B4. Building corridor & doorway verification checklist
 
@@ -286,6 +300,54 @@ You need a route with a turn in a corridor, for example From the G-C02 sign, To 
 
    **Expect:** live mode draws the whole route on this floor, because the phone tracks where it is.
 
+### B9. Connect to Wall after a QR code (live tracking)
+
+Use the printed **G-C02** sign on its wall (Create the data this file needs). Keep about 1 m of free floor in front of it.
+
+1. Open AR as in B1 (From the G-C02 sign, To Shop 1-105) and tap **⚡ Live 6-DoF AR**. Hold the camera about 1 m from G-C02, straight on, until "Aligned to G-C02.".
+
+**Expect:** a panel **QR code verified**, "Ground floor — Side corridor, west wall by the lift", the text "Place the back of your phone flat against the wall at the scanned QR code. Keep your phone upright and hold it still.", a small drawing of a phone on a wall, and the buttons **Connect to Wall** and **Continue without calibration**. The floor lane is **not** drawn yet; the badge says **Calibrating**.
+
+2. Tap **Continue without calibration**. **Expect:** the panel closes, the lane is drawn from the code, and a button **Connect to Wall** stays at the bottom right.
+3. Tap **Connect to Wall** at the bottom. **Expect:** "Connect to wall · G-C02", "Phone flat on the wall", a progress bar and **Cancel**; the status reads "Waiting for wall contact".
+4. Walk to the code and press the back of the phone flat on the wall right next to the printed code (not on it), the phone upright, and keep still.
+
+**Expect:** within about a second "Wall contact detected. Hold still" and the bar fills over about 1.5 seconds, then "Calibrating. Now take the phone off the wall and point it along the corridor." Take the phone away and point it along the corridor, not at the floor: "Checking that tracking is back…", then the toast "Calibration successful. Heading corrected by N°." (N is usually below 10) and the lane is drawn again. The bottom button now reads **Recalibrate**.
+
+5. Look at G-C02 again from 1 m for 10 seconds. **Expect:** no new "Aligned to G-C02."; the line-up from the wall is kept (another code of the map would still line the view up).
+6. **Refusals (each must not complete):** tap **Recalibrate** and try each in turn, then tap **Cancel**:
+   - Put the phone face up on a table, camera covered. **Expect:** "Keep your phone upright"; nothing completes.
+   - Cover the camera with your hand while pointing the phone along the corridor, a metre or more from the wall. **Expect:** "Move closer to the wall at G-C02"; nothing completes.
+   - Press the phone flat on the wall next to the code but keep turning or tapping it. **Expect:** "Wall contact detected. Hold still" never finishes, or "The phone moved while touching. Hold it flat and still.".
+   - Press it on a wall at right angles to the code's wall (a corner), near the code. **Expect:** "This wall does not face the way the QR code’s wall faces. Use the wall with the QR code.".
+   - Switch off the room light (in a dark room the picture is dark all the time). Hold the phone in the air near the code, upright and still. **Expect:** nothing completes; darkness alone is never a touch.
+7. **A failure and Try again.** Tap **Recalibrate**, press the phone on the wall until "Calibrating. Now take the phone off…", then keep it covered (hand over the camera) for 15 seconds. **Expect:** "Calibration could not be verified", "Tracking did not come back after the phone left the wall." with **Try again** and **Continue without calibration**; the lane from before is unchanged. Tap **Try again** and complete it as in step 4.
+8. **Tracking reset.** Start **Recalibrate**, press the phone on the wall, then lock the screen for 5 seconds and unlock it (or press the phone face down on a table until tracking restarts). **Expect:** the calibration is not used; either "Tracking restarted while the phone was on the wall." and "Point your camera at the checkpoint", or the AR session ends and the camera view restarts. Never a lane drawn from the old line-up.
+
+### B10. Measuring the heading error (live tracking)
+
+This gives the numbers for the accuracy record. Do it at the G-C02 sign.
+
+1. **Lay a reference line.** From the wall directly below the code, lay a straight tape line on the floor 5.5 m long, **at right angles to the wall** (use a set square, or a 3-4-5 triangle: 3 m along the wall, 4 m out, 5 m between their ends). Mark the point 0.5 m from the wall as **S** and 5.5 m from the wall as **E**.
+2. **Turn on the diagnostics.** In the AR tab on the phone, tap the address bar, add `#debug` at the very end of the address and open it (the part after `#` never reaches the server, so the signed link still works within its 15 minutes). The box with `map position` appears. It stays on for this tab only; to keep it on, run `localStorage.setItem('ism-ar-debug', '1')` in the tab's console from the computer (<chrome://inspect/#devices> → **inspect**).
+3. **QR only, three runs.** For each run: tap **✕**, open AR again as in B1, tap **⚡ Live 6-DoF AR**, line up at G-C02 from 1 m, tap **Continue without calibration**. Stand on **S** with the phone held upright at your chest, note `map position x … y …`, walk along the tape to **E** keeping the phone over the tape, and note the position again.
+   - The code faces the direction of its yaw on the map; the walk should change the position only along that direction. Work out the sideways offset: with the code's yaw θ (degrees, from **QR codes** in the admin, or `QR … facing` in the box), sideways = |−(x₂−x₁)·sin θ + (y₂−y₁)·cos θ| in metres; write it in cm.
+   - Heading error = atan(sideways ÷ distance walked), for example 17 cm over 5 m is about 2°.
+4. **QR + Connect to Wall, three runs.** The same, but tap **Connect to Wall** and complete it as in B9 step 4 before walking from **S** to **E**. Also write down N from "Heading corrected by N°.".
+5. Fill in the accuracy record. **Expect (what passes):** each run is written down. The page claims nothing; if the wall runs are not better than the QR-only runs on your phone, note it with the lighting and wall surface (glossy or patterned walls give poorer hit tests and pictures).
+
+### B11. Connect to Wall in camera mode
+
+1. Open AR as in B1 and do **not** tap **⚡ Live 6-DoF AR**. Hold the camera 1 m from G-C02 until "Aligned to G-C02.".
+
+**Expect:** the lane is drawn at once (camera mode has no **QR code verified** panel) and **Connect to Wall** shows at the bottom right.
+
+2. Tap it, press the back of the phone flat on the wall next to the code until the bar fills, then take it away and point along the corridor.
+
+**Expect:** "Calibration successful. Heading corrected by N°." In camera mode the touch is told from the camera picture turning dark after being bright, together with the phone upright, still and facing the code's wall; covering the camera in the air does not complete it.
+
+3. With the diagnostics box on (B10 step 2), lay the phone's long edge along the B10 tape line, camera pointing away from the wall, and read `facing …° (map yaw)`. The difference from the code's yaw is the camera-mode heading error; write it in the accuracy record (before and after the wall touch).
+
 ## Things that must be refused
 
 | Who | Try | Expect |
@@ -300,6 +362,10 @@ You need a route with a turn in a corridor, for example From the G-C02 sign, To 
 | Visitor whose phone has not lined up at a code of this map before (site data cleared) | Tap **⚡ Live 6-DoF AR** without a QR code in view | No "Roughly lined up by the compass"; the page waits on "Point your camera at the checkpoint" |
 | Visitor in live mode | Tap **🧭 Align** | The page asks for a QR code; the compass does not line the view up |
 | Visitor in an app's built-in browser (A3 or B5) | Open an AR link there | The camera is **not** started on its own; "This page is open inside …" with **Open in Chrome** |
+| Visitor in live mode at **Connect to Wall** | Cover the camera while the phone lies flat on a table, or in a dark room hold it in the air near the code | No calibration: "Keep your phone upright", or the status stays "Waiting for wall contact"; darkness alone is never a touch |
+| Visitor in live mode at **Connect to Wall** | Press the phone on a wall at right angles to the code's wall, or stand more than a metre from the code | "This wall does not face the way the QR code’s wall faces…" or "Move closer to the wall at G-C02"; nothing changes |
+| Visitor in live mode | Tracking restarts while the phone is on the wall (B9 step 8) | The calibration is not used and the old line-up is dropped; the page asks for a QR code again |
+| Visitor | Calibration fails | The previous lane stays exactly as it was; **Try again** or **Continue without calibration** |
 | Visitor on the phone over Wi-Fi by the computer's address (`http://192.168.x.x:8000`, no `adb reverse`) | Open the Map page | No "View in AR" button; an AR link opened that way says "AR needs a secure (https) address. Use the map instead." |
 
 ## If something looks wrong
@@ -314,13 +380,16 @@ You need a route with a turn in a corridor, for example From the G-C02 sign, To 
   - Come closer (about half a metre).
   - Avoid glare on the paper.
   - Print at real size.
-  - Check **Details** for "Camera pictures: not available"; if so, line up by holding the phone to the code.
+  - Check **Details** for "Camera pictures: not available"; if so, live mode cannot read codes on this phone: line up in camera mode (without **⚡ Live 6-DoF AR**).
 - **The blue frame is beside the printed code:**
   - The print is not 18 cm wide (measure it), or the code hangs at a different height than 1.40 m. Fix it and line up again. In live mode the page measures the distance itself when the hit test finds the wall or you move while looking at the code; without either it trusts the width on the map.
-  - Line up by holding the phone to the code (B4) for comparison.
+  - Line up with **Connect to Wall** (B9) for comparison.
 - **Arrows float above or sink below the floor:** the floor was not found ("Floor: not found" in **Details**). Tap **Exit**, **Start AR again** and move the phone over the floor longer.
 - **No "Roughly lined up by the compass" in B7.2:** the phone must have lined up at a code of this map before, with the compass on (B7.1), in the last 60 days, and its readings must agree within 30°. Some phones send no compass readings during a live session; then the page waits for a QR code as before.
 - **In camera mode the bend of the lane is a metre or two off the real corner:** camera mode counts strides of about 0.72 m, so short or long steps move it. Point at a QR code near the turn to line up again, or use **⚡ Live 6-DoF AR**, which places turns by tracking.
+- **Connect to Wall never says "Wall contact detected":** the phone must be upright (back within 10° of vertical), still (turning slower than 5° a second), facing the code's wall within 30°, and the camera's last tracked place within 0.8 m of the code. Turn on the diagnostics box (B10 step 2) and read `back …°`, `turning …°/s` and `calibration … · reasons`. Phones that send no motion readings say "This phone does not report its tilt…".
+- **"Tracking came back turned by N°, so the result was not used.":** the tracking frame moved while the camera was covered (common on glossy or plain walls). Try again with the phone pressed on a patterned part of the wall, or continue without calibration.
+- **Connect to Wall is not offered at the bottom:** it shows only while guiding, after a QR code of this map lined the view up in the last 2 minutes (live mode), or with the gyroscope on (camera mode). Line up at a code again.
 - **The map or AR page says it has expired:** the page's session lasts 240 minutes and links last 15. Go back to the map and tap **View in AR** again.
 - **The phone cannot reach `127.0.0.1` after reconnecting the cable:** run the two `adb reverse` lines again.
 

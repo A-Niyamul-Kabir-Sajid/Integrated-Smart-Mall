@@ -163,7 +163,7 @@ The main app's client is `App\Modules\MapsNavigation\Contracts\MapServiceGateway
 - Uploaded pictures are checked to be real PNG, JPEG or WebP data under 1 MB.
 - The embedded map opens only from a signed link (15 minutes, `MAP_EMBED_LINK_MINUTES`), may be framed only by the key's allowed origins (`Content-Security-Policy: frame-ancestors`) and works with an encrypted session token (240 minutes, `MAP_EMBED_SESSION_MINUTES`) naming the map and key, never the key itself. Revoking the key or unpublishing the map ends it.
 - A QR code holds only a random slug, never coordinates or a map version.
-- The AR directions page (`/embed/maps/{id}/ar`) opens only from a signed link that an open embedded map asks for with its session token (`GET /embed/maps/{id}/ar-link`, same 15 minutes), gets its own session token, and may never be framed (`frame-ancestors 'none'`); its scripts come only from this service and three.js 0.170.0 on jsDelivr. Camera pictures are read in the browser only (to find QR codes) and never sent anywhere. How the phone's compass sits against a map (learned at QR codes, used for a rough line-up before a code is seen) is kept in the phone's own browser storage, `ism-ar-compass:<map id>`, and never sent.
+- The AR directions page (`/embed/maps/{id}/ar`) opens only from a signed link that an open embedded map asks for with its session token (`GET /embed/maps/{id}/ar-link`, same 15 minutes), gets its own session token, and may never be framed (`frame-ancestors 'none'`); its scripts come only from this service and three.js 0.170.0 on jsDelivr. Camera pictures are read in the browser only (to find QR codes, and while connecting to a wall a 32 × 24 brightness reading to tell the camera is covered) and never sent anywhere; the motion and orientation sensors are read only while the page is open. How the phone's compass sits against a map (learned at QR codes, used for a rough line-up before a code is seen) is kept in the phone's own browser storage, `ism-ar-compass:<map id>`, and never sent.
 
 ## Tests
 
@@ -175,6 +175,8 @@ node --test tests/js/edit-list.test.mjs     # the Map points and edits lists: Al
 node --test tests/js/view-gizmo.test.mjs    # the navigation globe: heading, tilt and roll of the view, axes on the globe, its bars
 node --test tests/js/schedule.test.mjs      # hide and opening hours: schedule types, several intervals a day, past midnight, the mall time zone, what visitors see, a shop's hours, the shared schedule contract
 node --test tests/js/ar.test.mjs            # tests of the AR maths: lining up at a QR code, the pose of a code in a picture, its real distance, the compass, following the route
+node --test tests/js/wall-calibration.test.mjs  # connecting the phone to the wall at a QR code (ISM-203): contact, refusals, the heading bridge, reset and lift checks
+node --test tests/js/ar-camera.test.mjs     # the AR page in Chrome or Edge: camera, QR line-ups, states, Connect to Wall, the diagnostics panel
 node --test tests/js/hidden.test.mjs        # what visitors do not see now, the hidden catalogue and its search, the hidden-items view options
 node --test tests/js/map-lists.test.mjs     # the editor's QR codes and Closures rows and their search, the Shop selector and entrance assignments
 node --test tests/js/qr.test.mjs            # printed QR codes: readable colours, the real-size SVG, the PNG, file names

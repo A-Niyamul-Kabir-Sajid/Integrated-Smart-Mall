@@ -58,19 +58,6 @@ export function alignAt(codeCentre, codeHeading, qr) {
     return { angle, offset: sub(vec(codeCentre), turned) };
 }
 
-/**
- * The alignment when the phone is held flat against the code, camera to the
- * wall: the code is where the camera is and faces the other way.
- * Null when the phone is not upright enough to tell which way the wall faces.
- */
-export function alignByTouch(cameraPosition, cameraForward, qr) {
-    const forward = normalise(vec(cameraForward));
-    if (Math.abs(forward[1]) > 0.7) {
-        return null;
-    }
-    return alignAt(cameraPosition, headingOf(forward) + Math.PI, qr);
-}
-
 /** A mall point {x, y, z} in WebXR coordinates. */
 export function toXr(alignment, point) {
     return add(rotateY(mallToThree(point), alignment.angle), alignment.offset);
@@ -946,6 +933,179 @@ export function watchDrift(watch, trackedHeading, compassHeading, now, { limitDe
     const drifted = !state.fired && now - since >= holdMs;
 
     return { ...state, smooth, since, fired: state.fired || drifted, drifted, offDeg };
+}
+
+// ---- connecting the phone to the wall at a QR code (ISM-203) ---------------
+
+/**
+ * Brightness of a camera picture (RGBA bytes): the mean luma (0 to 1, Rec. 601 weights), the share
+ * of pixels darker than `darkLevel`, and the 90th percentile. A phone pressed against a wall sees an
+ * almost black picture: a low mean, nearly every pixel dark, and no bright tail.
+ *
+ * @param {ArrayLike<number>} pixels  RGBA bytes, width × height × 4 of them
+ * @returns {{mean: number, darkShare: number, p90: number}|null}
+ */
+export function lumaStats(pixels, width, height, darkLevel = 0.1) {
+    const count = Math.floor(width) * Math.floor(height);
+    if (!(count > 0) || !pixels || pixels.length < count * 4) {
+        return null;
+    }
+    const histogram = new Uint32Array(256);
+    let sum = 0;
+    let dark = 0;
+    const darkByte = darkLevel * 255;
+    for (let i = 0; i < count; i++) {
+        const y = 0.299 * pixels[i * 4] + 0.587 * pixels[i * 4 + 1] + 0.114 * pixels[i * 4 + 2];
+        sum += y;
+        if (y < darkByte) dark++;
+        histogram[Math.min(255, Math.round(y))]++;
+    }
+    let seen = 0;
+    let p90 = 255;
+    for (let level = 0; level < 256; level++) {
+        seen += histogram[level];
+        if (seen >= 0.9 * count) {
+            p90 = level;
+            break;
+        }
+    }
+
+    return { mean: sum / count / 255, darkShare: dark / count, p90: p90 / 255 };
+}
+
+/**
+ * How far (degrees) the phone's back is tilted away from vertical, from the accelerometer reading with
+ * gravity (DeviceMotionEvent.accelerationIncludingGravity, in the device frame: x right, y up the
+ * screen, z out of the screen). 0 when the phone lies flat on a vertical wall, upright or sideways;
+ * 90 when it lies on a table. Null without a usable reading.
+ */
+export function backTiltDeg(gravity) {
+    const g = gravity ? vec(gravity) : null;
+    const size = g ? length(g) : 0;
+    if (!(size > 3) || g.some((value) => !Number.isFinite(value))) {
+        return null;
+    }
+
+    return Math.asin(Math.min(1, Math.abs(g[2]) / size)) / DEG;
+}
+
+/**
+ * Turning speed about the vertical (radians per second, counterclockwise seen from above) from the
+ * gyroscope (DeviceMotionEvent.rotationRate in degrees per second: alpha about z, beta about x, gamma
+ * about y) and the gravity reading, which points up in the device frame. Exact for a camera pointing
+ * level, which is how a phone is held against a wall.
+ */
+export function yawRate(rotationRate, gravity) {
+    const g = gravity ? vec(gravity) : null;
+    if (!rotationRate || !g || !(length(g) > 3)) {
+        return null;
+    }
+    const omega = [Number(rotationRate.beta) || 0, Number(rotationRate.gamma) || 0, Number(rotationRate.alpha) || 0];
+
+    return dot(omega, normalise(g)) * DEG;
+}
+
+/** WebXR heading (radians) of a camera's view direction, or null when it points at the floor or ceiling. */
+export function cameraHeading(cameraToWorld, minLevel = 0.6) {
+    const forward = [-cameraToWorld[8], 0, -cameraToWorld[10]];
+
+    return Math.hypot(forward[0], forward[2]) > minLevel ? headingOf(forward) : null;
+}
+
+/** Heading (radians, counterclockwise from the sensor's own x) of a basis from deviceCameraBasis, or null when it points at the floor or ceiling. */
+export function basisHeading(basis, minLevel = 0.6) {
+    if (!basis?.forward) {
+        return null;
+    }
+    const [x, y] = basis.forward;
+
+    return Math.hypot(x, y) > minLevel ? Math.atan2(y, x) : null;
+}
+
+/** The unit vector, in WebXR, of a horizontal heading. */
+export function headingVector(heading) {
+    return [Math.cos(heading), 0, -Math.sin(heading)];
+}
+
+/** Signed distance (metres) of a point in front of a plane {point, normal}: positive on the side the normal points to. */
+export function planeDistance(plane, position) {
+    return dot(sub(vec(position), vec(plane.point)), normalise(vec(plane.normal)));
+}
+
+/**
+ * Where the line from `eye` through `target` meets a plane, or null when it runs nearly along the
+ * plane (|cos| under `minSlant`) or meets it behind the eye.
+ */
+export function meetPlane(eye, target, plane, minSlant = 0.2) {
+    const along = normalise(sub(vec(target), vec(eye)));
+    const normal = normalise(vec(plane.normal));
+    const slant = dot(along, normal);
+    if (Math.abs(slant) < minSlant) {
+        return null;
+    }
+    const reach = dot(sub(vec(plane.point), vec(eye)), normal) / slant;
+
+    return reach > 0 ? add(vec(eye), scale(along, reach)) : null;
+}
+
+/**
+ * The alignment from a wall touch at a QR code (ISM-203). The touch measures the wall's facing: a
+ * phone flat on a vertical wall looks straight into it, so the wall faces the opposite way. That
+ * facing replaces the QR code's own facing, which a small code seen nearly straight on gives only
+ * roughly. Which way the code sits along the wall and how high is still the QR code's line of sight
+ * (the camera measured those well); only the distance along that line moves, to where it meets the
+ * wall plane. The wall plane is placed, best first: through the camera while it touched (when live
+ * tracking still had a pose then), through a hit test on that wall, or through the code's centre as
+ * the QR code put it. It is never put behind `lastEye`, the camera's last tracked place before the
+ * touch, which was in front of the wall.
+ *
+ * @param {object} input
+ * @param {number} input.wallHeading  WebXR heading the wall faces (into the room)
+ * @param {{eye: number[], centre: number[]}} input.fix  the QR code's line of sight: the camera then, and the code's centre
+ * @param {{x: number, y: number, z: number, yaw: number}} input.qr  the code on the map (yaw in degrees)
+ * @param {number[]|null} [input.contactEye]  the camera's tracked place while it touched the wall
+ * @param {{point: number[], normal: number[]}|null} [input.wallHit]  a hit test on the wall
+ * @param {number[]|null} [input.lastEye]  the camera's last tracked place before the touch
+ * @param {number} [input.cameraInsetM]  how far the camera's centre is in front of the phone's back
+ * @returns {{alignment: {angle: number, offset: number[]}, centre: number[], plane: {point: number[], normal: number[]}, planeSource: string}}
+ */
+export function alignByWall({ wallHeading, fix, qr, contactEye = null, wallHit = null, lastEye = null, cameraInsetM = 0.006 }) {
+    const normal = headingVector(wallHeading);
+    let plane;
+    let planeSource;
+    if (contactEye) {
+        plane = { point: sub(vec(contactEye), scale(normal, cameraInsetM)), normal };
+        planeSource = 'contact';
+    } else if (wallHit) {
+        plane = { point: vec(wallHit.point), normal };
+        planeSource = 'hit';
+    } else {
+        plane = { point: vec(fix.centre), normal };
+        planeSource = 'qr';
+    }
+    if (lastEye && planeDistance(plane, lastEye) < 0.01) {
+        plane = { point: sub(vec(lastEye), scale(normal, 0.01)), normal };
+        planeSource += '+clamped';
+    }
+    const met = meetPlane(fix.eye, fix.centre, plane);
+    const centre = met ?? sub(vec(fix.centre), scale(normal, planeDistance(plane, fix.centre)));
+
+    return { alignment: alignAt(centre, wallHeading, qr), centre, plane, planeSource };
+}
+
+/**
+ * Which way a phone is tilted, from the gravity reading: pitch (camera up positive) and roll (degrees),
+ * for the diagnostics panel. Null without a reading.
+ */
+export function tiltFromGravity(gravity) {
+    const g = gravity ? vec(gravity) : null;
+    const size = g ? length(g) : 0;
+    if (!(size > 3)) {
+        return null;
+    }
+    const [x, y, z] = scale(g, 1 / size);
+
+    return { pitchDeg: Math.atan2(-z, Math.hypot(x, y)) / DEG, rollDeg: Math.atan2(-x, y) / DEG };
 }
 
 /** Built-in browsers of apps, matched on the user agent, most specific first. */

@@ -1,5 +1,32 @@
 # Progress
 
+## 2026-12-15: AR wall calibration, Connect to Wall (ISM-203)
+
+Branch `feature/ISM-203-ar-wall-calibration`. After a QR code lines up the AR view, the page says **QR code verified** and offers **Connect to Wall**: the back of the phone is held flat on the wall at the code, then taken away. The wall's facing replaces the QR code's own facing, which is rough for a small code seen nearly straight on.
+
+- **Why the old line-ups were off.** These were found in the code; the size of each effect has not been measured on a phone.
+  - QR heading ambiguity: the fit's `ambiguity` was ignored, and three sightings were accepted however far they spread.
+  - The floor snap took any first hit test, so a wall hit could set the floor height.
+  - The old "hold phone flat on QR" line-up used the last tracked pose from before the camera was covered, and the route's start code rather than the scanned one, and accepted a phone tilted up to about 44°.
+  - A reset of the tracking frame was not handled.
+  - Camera mode assumes the visitor stands square to the code.
+- **Fixes.**
+  - Sightings must agree within 10°. The floor snap needs a level hit (normal y > 0.9).
+  - XRReferenceSpace `reset` drops the line-up, the QR fix and any calibration under way, and asks for a QR code again. A stale transform is never carried over.
+  - The old touch line-up (`alignByTouch`) was removed.
+- **Detecting the touch** (`public/ar/wall-calibration.js`, `public/ar/ar-math.js`). Contact is counted only when all of these hold:
+  - covered: a dark picture after a bright one, or tracking paused after being good, or the tracked camera within 6 cm of a hit-test wall;
+  - the phone's back within 10° of vertical;
+  - turning under 5°/s and accelerating under 0.9 m/s²;
+  - facing the code's wall within 30°;
+  - the last tracked place within 0.8 m of the code.
+
+  Darkness alone never counts. The heading is held for 1.5 s with a spread of at most 1.5°, bridged by the orientation sensor (gyroscope without the compass) or by the added-up gyroscope turning.
+- **Accepting the result.** Only when tracking is back for 0.6 s, the gyroscope link moved at most 4°, and the camera is in front of the wall near the code. Every failure shows its reason, with **Try again** or **Continue without calibration**. **Recalibrate** repeats it while guiding. Camera mode has the same touch, told by the picture turning dark plus the sensors.
+- **Diagnostics.** A hidden panel (`#debug` or `localStorage ism-ar-debug = 1`) shows phase, tracking, the QR fix, tilt, turning, brightness, the calibration's reasons and the last result.
+
+Evidence: `node --test tests/js/wall-calibration.test.mjs` 12 passed, `tests/js/ar.test.mjs` 30 passed, `tests/js/ar-camera.test.mjs` 13 passed (Edge headless), `php artisan test --compact --filter=Ar` passed in `map-service`. Not verified on a physical phone: no accuracy figure is claimed. Manual guide 46 (B9 to B11) has the measuring procedure and the record table.
+
 ## 2026-12-06: map content registration (ISM-197, ISM-94, ISM-198), in progress
 
 Shops, facilities, and ads and signs are kept in the Smart Mall app and placed in the map service's 3D editor; a mall works before it has a map. Plan, findings, field ownership, API design, slices, checklist and verification log: [MAP_CONTENT_REGISTRATION_PROGRESS.md](MAP_CONTENT_REGISTRATION_PROGRESS.md). Branch `feature/ISM-197-map-content-registration`.
